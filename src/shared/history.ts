@@ -1,4 +1,4 @@
-import type { AppState, ArchivedWorkspace, PanelItemRef, RuntimeMessage, TabNode, Workspace } from './types';
+import type { AppState, PanelItemRef, RuntimeMessage, TabNode, Workspace } from './types';
 
 export const HISTORY_LIMIT = 50;
 export const HISTORY_STORAGE_KEY = 'tabspace_history_v1';
@@ -8,7 +8,6 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   UPDATE_WORKSPACE: '修改工作区', MOVE_WORKSPACE_TO_WINDOW: '移动工作区',
   REORDER_WORKSPACE: '工作区排序', REORDER_PANEL_ITEM: '面板排序',
   SET_ALL_WORKSPACES_COLLAPSED: '折叠工作区', DELETE_WORKSPACE: '解散工作区',
-  ARCHIVE_WORKSPACE: '归档工作区', RESTORE_ARCHIVE: '恢复归档', DELETE_ARCHIVE: '删除归档',
   ADD_TODO: '添加待办', UPDATE_TODO: '修改待办', DELETE_TODO: '删除待办',
   ADD_STASH_IMAGES: '暂存图片', DELETE_STASH_IMAGE: '删除暂存图片',
   CREATE_WORKSPACE_TAB: '新建标签页', CREATE_SIBLING_TAB: '新建同级标签',
@@ -32,9 +31,7 @@ export interface HistoryEntry {
   label: string;
   workspaces: EntityChange<Workspace>[];
   tabs: EntityChange<TabNode>[];
-  archives: EntityChange<ArchivedWorkspace>[];
   workspaceOrder?: { before: string[]; after: string[] };
-  archiveOrder?: { before: string[]; after: string[] };
   panelOrder?: { before: PanelItemRef[]; after: PanelItemRef[] };
   closedSessions?: Record<number, string>;
   retry?: HistoryEntry;
@@ -84,20 +81,14 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
     tabs: diffEntities(before.tabs, after.tabs, [
       'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned',
     ]),
-    archives: diffEntities(
-      Object.fromEntries(before.archives.map((a) => [a.id, a])),
-      Object.fromEntries(after.archives.map((a) => [a.id, a]))
-    ),
   };
   if (!equal(before.panelOrder, after.panelOrder)) {
     entry.panelOrder = { before: clone(before.panelOrder), after: clone(after.panelOrder) };
   }
-  for (const [key, list] of [['workspaceOrder', 'workspaces'], ['archiveOrder', 'archives']] as const) {
-    const a = before[list].map((item) => item.id);
-    const b = after[list].map((item) => item.id);
-    if (!equal(a, b)) entry[key] = { before: a, after: b };
-  }
-  return entry.workspaces.length || entry.tabs.length || entry.archives.length || entry.panelOrder || entry.workspaceOrder || entry.archiveOrder ? entry : null;
+  const beforeIds = before.workspaces.map(item => item.id);
+  const afterIds = after.workspaces.map(item => item.id);
+  if (!equal(beforeIds, afterIds)) entry.workspaceOrder = { before: beforeIds, after: afterIds };
+  return entry.workspaces.length || entry.tabs.length || entry.panelOrder || entry.workspaceOrder ? entry : null;
 }
 
 /** Old close records also captured unrelated asynchronous browser regrouping. */
@@ -124,9 +115,7 @@ export function sanitizeCloseHistory(entry: HistoryEntry): void {
     }
   }
   delete entry.workspaceOrder;
-  delete entry.archiveOrder;
   delete entry.panelOrder;
-  entry.archives = [];
 }
 
 export function historyStatus(history: HistoryData, busy = false) {
@@ -172,16 +161,13 @@ function applyEntities<T extends object>(
 
 export function applyHistoryEntry(state: AppState, entry: HistoryEntry, direction: 'undo' | 'redo'): number {
   const workspaces = Object.fromEntries(state.workspaces.map((w) => [w.id, w]));
-  const archives = Object.fromEntries(state.archives.map((a) => [a.id, a]));
   let skipped = applyEntities(workspaces, entry.workspaces, direction);
   skipped += applyEntities(state.tabs, entry.tabs, direction);
-  skipped += applyEntities(archives, entry.archives, direction);
   const ordered = <T>(items: Record<string, T>, order?: { before: string[]; after: string[] }): T[] => {
     const ids = order ? (direction === 'undo' ? order.before : order.after) : [];
     return [...ids, ...Object.keys(items).filter((id) => !ids.includes(id))].filter((id) => items[id]).map((id) => items[id]);
   };
   state.workspaces = ordered(workspaces, entry.workspaceOrder);
-  state.archives = ordered(archives, entry.archiveOrder);
   if (entry.panelOrder) {
     const source = direction === 'undo' ? entry.panelOrder.after : entry.panelOrder.before;
     const target = direction === 'undo' ? entry.panelOrder.before : entry.panelOrder.after;

@@ -172,20 +172,6 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         return { ok: true } as T;
       }
 
-      case 'ARCHIVE_WORKSPACE': {
-        state.workspaces = state.workspaces.filter((w) => w.id !== msg.workspaceId);
-        state.panelOrder = state.panelOrder.filter(
-          (p) => !(p.kind === 'workspace' && p.id === msg.workspaceId)
-        );
-        for (const tab of Object.values(state.tabs)) {
-          if (tab.workspaceId === msg.workspaceId) {
-            delete state.tabs[tab.tabId];
-          }
-        }
-        emitState();
-        return { ok: true } as T;
-      }
-
       case 'RETURN_TO_RECENT_TAB': {
         const list = state.recentReturnTabs?.[msg.windowId] ?? [];
         const id = msg.tabId !== undefined ? (list.includes(msg.tabId) ? msg.tabId : undefined) : list[0];

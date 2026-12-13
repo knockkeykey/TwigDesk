@@ -144,7 +144,6 @@ export interface Workspace {
   rootOrder: WorkspaceRootEntry[];
   // Tabs awaiting browser session restoration; kept out of the live tab list.
   recoveryTabs?: TabNode[];
-  archiveRestore?: { archiveId: string; tabIds: string[]; deleteAfter: boolean };
   createdAt: number;
   updatedAt: number;
 }
@@ -175,40 +174,6 @@ export interface TabNode {
   tagEmoji?: string | null; // optional Fluent Emoji ID overlaid independently of text tag
   openedExternally: boolean; // true if no opener in an existing workspace
   lastAccessed?: number; // Unix ms from chrome.tabs.Tab.lastAccessed or activation tracking
-}
-
-export interface ArchivedTabSnapshot {
-  id: string;
-  parentId: string | null;
-  url: string;
-  title: string;
-  favIconUrl?: string;
-  tag: TagBadge | null;
-  tagEmoji?: string | null;
-  positionPinned?: boolean;
-  collapsed?: boolean;
-}
-
-export interface ArchivedDividerSnapshot {
-  id: string;
-  label?: string;
-}
-
-export type ArchivedRootEntry =
-  | { kind: 'tab'; id: string }
-  | { kind: 'divider'; id: string };
-
-export interface ArchivedWorkspace {
-  id: string;
-  name: string;
-  color: WorkspaceColorId;
-  archivedAt: number;
-  createdAt: number;
-  tabs: ArchivedTabSnapshot[];
-  todos: TodoItem[];
-  stashedImages?: StashedImage[];
-  dividers?: ArchivedDividerSnapshot[];
-  rootOrder?: ArchivedRootEntry[];
 }
 
 export interface TagRule {
@@ -244,8 +209,10 @@ export interface CleanupCandidate {
   lastAccessed?: number;
 }
 
+export type CleanupTarget = { workspaceId: string } | { workspaceId: null; windowId: number };
+
 export interface WorkspaceCleanupPlan {
-  workspaceId: string;
+  workspaceId: string | null;
   candidates: CleanupCandidate[];
   protectedCount: number;
   staleDays: number;
@@ -261,6 +228,7 @@ export interface SmartGroupRule {
 
 export interface Settings {
   theme: ThemeMode;
+  recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
   autoHideSidePanelOnFullscreen: boolean;
   smartGroupEnabled: boolean;
   smartGroupThreshold: number; // default 2, configurable to 1
@@ -276,18 +244,27 @@ export interface Settings {
   smartGroupRules: SmartGroupRule[];
 }
 
+export type UngroupedRecoveryTab = TabNode & {
+  /** False for a deliberately closed secondary window. Older records have no flag. */
+  restoreOnStartup?: boolean;
+  startupWindowVerified?: boolean;
+};
+
 export interface AppState {
   version: number;
   workspaces: Workspace[];
   widgets: PanelWidget[];
   panelOrder: PanelItemRef[];
   tabs: Record<number, TabNode>;
-  /** Ungrouped layout records awaiting native or explicit restoration. */
-  ungroupedRecoveryTabs?: TabNode[];
+  /** Ungrouped layout records awaiting recovery. */
+  ungroupedRecoveryTabs?: UngroupedRecoveryTab[];
   /** Runtime only; a failed write must remain visible until a successful save. */
   persistenceError?: string;
+  snapshotError?: string;
+  snapshotRestores?: Record<string, { snapshotId: string; signature: string; workspaceIds: string[]; missingImages: string[]; createdAt: number }>;
   windows?: WindowInfo[];
-  archives: ArchivedWorkspace[];
+  // Old local records are retained only for lossless backup export.
+  archives?: unknown[];
   settings: Settings;
   domainTagging?: DomainTaggingState;
   recentTagEmojis?: string[];
@@ -301,13 +278,13 @@ export interface ToastMessage {
   text: string;
 }
 
-export type RuntimeMessage =
+export type RuntimeMessage = (
   | { type: 'GET_STATE' }
   | { type: 'LIST_SNAPSHOTS' }
   | { type: 'CREATE_SNAPSHOT'; scheduled?: boolean }
   | { type: 'GET_SNAPSHOT'; snapshotId: string }
   | { type: 'CONFIGURE_SNAPSHOTS'; intervalMinutes: number }
-  | { type: 'RESTORE_SNAPSHOT'; snapshotId: string; workspaceIds: string[]; includeUngrouped?: boolean; includeExtras?: boolean; windowId?: number }
+  | { type: 'RESTORE_SNAPSHOT'; snapshotId: string; workspaceIds: string[]; includeUngrouped?: boolean; includeExtras?: boolean; includeWidgets?: boolean; restoreSettings?: boolean; allowMissingImages?: boolean; requestId?: string; windowId?: number }
   | { type: 'RECOVER_WORKSPACE_TABS'; workspaceId?: string }
   | { type: 'RECOVER_UNGROUPED_TABS' }
   | { type: 'RETRY_SAVE' }
@@ -391,9 +368,6 @@ export type RuntimeMessage =
   | { type: 'OPEN_QUICK_LINK'; url: string; active?: boolean }
   | { type: 'SET_ALL_WORKSPACES_COLLAPSED'; collapsed: boolean; windowId?: number }
   | { type: 'DELETE_WORKSPACE'; workspaceId: string; closeTabs?: boolean }
-  | { type: 'ARCHIVE_WORKSPACE'; workspaceId: string }
-  | { type: 'RESTORE_ARCHIVE'; archiveId: string; tabIds?: string[]; deleteAfter?: boolean; windowId?: number }
-  | { type: 'DELETE_ARCHIVE'; archiveId: string }
   | { type: 'ADD_TODO'; workspaceId: string; title: string; dueAt?: number; isCountdown?: boolean }
   | {
       type: 'UPDATE_TODO';
@@ -444,8 +418,8 @@ export type RuntimeMessage =
       position: 'before' | 'after';
     }
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
-  | { type: 'PREVIEW_WORKSPACE_CLEANUP'; workspaceId: string }
-  | { type: 'EXECUTE_WORKSPACE_CLEANUP'; workspaceId: string; tabIds: number[]; expectedUrls?: Record<number, string> }
+  | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
+  | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string> } & CleanupTarget)
   | { type: 'PREVIEW_AI_ORGANIZE_WORKSPACE'; workspaceId: string }
   | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; sections: AiOrganizeSection[] }
   | { type: 'TEST_DEEPSEEK_CONNECTION'; apiKey: string }
@@ -454,7 +428,13 @@ export type RuntimeMessage =
   | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number }
   | { type: 'UPDATE_SETTINGS'; settings: Settings }
   | { type: 'IMPORT_STATE'; payload: unknown }
-  | { type: 'EXPORT_STATE' };
+  | { type: 'EXPORT_STATE' }
+  | { type: 'EXPORT_SNAPSHOT_BACKUP' }
+  | { type: 'IMPORT_SNAPSHOT_BACKUP'; snapshots: import('./snapshots').Snapshot[]; invalid?: unknown[] }
+  | { type: 'RENAME_SNAPSHOT'; snapshotId: string; label: string }
+  | { type: 'DELETE_SNAPSHOT'; snapshotId: string }
+  | { type: 'CHECK_SNAPSHOT_IMAGES'; snapshotId: string; workspaceIds: string[] }
+) & { skipSafetySnapshot?: boolean };
 
 export type BroadcastEvent =
   | { type: 'STATE_UPDATED'; state: AppState }

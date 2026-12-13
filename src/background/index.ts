@@ -13,9 +13,9 @@ import {
   testDeepSeekConnection,
 } from '../shared/deepseekOrganize';
 import { restoreWorkspaceTabs } from '../shared/tabRestore';
-import { isOwnExtensionPage, remapUngroupedReferences, restoreUngroupedTabs } from '../shared/ungroupedRestore';
-import { SnapshotStore, SNAPSHOT_ALARM, SNAPSHOT_STORAGE_KEY, snapshotTabs, type Snapshot } from '../shared/snapshots';
-import { collectStashedImages, commitImageBlobs, pruneImageBlobs, updateImageStash } from '../shared/imageStash';
+import { isPlaceholderUrl, recoveryCandidates, remapUngroupedReferences, restoreUngroupedTabs } from '../shared/ungroupedRestore';
+import { SnapshotStore, SNAPSHOT_ALARM, SNAPSHOT_STORAGE_KEY, snapshotTabs, backupData, SNAPSHOT_STATUS_KEY, parseSnapshot, type Snapshot } from '../shared/snapshots';
+import { collectStashedImages, inspectStashedImages, commitImageBlobs, pruneImageBlobs, updateImageStash } from '../shared/imageStash';
 import { ExternalTabReturn, EXTERNAL_RETURN_STORAGE_KEY, type ExternalReturnSnapshot } from '../shared/externalTabReturn';
 import { TabCloseFocus, CLOSE_FOCUS_STORAGE_KEY, type CloseFocusSnapshot } from '../shared/tabCloseFocus';
 import {
@@ -23,13 +23,12 @@ import {
   HISTORY_STORAGE_KEY, historyStatus, recordHistory, remapHistoryTab, remapStateTab, sanitizeCloseHistory,
   type HistoryData, type HistoryEntry,
 } from '../shared/history';
-import { createInitialState, loadAppState, migrateSettings, saveAppState } from '../shared/storage';
+import { createInitialState, loadAppState, migrateSettings, migrateWorkspace, saveAppState } from '../shared/storage';
 import { isStateBackup } from '../shared/stateBackup';
 import { getDomainTag, refreshDomainTags, sanitizeDomainTagging, setDomainTag } from '../shared/domainTagging';
 import {
   evaluateTagRules,
   getCandidateDomRules,
-  getEffectiveTag,
 } from '../shared/tagEngine';
 import {
   isValidTagEmojiId,
@@ -46,10 +45,6 @@ import {
 } from '../shared/tree';
 import type {
   AppState,
-  ArchivedDividerSnapshot,
-  ArchivedRootEntry,
-  ArchivedTabSnapshot,
-  ArchivedWorkspace,
   BroadcastEvent,
   PanelItemRef,
   PanelWidget,
@@ -135,7 +130,6 @@ const internalGroupOps = new Set<number>();
 let internalGroupCreateDepth = 0;
 const internalGroupingTabs = new Map<number, { workspaceId: string | null; token: symbol; active: boolean }>();
 const pendingChildParentMap = new Map<number, { workspaceId: string | null; parentTabId: number | null; createdFrom?: TabNode['createdFrom'] }>();
-const archivingWorkspaces = new Set<string>();
 const explicitlyClosingTabs = new Set<number>();
 const dedupClosingTabs = new Set<number>();
 const dedupReturnWindows = new Set<number>();
@@ -671,67 +665,6 @@ async function closeBrowserTabs(ids: number[]): Promise<number[]> {
   }
 }
 
-function buildArchiveFromWorkspace(ws: Workspace, rawWsTabs: TabNode[]): ArchivedWorkspace {
-  const sortedTabs = [...new Map([...(ws.recoveryTabs ?? []), ...rawWsTabs]
-    .map(tab => [tab.tabId, tab])).values()].sort((a, b) => a.order - b.order);
-  const rows = buildWorkspaceRootRows(sortedTabs, ws.dividers, ws.rootOrder);
-  const orderedTabIds = flattenTreeTabIds(
-    rows
-      .filter((r): r is Extract<typeof rows[number], { kind: 'tab' }> => r.kind === 'tab')
-      .map((r) => r.item)
-  );
-  const tabById = new Map(sortedTabs.map((t) => [t.tabId, t]));
-  const wsTabs: TabNode[] = orderedTabIds
-    .map((id) => tabById.get(id))
-    .filter((t): t is TabNode => Boolean(t));
-  for (const t of sortedTabs) {
-    if (!orderedTabIds.includes(t.tabId)) wsTabs.push(t);
-  }
-
-  const idMap = new Map<number, string>();
-  for (const t of wsTabs) idMap.set(t.tabId, uid('snap'));
-
-  const snapshots: ArchivedTabSnapshot[] = wsTabs.map((t) => ({
-    id: idMap.get(t.tabId)!,
-    parentId: t.parentTabId !== null ? idMap.get(t.parentTabId) ?? null : null,
-    url: t.url,
-    title: t.title,
-    favIconUrl: t.favIconUrl,
-    tag: getEffectiveTag(t),
-    ...(t.tagEmoji ? { tagEmoji: t.tagEmoji } : {}),
-    ...(t.positionPinned ? { positionPinned: true } : {}),
-    collapsed: t.collapsed,
-  }));
-
-  const archivedDividers: ArchivedDividerSnapshot[] = ws.dividers.map((d) => ({
-    id: d.id,
-    ...(d.label ? { label: d.label } : {}),
-  }));
-
-  const archivedRootOrder: ArchivedRootEntry[] = [];
-  for (const r of rows) {
-    if (r.kind === 'tab') {
-      const snapId = idMap.get(r.item.node.tabId);
-      if (snapId) archivedRootOrder.push({ kind: 'tab', id: snapId });
-    } else {
-      archivedRootOrder.push({ kind: 'divider', id: r.divider.id });
-    }
-  }
-
-  return {
-    id: uid('arc'),
-    name: ws.name,
-    color: ws.color,
-    archivedAt: Date.now(),
-    createdAt: ws.createdAt,
-    tabs: snapshots,
-    todos: ws.todos.map((td) => ({ ...td })),
-    stashedImages: ws.stashedImages?.map(image => ({ ...image })),
-    ...(archivedDividers.length > 0
-      ? { dividers: archivedDividers, rootOrder: archivedRootOrder }
-      : {}),
-  };
-}
 // Creation events may arrive before tabs.create/duplicate resolves. Hold new
 // IDs until the caller assigns the ID returned by Chrome; never apply one
 // global "next tab belongs to workspace X" context to unrelated browser tabs.
@@ -790,7 +723,7 @@ function uid(prefix: string): string {
 
 function broadcast(event: BroadcastEvent): void {
   chrome.runtime.sendMessage(event).catch(() => {
-    // Side panel / archive / options may not be open
+    // Side panel / options may not be open
   });
 }
 
@@ -1843,7 +1776,7 @@ async function ensureInitialized(): Promise<void> {
     initPromise = (async () => {
       state = await loadAppState();
       // Preserve the last persisted layout before browser reconciliation can modify it.
-      await snapshotStore.capture(state, 'startup', '浏览器同步前').catch(error => console.error(error));
+      await snapshotStore.capture(state, 'startup', '浏览器同步前').catch(error => { state.snapshotError = String(error); console.error(error); });
       let savedReturn: ExternalReturnSnapshot | undefined;
       let savedFocus: CloseFocusSnapshot | undefined;
       let resetRecoveryAlarm = false;
@@ -1869,7 +1802,10 @@ async function ensureInitialized(): Promise<void> {
         }
         const saved = savedHistory[HISTORY_STORAGE_KEY] as HistoryData | undefined;
         if (saved && Array.isArray(saved.undo) && Array.isArray(saved.redo)) {
-          history = { undo: saved.undo.slice(-HISTORY_LIMIT), redo: saved.redo.slice(-HISTORY_LIMIT) };
+          // Do not replay retired actions from an earlier extension version.
+          const supported = new Set(Object.values(HISTORY_LABELS));
+          const active = (entries: HistoryEntry[]) => entries.filter(entry => supported.has(entry.label)).slice(-HISTORY_LIMIT);
+          history = { undo: active(saved.undo), redo: active(saved.redo) };
           for (const entry of [...history.undo, ...history.redo]) sanitizeCloseHistory(entry);
         }
         const layouts = savedClosedLayouts[CLOSED_LAYOUT_STORAGE_KEY];
@@ -1885,6 +1821,9 @@ async function ensureInitialized(): Promise<void> {
         await chrome.storage.session?.set({ [TAB_SESSION_KEY]: true });
       }
       sameBrowserSession = true;
+      if (!startupRecovery && state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup)) {
+        startupRecovery = { workspaceIds: [], signature: '', failures: 0 };
+      }
       if (startupRecovery && !startupRecovery.signature) startupRecovery.signature = startupRecoverySignature();
       if (resetRecoveryAlarm) await chrome.alarms.clear(ALARM_RECOVER_WORKSPACES);
       await scheduleStartupRecovery();
@@ -1900,10 +1839,6 @@ async function ensureInitialized(): Promise<void> {
   await initPromise;
 }
 
-function isPlaceholderUrl(url: string): boolean {
-  return !url || url === 'about:blank' || /^(chrome|edge):\/\/(newtab|new-tab-page)(?:[/?#]|$)/.test(url);
-}
-
 function startupRecoverySignature(): string {
   return JSON.stringify(Object.values(state.tabs).sort((a, b) => a.tabId - b.tabId)
     .map(tab => [tab.tabId, tab.windowId, tab.workspaceId, tab.url, tab.status]));
@@ -1915,7 +1850,8 @@ async function scheduleStartupRecovery(): Promise<void> {
       const ws = findWorkspaceById(id);
       return ws && (ws.recoveryTabs?.length || getWorkspaceTabs(id).some(tab => ws.chromeGroupId === null || tab.pendingChromeGrouping));
     });
-    if (!startupRecovery.workspaceIds.length || startupRecovery.failures >= 3) startupRecovery = null;
+    const hasUngrouped = state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup);
+    if ((!startupRecovery.workspaceIds.length && !hasUngrouped) || startupRecovery.failures >= 3) startupRecovery = null;
   }
   await chrome.storage.session?.set({ [STARTUP_RECOVERY_KEY]: startupRecovery });
   if (startupRecovery) {
@@ -1927,7 +1863,7 @@ async function scheduleStartupRecovery(): Promise<void> {
   } else await chrome.alarms.clear(ALARM_RECOVER_WORKSPACES);
 }
 
-function recoverStartupWorkspaces(): Promise<void> {
+function recoverStartupTabs(): Promise<void> {
   const run = async () => {
     await ensureInitialized();
     await chrome.alarms.clear(ALARM_RECOVER_WORKSPACES);
@@ -1943,11 +1879,17 @@ function recoverStartupWorkspaces(): Promise<void> {
       }
       tabCreationDepth++;
       try {
+        let workspaceError: string | undefined;
         for (const id of startupRecovery.workspaceIds) {
           if (!findWorkspaceById(id) || uncertainWorkspaceRecovery.has(id)) continue;
           const result = await recoverWorkspaceTabs(id, true);
-          if (!result.ok) throw new Error(result.error);
+          if (!result.ok) {
+            workspaceError = result.error;
+            break;
+          }
         }
+        const ungrouped = await recoverUngroupedTabs(true);
+        if (!ungrouped.ok || workspaceError) throw new Error(workspaceError ?? ungrouped.error);
       } finally {
         tabCreationDepth--;
         await flushDeferredCreatedTabs();
@@ -2018,23 +1960,6 @@ function adoptRecoveryTab(tab: chrome.tabs.Tab, workspaceId: string, savedId: nu
   setTimeout(() => historyRestoredTabs.delete(restoredId), 5000);
 }
 
-function finishArchiveRestore(ws: Workspace): void {
-  const restoring = ws.archiveRestore;
-  if (!restoring) return;
-  if (restoring.deleteAfter) {
-    const source = state.archives.find(archive => archive.id === restoring.archiveId);
-    const liveUrls = getWorkspaceTabs(ws.id).map(tab => tab.url);
-    const allPresent = source?.tabs.every(tab => {
-      const index = liveUrls.indexOf(tab.url || 'chrome://newtab/');
-      if (index < 0) return false;
-      liveUrls.splice(index, 1);
-      return true;
-    });
-    if (allPresent) state.archives = state.archives.filter(arc => arc.id !== restoring.archiveId);
-  }
-  delete ws.archiveRestore;
-}
-
 async function recoverWorkspaceTabs(workspaceId?: string, automatic = false): Promise<{ ok: boolean; restored: number; error?: string }> {
   let restored = 0;
   if (workspaceId && !findWorkspaceById(workspaceId)) return { ok: false, restored, error: '工作区已不存在' };
@@ -2052,7 +1977,6 @@ async function recoverWorkspaceTabs(workspaceId?: string, automatic = false): Pr
       const liveTabs = getWorkspaceTabs(ws.id);
       if (!pending.length && (!liveTabs.length ||
         (ws.chromeGroupId !== null && !liveTabs.some(tab => tab.pendingChromeGrouping)))) {
-        finishArchiveRestore(ws);
         continue;
       }
       // Native restore has not exposed these URLs yet. Opening missing URLs now
@@ -2076,7 +2000,6 @@ async function recoverWorkspaceTabs(workspaceId?: string, automatic = false): Pr
       if (ids.length && !(await syncTabsToChromeGroup(ws, ids))) {
         throw new Error('标签页已打开，浏览器分组未完成，请重试恢复');
       }
-      finishArchiveRestore(ws);
       persistAndBroadcast(true);
     }
     return { ok: true, restored };
@@ -2088,14 +2011,31 @@ async function recoverWorkspaceTabs(workspaceId?: string, automatic = false): Pr
   }
 }
 
-async function recoverUngroupedTabs(): Promise<{ ok: boolean; restored: number; error?: string }> {
+async function recoverUngroupedTabs(automatic = false): Promise<{ ok: boolean; restored: number; error?: string }> {
+  if (automatic && !state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup)) {
+    return { ok: true, restored: 0 };
+  }
   let restored = 0;
   recoveringWorkspaceTabs = true;
   try {
     await syncWithBrowser(true);
+    const existingUrls = new Set(Object.values(state.tabs).filter(tab => tab.workspaceId === null).map(tab => tab.url));
+    const fallbackWindow = await getDefaultTargetWindowId();
+    if (state.ungroupedRecoveryTabs?.length) await persistState();
     const reopened = new Set<number>();
     for (const saved of [...(state.ungroupedRecoveryTabs ?? [])].sort((a, b) => a.order - b.order)) {
-      const windowId = await getDefaultTargetWindowId(saved.windowId);
+      let windowId: number | undefined;
+      if (automatic) {
+        if (!saved.restoreOnStartup) continue;
+        // Use the focused normal window only when no live copy could own this record.
+        if (saved.startupWindowVerified && trackedWindowIds.has(saved.windowId)) {
+          windowId = saved.windowId;
+        } else if (!existingUrls.has(saved.url)) {
+          windowId = fallbackWindow;
+        }
+      } else {
+        windowId = await getDefaultTargetWindowId(saved.windowId);
+      }
       if (windowId === undefined) continue;
       if (Object.values(state.tabs).some(tab => !reopened.has(tab.tabId) && tab.workspaceId === null &&
         tab.windowId === windowId && tab.status === 'loading' && isPlaceholderUrl(tab.url))) {
@@ -2125,63 +2065,96 @@ async function recoverUngroupedTabs(): Promise<{ ok: boolean; restored: number; 
 }
 
 async function restoreSnapshotCopy(snapshot: Snapshot, msg: Extract<RuntimeMessage, { type: 'RESTORE_SNAPSHOT' }>) {
-  const selected = new Set(msg.workspaceIds);
-  if ([...selected].some(id => !snapshot.data.workspaces.some(ws => ws.id === id))) {
-    throw new Error('所选工作区不在快照中，请重新预览');
+  // Keep the retired option slot so existing snapshot receipts can resume.
+  const signature = JSON.stringify([msg.snapshotId, [...new Set(msg.workspaceIds)].sort(), Boolean(msg.includeUngrouped),
+    Boolean(msg.includeWidgets ?? msg.includeExtras), false, Boolean(msg.restoreSettings)]);
+  const receipt = msg.requestId ? state.snapshotRestores?.[msg.requestId] : undefined;
+  if (receipt) {
+    if (receipt.signature !== signature) throw new Error('恢复请求内容已改变，请重新预览');
+    let restored = 0;
+    for (const workspaceId of receipt.workspaceIds) {
+      if (!state.workspaces.some(ws => ws.id === workspaceId)) throw new Error('恢复副本已被删除，请重新预览快照');
+      const result = await recoverWorkspaceTabs(workspaceId); restored += result.restored;
+      if (!result.ok) return { ...result, restored, workspaceIds: receipt.workspaceIds, missingImages: receipt.missingImages };
+    }
+    return { ok: true, restored, workspaceIds: receipt.workspaceIds, missingImages: receipt.missingImages, partial: receipt.missingImages.length > 0 };
   }
-  const sources = snapshot.data.workspaces.filter(ws => selected.has(ws.id)).map(ws => ({
-    workspace: ws, tabs: snapshotTabs(snapshot.data, ws.id),
-  }));
+  const selected = new Set(msg.workspaceIds);
+  if ([...selected].some(id => !snapshot.data.workspaces.some(ws => ws.id === id))) throw new Error('所选工作区不在快照中，请重新预览');
+  const includeWidgets = msg.includeWidgets ?? msg.includeExtras ?? false;
+  const sources = snapshot.data.workspaces.filter(ws => selected.has(ws.id)).map(ws => ({ workspace: ws, tabs: snapshotTabs(snapshot.data, ws.id) }));
   const ungrouped = snapshotTabs(snapshot.data, null);
   if (msg.includeUngrouped && ungrouped.length) sources.push({
     workspace: { ...createWorkspaceObject('未分组', 'blue', null, null), id: '__ungrouped__' }, tabs: ungrouped,
   });
-  if (!sources.length && !msg.includeExtras) throw new Error('请至少选择一个工作区');
+  if (!sources.length && !includeWidgets && !msg.restoreSettings) throw new Error('请至少选择一项内容');
+  const missingImages = await inspectStashedImages(sources.map(s => s.workspace));
+  if (missingImages.length && !msg.allowMissingImages) return { ok: false, missingImages,
+    error: `有 ${missingImages.length} 张原图缺失或损坏；请补回完整备份，或确认仅恢复可用内容` };
   const windowId = await getDefaultTargetWindowId(msg.windowId);
-  if (windowId === undefined) throw new Error('请先打开一个普通浏览器窗口');
+  if (sources.length && windowId === undefined) throw new Error('请先打开一个普通浏览器窗口');
+  const original = clone(state);
+  const missing = new Set(missingImages);
+  const availableImages = (images: Workspace['stashedImages']) => images?.filter(image => !missing.has(image.id)).map(image => ({ ...image }));
   let nextId = Math.min(0, ...Object.keys(state.tabs).map(Number), ...(state.ungroupedRecoveryTabs ?? []).map(t => t.tabId),
     ...state.workspaces.flatMap(ws => (ws.recoveryTabs ?? []).map(t => t.tabId))) - 1;
   const copies: Workspace[] = [];
+  const panelCopies = new Map<string, PanelItemRef>();
   for (const { workspace: source, tabs } of sources) {
     const base = `${source.name}（恢复副本）`;
     let name = base, suffix = 2;
     while (state.workspaces.some(ws => ws.name === name)) name = `${source.name}（恢复副本 ${suffix++}）`;
-    const ws = createWorkspaceObject(name, source.color, null, windowId);
+    const ws = createWorkspaceObject(name, source.color, null, windowId ?? null);
     const ids = new Map(tabs.map(tab => [tab.tabId, nextId--]));
-    ws.todos = source.todos.map(todo => ({ ...todo, id: uid('todo'),
-      notified: Boolean(todo.notified || (todo.dueAt && todo.dueAt <= Date.now())) }));
-    ws.stashedImages = source.stashedImages?.map(image => ({ ...image }));
+    ws.collapsed = Boolean(source.collapsed);
+    ws.activeTab = source.activeTab === 'todos' ? 'todos' : 'tree';
+    ws.todos = source.todos.map(todo => ({ ...todo, id: uid('todo'), notified: Boolean(todo.notified || (todo.dueAt && todo.dueAt <= Date.now())) }));
+    ws.stashedImages = availableImages(source.stashedImages);
     ws.dividers = source.dividers.map(divider => ({ ...divider }));
     ws.rootOrder = source.rootOrder.flatMap<WorkspaceRootEntry>(entry => entry.kind === 'divider' ? [{ ...entry }]
       : ids.has(entry.tabId) ? [{ kind: 'tab' as const, tabId: ids.get(entry.tabId)! }] : []);
-    ws.recoveryTabs = tabs.map(tab => ({ ...tab, tabId: ids.get(tab.tabId)!, windowId, workspaceId: ws.id,
+    ws.recoveryTabs = tabs.map(tab => ({ ...tab, tabId: ids.get(tab.tabId)!, windowId: windowId!, workspaceId: ws.id,
       parentTabId: tab.parentTabId === null ? null : ids.get(tab.parentTabId) ?? null,
-      createdFrom: tab.createdFrom && ids.has(tab.createdFrom.tabId)
-        ? { ...tab.createdFrom, tabId: ids.get(tab.createdFrom.tabId)! } : undefined,
+      createdFrom: tab.createdFrom && ids.has(tab.createdFrom.tabId) ? { ...tab.createdFrom, tabId: ids.get(tab.createdFrom.tabId)! } : undefined,
       manualTag: tab.manualTag ?? tab.domainTag ?? tab.autoTag,
     }));
-    state.workspaces.push(ws);
-    state.panelOrder.push({ kind: 'workspace', id: ws.id });
-    copies.push(ws);
+    state.workspaces.push(ws); copies.push(ws);
+    panelCopies.set(source.id === '__ungrouped__' ? 'ungrouped:ungrouped' : `workspace:${source.id}`, { kind: 'workspace', id: ws.id });
   }
-  if (msg.includeExtras) {
-    for (const source of snapshot.data.widgets) {
-      const widget = sanitizeWidget({ ...source, id: uid('wgt'), name: `${source.name}（恢复副本）` }, { resetRunning: true });
-      if (widget) { state.widgets.push(widget); state.panelOrder.push({ kind: 'widget', id: widget.id }); }
-    }
-    state.archives.push(...snapshot.data.archives.map(arc => ({ ...arc, id: uid('arc'), name: `${arc.name}（恢复副本）` })));
+  if (includeWidgets) for (const source of snapshot.data.widgets) {
+    const widget = sanitizeWidget({ ...source, id: uid('wgt'), name: `${source.name}（恢复副本）` }, { resetRunning: true });
+    if (widget) { state.widgets.push(widget); panelCopies.set(`widget:${source.id}`, { kind: 'widget', id: widget.id }); }
   }
-  // Persist all pending records first; creation/grouping failures keep the remainder retryable.
-  await saveAppState(state);
+  const ordered: PanelItemRef[] = [];
+  for (const item of snapshot.data.panelOrder) {
+    const key = `${item.kind}:${item.id}`, copy = panelCopies.get(key);
+    if (copy) { ordered.push(copy); panelCopies.delete(key); }
+  }
+  state.panelOrder.push(...ordered, ...panelCopies.values());
+  syncWorkspaceArrayOrderFromPanelOrder();
+  if (msg.restoreSettings) {
+    if (snapshot.data.settings) state.settings = migrateSettings({ ...snapshot.data.settings, deepseekApiKey: state.settings.deepseekApiKey });
+    if (snapshot.data.domainTagging) state.domainTagging = sanitizeDomainTagging(snapshot.data.domainTagging);
+    if (snapshot.data.recentTagEmojis) state.recentTagEmojis = snapshot.data.recentTagEmojis.filter(isValidTagEmojiId).slice(0, MAX_RECENT_TAG_EMOJIS);
+  }
+  if (msg.requestId) {
+    const retainedSources = new Set((await snapshotStore.list()).snapshots.map(point => point.id));
+    retainedSources.add(snapshot.id);
+    state.snapshotRestores = Object.fromEntries(Object.entries(state.snapshotRestores ?? {}).filter(([, receipt]) => retainedSources.has(receipt.snapshotId)));
+    state.snapshotRestores[msg.requestId] = { snapshotId: snapshot.id, signature, workspaceIds: copies.map(ws => ws.id), missingImages, createdAt: Date.now() };
+  }
+  // Save the entire pending batch before opening pages. A rejected initial save rolls back the batch.
+  try { await saveAppState(state); } catch (error) { state = original; throw error; }
+  if (msg.restoreSettings) applySettings(state.settings);
   let restored = 0;
   for (const ws of copies) {
-    const result = await recoverWorkspaceTabs(ws.id);
-    restored += result.restored;
-    if (!result.ok) return { ok: false, workspaceIds: copies.map(w => w.id), restored,
+    const result = await recoverWorkspaceTabs(ws.id); restored += result.restored;
+    if (!result.ok) return { ok: false, workspaceIds: copies.map(w => w.id), restored, missingImages,
       error: `恢复副本已保留，部分链接尚未恢复，可在侧栏继续恢复：${result.error}` };
   }
   persistAndBroadcast(true);
-  return { ok: true, restored, workspaceIds: copies.map(w => w.id) };
+  return { ok: true, restored, workspaceIds: copies.map(w => w.id), missingImages,
+    partial: missingImages.length > 0 };
 }
 
 async function checkSedentaryTimers(): Promise<void> {
@@ -2359,7 +2332,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     return;
   }
   if (alarm.name === ALARM_RECOVER_WORKSPACES) {
-    return recoverStartupWorkspaces().catch(error => console.error(error));
+    return recoverStartupTabs().catch(error => console.error(error));
   }
   if (alarm.name === ALARM_TODO_CHECK || alarm.name.startsWith(ALARM_TODO_PREFIX)) {
     checkTodoReminders().catch(() => {});
@@ -2388,13 +2361,11 @@ chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) =
 // ==================== Chrome Tabs Listeners ====================
 
 // Tree order is independent of Chrome's insertion index and saved drag order.
-function appendChildTabOrder(tabId: number): void {
-  const node = state.tabs[tabId];
-  if (!node || node.parentTabId === null) return;
+function nextSiblingOrder(node: TabNode): number {
   const siblings = Object.values(state.tabs).filter(tab =>
-    tab.tabId !== tabId && tab.parentTabId === node.parentTabId &&
+    tab.tabId !== node.tabId && tab.parentTabId === node.parentTabId &&
     tab.workspaceId === node.workspaceId && tab.windowId === node.windowId);
-  node.order = siblings.reduce((max, tab) => Math.max(max, tab.order), 0) + 1;
+  return siblings.reduce((max, tab) => Math.max(max, tab.order), 0) + 1;
 }
 
 async function registerNewTab(tab: chrome.tabs.Tab, sourceTabId?: number): Promise<void> {
@@ -2455,7 +2426,7 @@ async function registerNewTab(tab: chrome.tabs.Tab, sourceTabId?: number): Promi
   state.tabs[tab.id!] = node;
   if (parentTabId !== null) {
     if (previous?.parentTabId !== parentTabId || previous.workspaceId !== workspaceId) {
-      appendChildTabOrder(tab.id!);
+      node.order = nextSiblingOrder(node);
     }
     state.tabs[parentTabId].collapsed = false;
     // A provisional root may already have been indexed before its source arrived.
@@ -2689,10 +2660,9 @@ chrome.tabs.onRemoved.addListener(async (tabId, removeInfo) => {
     return;
   }
 
-  if (explicitlyClosingTabs.has(tabId) || (removed.workspaceId && archivingWorkspaces.has(removed.workspaceId))) return;
+  if (explicitlyClosingTabs.has(tabId)) return;
 
-  // Keep snapshots until windows.onRemoved either archives them or saves them
-  // for restart recovery. A timeout here could erase the layout during shutdown.
+  // Keep the layout intact until windows.onRemoved handles the whole window.
   if (removeInfo.isWindowClosing && trackedWindowIds.has(removeInfo.windowId)) {
     return;
   }
@@ -2767,6 +2737,11 @@ chrome.windows.onCreated.addListener(async (win) => {
   if (!isTrackedNormalWindow(win)) return;
   registerTrackedWindow(win.id, Boolean(win.focused));
   persistAndBroadcast();
+  // macOS can leave the browser running after the last window closes.
+  if (!startupRecovery && state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup)) {
+    startupRecovery = { workspaceIds: [], signature: startupRecoverySignature(), failures: 0 };
+    await scheduleStartupRecovery();
+  }
 });
 
 chrome.windows.onFocusChanged.addListener(async (windowId) => {
@@ -2788,7 +2763,7 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
   externalTabReturn.removedWindow(windowId);
   tabCloseFocus.removedWindow(windowId);
   // The source can also be closed by the user immediately after an undo.
-  // Suppress archival only when the browser confirms the moved tabs survived.
+  // Skip workspace removal only when the browser confirms the moved tabs survived.
   const operations = internalMovingSourceWindows.get(windowId);
   if (operations?.size) {
     const movingIds = new Set([...operations.values()].flat());
@@ -2809,34 +2784,26 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
   const remainingWins = (await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => []))
     .filter((w) => isTrackedNormalWindow(w) && w.id !== windowId);
 
-  // Only auto-archive workspaces when closing one of multiple windows.
-  // When closing the last window (e.g. quitting Chrome), keep workspaces intact for restart recovery.
-  if (remainingWins.length > 0) {
-    const windowWorkspaces = state.workspaces.filter(ws => ws.windowId === windowId && !archivingWorkspaces.has(ws.id));
-    const removeWsIds = new Set<string>();
-    for (const ws of windowWorkspaces) {
-      const wsTabs = getWorkspaceTabs(ws.id).filter(tab => !explicitlyClosingTabs.has(tab.tabId));
-      if (wsTabs.length > 0 || (ws.recoveryTabs?.length ?? 0) > 0 || ws.todos.length > 0 ||
-        ws.dividers.length > 0 || (ws.stashedImages?.length ?? 0) > 0) {
-        const archive = buildArchiveFromWorkspace(ws, wsTabs);
-        state.archives.unshift(archive);
-      }
-      removeWsIds.add(ws.id);
-    }
-    if (removeWsIds.size > 0) {
-      state.workspaces = state.workspaces.filter((w) => !removeWsIds.has(w.id));
-    }
+  // Capture the layout before removing a closed window. Closing the last
+  // window instead preserves its workspaces for startup recovery.
+  const closing = state.workspaces.filter(ws => ws.windowId === windowId);
+  const safetySnapshot = remainingWins.length && closing.length
+    ? snapshotStore.capture(state, 'before-change', '关闭窗口前')
+    : undefined;
+  if (remainingWins.length) {
+    state.workspaces = state.workspaces.filter(ws => ws.windowId !== windowId);
   } else {
-    for (const ws of state.workspaces.filter(ws => ws.windowId === windowId && !archivingWorkspaces.has(ws.id))) {
+    for (const ws of closing) {
       ws.recoveryTabs = [...(ws.recoveryTabs ?? []),
         ...getWorkspaceTabs(ws.id).filter(tab => !explicitlyClosingTabs.has(tab.tabId))];
     }
   }
 
   const ungroupedClosingTabs = Object.values(state.tabs).filter(tab =>
-    tab.windowId === windowId && tab.workspaceId === null && !explicitlyClosingTabs.has(tab.tabId));
-  const ungroupedRecoveryTabs = [...new Map([...(state.ungroupedRecoveryTabs ?? []), ...ungroupedClosingTabs]
-    .map(tab => [tab.tabId, tab])).values()].filter(tab => !isOwnExtensionPage(tab.url, chrome.runtime.id));
+    tab.windowId === windowId && tab.workspaceId === null && !explicitlyClosingTabs.has(tab.tabId))
+    .map(tab => ({ ...tab, restoreOnStartup: remainingWins.length === 0 }));
+  const ungroupedRecoveryTabs = recoveryCandidates([...new Map([...(state.ungroupedRecoveryTabs ?? []), ...ungroupedClosingTabs]
+    .map(tab => [tab.tabId, tab])).values()], chrome.runtime.id);
   state.ungroupedRecoveryTabs = ungroupedRecoveryTabs.length ? ungroupedRecoveryTabs : undefined;
 
   for (const [tidStr, node] of Object.entries(state.tabs)) {
@@ -2851,6 +2818,10 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
   lastActiveWorkspaceByWindow.delete(windowId);
 
   persistAndBroadcast(true);
+  await safetySnapshot?.catch(error => {
+    state.snapshotError = error instanceof Error ? error.message : String(error);
+    persistAndBroadcast();
+  });
 });
 
 // ==================== Chrome TabGroups Listeners ====================
@@ -2952,6 +2923,7 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
     }
 
     case 'GET_STATE':
+      state.snapshotError = (await chrome.storage.local.get(SNAPSHOT_STATUS_KEY))[SNAPSHOT_STATUS_KEY]?.error ?? undefined;
       await checkSedentaryTimers();
       state.recentReturnTabs = externalTabReturn.recentTargets(state.tabs);
       return { ok: true, state };
@@ -2965,6 +2937,33 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
     case 'LIST_SNAPSHOTS':
       return { ok: true, ...await snapshotStore.list() };
 
+    case 'RENAME_SNAPSHOT':
+      await snapshotStore.rename(msg.snapshotId, msg.label);
+      return { ok: true };
+
+    case 'DELETE_SNAPSHOT':
+      await snapshotStore.delete(msg.snapshotId);
+      return { ok: true };
+
+    case 'EXPORT_SNAPSHOT_BACKUP':
+      return { ok: true, data: { format: 'tabspace-full-backup', version: 1,
+        exportedAt: Date.now(), current: backupData(state), history: await snapshotStore.exportRaw() } };
+
+    case 'IMPORT_SNAPSHOT_BACKUP': {
+      if (!Array.isArray(msg.snapshots) || !msg.snapshots.every(s => parseSnapshot(s))) throw new Error('导入快照结构无效');
+      // Missing originals remain explicit metadata and will be reported before recovery.
+      const missing = new Set(await inspectStashedImages(msg.snapshots));
+      await commitImageBlobs([...collectStashedImages(msg.snapshots).values()].filter(image => !missing.has(image.id)));
+      const added = await snapshotStore.merge(msg.snapshots, msg.invalid);
+      return { ok: true, added, missingImages: [...missing] };
+    }
+
+    case 'CHECK_SNAPSHOT_IMAGES': {
+      const snapshot = await snapshotStore.get(msg.snapshotId);
+      return { ok: true, missingImages: await inspectStashedImages(
+        snapshot.data.workspaces.filter(ws => msg.workspaceIds.includes(ws.id))) };
+    }
+
     case 'GET_SNAPSHOT':
       return { ok: true, snapshot: await snapshotStore.get(msg.snapshotId) };
 
@@ -2975,8 +2974,11 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
 
     case 'CREATE_SNAPSHOT': {
       if (msg.scheduled && (await snapshotStore.list()).intervalMinutes === 0) return { ok: true, skipped: true };
-      const snapshot = await snapshotStore.capture(state, msg.scheduled ? 'scheduled' : 'manual',
-        msg.scheduled ? '定时快照' : '手动快照');
+      let snapshot;
+      try { snapshot = await snapshotStore.capture(state, msg.scheduled ? 'scheduled' : 'manual', msg.scheduled ? '定时快照' : '手动快照'); }
+      catch (error) { state.snapshotError = String(error); persistAndBroadcast(); throw error; }
+      state.snapshotError = undefined;
+      persistAndBroadcast();
       return { ok: true, snapshot };
     }
 
@@ -3370,94 +3372,8 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
           tab.parentTabId = null;
           tab.openedExternally = true;
         }
-        if (ws.recoveryTabs?.length) {
-          state.archives.unshift(buildArchiveFromWorkspace(ws, []));
-        }
       }
       state.workspaces = state.workspaces.filter((w) => w.id !== msg.workspaceId);
-      persistAndBroadcast(true);
-      return { ok: true };
-    }
-
-    case 'ARCHIVE_WORKSPACE': {
-      const ws = findWorkspaceById(msg.workspaceId);
-      if (!ws) return { ok: false };
-      const tabs = getWorkspaceTabs(ws.id);
-      const archive = buildArchiveFromWorkspace(ws, tabs);
-      archivingWorkspaces.add(ws.id);
-      try {
-        const closed = new Set(await closeBrowserTabs(tabs.map(tab => tab.tabId)));
-        for (const id of closed) delete state.tabs[id];
-        if (closed.size !== tabs.length) {
-          if (closed.size) {
-            ws.recoveryTabs = [...(ws.recoveryTabs ?? []), ...tabs.filter(tab => closed.has(tab.tabId))];
-          }
-          persistAndBroadcast(true);
-          await persistState();
-          return { ok: false, error: '部分标签页未关闭。已关闭的链接保留在工作区，可继续归档或恢复' };
-        }
-        state.archives.unshift(archive);
-        state.workspaces = state.workspaces.filter(item => item.id !== ws.id);
-        persistAndBroadcast(true);
-        return { ok: true, archive };
-      } finally {
-        archivingWorkspaces.delete(ws.id);
-      }
-    }
-
-    case 'RESTORE_ARCHIVE': {
-      const arc = state.archives.find(item => item.id === msg.archiveId);
-      if (!arc) return { ok: false };
-      const selected = msg.tabIds ? new Set(msg.tabIds) : null;
-      const tabs = selected ? arc.tabs.filter(tab => selected.has(tab.id)) : arc.tabs;
-      if (selected && !tabs.length) return { ok: false, error: '所选标签页已不存在' };
-      const tabIds = tabs.map(tab => tab.id);
-      let ws = state.workspaces.find(item => item.archiveRestore?.archiveId === arc.id &&
-        item.archiveRestore.tabIds.length === tabIds.length &&
-        item.archiveRestore.tabIds.every((id, index) => id === tabIds[index]));
-
-      if (!ws) {
-        const windowId = await getDefaultTargetWindowId(msg.windowId);
-        if (windowId === undefined) return { ok: false, error: '请先打开一个普通浏览器窗口' };
-        ws = createWorkspaceObject(arc.name, arc.color, null, windowId);
-        ws.archiveRestore = { archiveId: arc.id, tabIds, deleteAfter: Boolean(msg.deleteAfter && tabs.length === arc.tabs.length) };
-        ws.todos = arc.todos.map(todo => ({ ...todo }));
-        ws.stashedImages = arc.stashedImages?.map(image => ({ ...image }));
-
-        let nextId = Math.min(0, ...(state.ungroupedRecoveryTabs ?? []).map(tab => tab.tabId),
-          ...state.workspaces.flatMap(item => (item.recoveryTabs ?? []).map(tab => tab.tabId))) - 1;
-        const ids = new Map(tabIds.map(id => [id, nextId--]));
-        const { id: workspaceId } = ws;
-        ws.recoveryTabs = tabs.map((tab, order) => ({
-          tabId: ids.get(tab.id)!, windowId, workspaceId, order,
-          parentTabId: tab.parentId ? ids.get(tab.parentId) ?? null : null,
-          url: tab.url, title: tab.title, favIconUrl: tab.favIconUrl,
-          manualTag: tab.tag, autoTag: null, tagEmoji: normalizeTagEmojiId(tab.tagEmoji),
-          positionPinned: tab.positionPinned === true, collapsed: tab.collapsed === true,
-          active: false, audible: false, muted: false, discarded: false, openedExternally: false,
-        }));
-
-        const dividerIds = new Set((arc.dividers ?? []).map(divider => divider.id));
-        const mapped: WorkspaceRootEntry[] = [];
-        for (const entry of arc.rootOrder ?? []) {
-          if (entry.kind === 'tab' && ids.has(entry.id)) mapped.push({ kind: 'tab', tabId: ids.get(entry.id)! });
-          if (entry.kind === 'divider' && dividerIds.has(entry.id) &&
-            (!selected || mapped.at(-1)?.kind === 'tab')) mapped.push({ kind: 'divider', id: entry.id });
-        }
-        if (selected && mapped.at(-1)?.kind === 'divider') mapped.pop();
-        ws.rootOrder = mapped;
-        const usedDividers = new Set(mapped.flatMap(entry => entry.kind === 'divider' ? [entry.id] : []));
-        ws.dividers = (arc.dividers ?? []).filter(divider => usedDividers.has(divider.id)).map(divider => ({ ...divider }));
-        state.workspaces.unshift(ws);
-        state.panelOrder.unshift({ kind: 'workspace', id: ws.id });
-      }
-
-      const result = await recoverWorkspaceTabs(ws.id);
-      return { ...result, workspace: ws };
-    }
-
-    case 'DELETE_ARCHIVE': {
-      state.archives = state.archives.filter((a) => a.id !== msg.archiveId);
       persistAndBroadcast(true);
       return { ok: true };
     }
@@ -3611,6 +3527,8 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
           appendTabToRootOrder(ws, created.id);
           await syncTabsToChromeGroup(ws, [created.id]);
         } else {
+          // Ungrouped roots have no rootOrder. Closing tabs can leave saved positions above Chrome's last index.
+          node.order = Math.max(node.order, nextSiblingOrder(node));
           // The create snapshot may precede Chrome's inherited group update.
           // Explicit ungrouped creation must also clear the browser's group.
           await ungroupChromeTab(created.id);
@@ -3662,7 +3580,7 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
         state.tabs[created.id] = node;
         if (sibling) positionSiblingOrder(source.workspaceId, parentTabId, created.id, source.tabId, 'after');
         else {
-          appendChildTabOrder(created.id);
+          node.order = nextSiblingOrder(node);
           if (state.tabs[source.tabId]) state.tabs[source.tabId].collapsed = false;
         }
         if (source.workspaceId) {
@@ -3739,21 +3657,11 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
       if (!state.tabs[msg.tabId]) return { ok: false };
       const ids = msg.includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
       const windowId = state.tabs[msg.tabId].windowId;
-      // Message serialization does not wait for async onActivated listeners.
-      // Finish already-received visits before selecting from the MRU history.
-      await tabCloseFocus.settleActivations(windowId);
-      const liveTabs = await chrome.tabs.query({ windowId }).catch(() => []);
-      const closingActiveTab = liveTabs.find(tab => tab.active && tab.id !== undefined && ids.includes(tab.id));
-      const previousTabId = closingActiveTab ? tabCloseFocus.preferred(windowId, liveTabs, ids) : undefined;
-      let switched = false;
-      if (previousTabId !== undefined) {
-        // Activate before closing so Chrome's automatic neighbor never enters the visit history.
-        switched = await chrome.tabs.update(previousTabId, { active: true }).then(() => true, () => false);
-      }
+      const displacedId = await tabCloseFocus.activatePreviousBeforeRemoval(windowId, ids);
       const closedIds = await closeBrowserTabs(ids);
       const partial = closedIds.length !== ids.length;
-      if (partial && switched && closingActiveTab?.id !== undefined && !closedIds.includes(closingActiveTab.id)) {
-        await chrome.tabs.update(closingActiveTab.id, { active: true }).catch(() => {});
+      if (partial && displacedId !== undefined && !closedIds.includes(displacedId)) {
+        await chrome.tabs.update(displacedId, { active: true }).catch(() => {});
       }
       for (const id of closedIds) {
         const removed = state.tabs[id];
@@ -3813,10 +3721,21 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
 
       const finishMove = beginInternalTabMove([msg.tabId], true);
       try {
-        const opened = await chrome.windows.create({
-          tabId: msg.tabId, type: 'normal', focused: true,
-        }).catch(() => undefined);
-        if (!isTrackedNormalWindow(opened)) return { ok: false };
+        const displacedId = current.active
+          ? await tabCloseFocus.activatePreviousBeforeRemoval(current.windowId, [msg.tabId])
+          : undefined;
+        const options = { tabId: msg.tabId, type: 'normal' as const, focused: true };
+        // Start at the drop point when we have screen-clamped bounds. Other displays may reject them.
+        const opened = await (width && height
+          ? chrome.windows.create({ ...options, left, top, width, height }).catch(() => chrome.windows.create(options))
+          : chrome.windows.create(options)
+        ).catch(() => undefined);
+        if (!isTrackedNormalWindow(opened)) {
+          if (displacedId !== undefined) {
+            await chrome.tabs.update(displacedId, { active: true }).catch(() => {});
+          }
+          return { ok: false };
+        }
 
         const [live, sourceWindow] = await Promise.all([
           chrome.tabs.get(msg.tabId).catch(() => null),
@@ -3839,9 +3758,10 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
         tabCloseFocus.created(live);
         if (live.active) lastActiveWorkspaceByWindow.set(opened.id, null);
         persistAndBroadcast(true);
-        // Apply placement after moving the tab. Chrome may ignore create bounds
-        // for an existing tab or reject a position outside the usable display.
-        await chrome.windows.update(opened.id, { left, top, width, height }).catch(() => {});
+        // Some versions of Chrome ignore initial sizing when moving an existing tab.
+        if (opened.left !== left || opened.top !== top || opened.width !== width || opened.height !== height) {
+          await chrome.windows.update(opened.id, { left, top, width, height }).catch(() => {});
+        }
         return { ok: true };
       } finally {
         finishMove();
@@ -4135,27 +4055,29 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
       return { ok: true, groupCount: result.groupCount, changed: true };
     }
 
-    case 'PREVIEW_WORKSPACE_CLEANUP': {
-      const ws = findWorkspaceById(msg.workspaceId);
-      if (!ws) return { ok: false };
-      const plan = planWorkspaceCleanup(ws.id, getWorkspaceTabs(ws.id), state.settings);
-      return { ok: true, plan };
-    }
-
+    case 'PREVIEW_WORKSPACE_CLEANUP':
     case 'EXECUTE_WORKSPACE_CLEANUP': {
       const ws = findWorkspaceById(msg.workspaceId);
-      if (!ws) return { ok: false };
+      if (msg.workspaceId !== null && !ws) return { ok: false, error: '未找到工作区' };
+      const windowId = msg.workspaceId === null ? msg.windowId : ws?.windowId;
+      if (msg.workspaceId === null && !Number.isInteger(windowId)) {
+        return { ok: false, error: '未找到目标窗口，请重新预览' };
+      }
+
+      // Check both the sidebar model and Chrome in case a move or navigation is still in flight.
+      const live = new Map((await chrome.tabs.query({})).map(tab => [tab.id, tab]));
+      const scopedTabs = Object.values(state.tabs).flatMap(node => {
+        if (node.workspaceId !== msg.workspaceId || node.windowId !== windowId) return [];
+        const tab = live.get(node.tabId);
+        if (!tab || tab.windowId !== windowId || (tab.groupId ?? TAB_GROUP_NONE) !== (ws?.chromeGroupId ?? TAB_GROUP_NONE)) return [];
+        return [tabFromChrome(tab, node, msg.workspaceId)];
+      });
+      const plan = planWorkspaceCleanup(msg.workspaceId, scopedTabs, state.settings);
+      if (msg.type === 'PREVIEW_WORKSPACE_CLEANUP') return { ok: true, plan };
+
       const validIds = [...new Set(msg.tabIds)];
       if (!validIds.length) return { ok: true, closedCount: 0 };
-
-      const live = new Map((await chrome.tabs.query({})).map(tab => [tab.id, tab]));
-      const workspaceTabs = getWorkspaceTabs(ws.id).flatMap(node => {
-        const tab = live.get(node.tabId);
-        if (!tab || tab.windowId !== ws.windowId || (tab.groupId ?? TAB_GROUP_NONE) !== (ws.chromeGroupId ?? TAB_GROUP_NONE)) return [];
-        return [tabFromChrome(tab, node, ws.id)];
-      });
-      const candidates = new Map(planWorkspaceCleanup(ws.id, workspaceTabs, state.settings).candidates
-        .map(tab => [tab.tabId, tab.url]));
+      const candidates = new Map(plan.candidates.map(tab => [tab.tabId, tab.url]));
       if (validIds.some(id => !candidates.has(id) || (msg.expectedUrls && candidates.get(id) !== msg.expectedUrls[id]))) {
         return { ok: false, closedCount: 0, error: '标签页状态已变化，请重新预览后再清理' };
       }
@@ -4169,10 +4091,10 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
         removeTabFromTree(state.tabs, id, ws, true);
         await rememberClosedLayout(beforeClose, id);
       }
-      ws.updatedAt = Date.now();
+      if (ws) ws.updatedAt = Date.now();
       persistAndBroadcast(true);
       if (closedIds.length !== validIds.length) {
-        return { ok: false, closedCount: closedIds.length, error: '部分标签页未关闭，仍保留在工作区' };
+        return { ok: false, closedCount: closedIds.length, error: '部分标签页未关闭，请重新预览' };
       }
       return { ok: true, closedCount: closedIds.length };
     }
@@ -4371,14 +4293,6 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
           .filter(isValidTagEmojiId)
           .slice(0, MAX_RECENT_TAG_EMOJIS);
       }
-      if (Array.isArray(incoming.archives)) {
-        const existingIds = new Set(state.archives.map(archive => archive.id));
-        for (const archive of incoming.archives) {
-          if (!archive?.id || existingIds.has(archive.id)) continue;
-          state.archives.push({ ...archive, todos: archive.todos ?? [] });
-          existingIds.add(archive.id);
-        }
-      }
       if (incoming.settings) {
         const merged = { ...state.settings, ...incoming.settings };
         if (Array.isArray(incoming.settings.tagRules)) {
@@ -4396,14 +4310,13 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
             existingIds.add(ws.id);
             const recoveryIds = new Set(ws.recoveryTabs?.map(tab => tab.tabId));
             state.workspaces.push({
-              ...ws,
+              ...migrateWorkspace(ws),
               windowId: defaultWinId,
               chromeGroupId: null,
               todos: ws.todos ?? [],
               dividers: ws.dividers ?? [],
               rootOrder: (ws.rootOrder ?? []).filter(row => row.kind === 'divider' ||
                 (row.kind === 'tab' && recoveryIds.has(row.tabId))),
-              archiveRestore: undefined,
             });
           }
         }
@@ -4436,13 +4349,10 @@ async function executeMessage(msg: RuntimeMessage, restoreSource?: Snapshot): Pr
 }
 
 function handleMessage(msg: RuntimeMessage): Promise<unknown> {
-  const restoreKey = msg.type === 'RESTORE_ARCHIVE'
-    ? JSON.stringify([msg.type, msg.archiveId, msg.tabIds ? [...new Set(msg.tabIds)].sort() : null,
-      msg.windowId, Boolean(msg.deleteAfter)])
-    : msg.type === 'RESTORE_SNAPSHOT'
-      ? JSON.stringify([msg.type, msg.snapshotId, [...new Set(msg.workspaceIds)].sort(), msg.windowId,
-        Boolean(msg.includeUngrouped), Boolean(msg.includeExtras)])
-      : undefined;
+  const restoreKey = msg.type === 'RESTORE_SNAPSHOT'
+    ? JSON.stringify([msg.type, msg.snapshotId, [...new Set(msg.workspaceIds)].sort(), msg.windowId,
+      Boolean(msg.includeUngrouped), Boolean(msg.includeExtras), Boolean(msg.includeWidgets), Boolean(msg.restoreSettings), msg.requestId])
+    : undefined;
   const queued = restoreKey === undefined ? undefined : inFlightRestores.get(restoreKey);
   if (queued) return queued;
 
@@ -4456,26 +4366,33 @@ function handleMessage(msg: RuntimeMessage): Promise<unknown> {
     // Keep the selected source in memory even if the safety snapshot prunes old history.
     const restoreSource = msg.type === 'RESTORE_SNAPSHOT' ? await snapshotStore.get(msg.snapshotId) : undefined;
     const protectedActions: Partial<Record<RuntimeMessage['type'], string>> = {
-      CLOSE_TAB: '关闭标签前', DELETE_WORKSPACE: '解散工作区前', ARCHIVE_WORKSPACE: '归档工作区前', RESTORE_ARCHIVE: '恢复归档前', DELETE_ARCHIVE: '删除归档前',
+      CLOSE_TAB: '关闭标签前', DELETE_WORKSPACE: '解散工作区前',
       QUICK_ORGANIZE_WORKSPACE: '整理工作区前', APPLY_AI_ORGANIZE_WORKSPACE: 'AI 整理前',
       SMART_ORGANIZE_UNGROUPED: '智能整理前', EXECUTE_WORKSPACE_CLEANUP: '清理标签前',
       MOVE_TAB: '移动标签前', MOVE_WORKSPACE_TO_WINDOW: '移动工作区前', REORDER_WORKSPACE_ITEM: '调整标签顺序前',
       MOVE_TAB_TO_NEW_WINDOW: '移至新窗口前',
       DELETE_DIVIDER: '删除分隔线前', DELETE_TODO: '删除待办前',
-      DELETE_WIDGET: '删除小组件前', QUICK_LINK_DELETE: '删除收藏前',
+      DELETE_STASH_IMAGE: '删除图片前', DELETE_WIDGET: '删除小组件前', QUICK_LINK_DELETE: '删除收藏前',
       IMPORT_STATE: '导入备份前', RESTORE_SNAPSHOT: '恢复快照前',
       UNDO: '撤回前', REDO: '重做前',
     };
     const snapshotLabel = protectedActions[msg.type];
-    if (snapshotLabel) await snapshotStore.capture(state, 'before-change', snapshotLabel);
+    if (snapshotLabel && !msg.skipSafetySnapshot) {
+      try { await snapshotStore.capture(state, 'before-change', snapshotLabel); state.snapshotError = undefined; }
+      catch (error) {
+        state.snapshotError = error instanceof Error ? error.message : String(error);
+        persistAndBroadcast();
+        return { ok: false, snapshotBlocked: true, error: `${state.snapshotError}；本次操作尚未执行。可重试、导出完整备份，或明确选择本次仍然继续。` };
+      }
+    }
     const label = HISTORY_LABELS[msg.type];
     const before = label ? clone(state) : null;
-    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'ARCHIVE_WORKSPACE' || msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
+    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
     const closedBefore = willClose ? await recentlyClosedTabs() : [];
     historyBusy = Boolean(label || msg.type === 'UNDO' || msg.type === 'REDO');
     if (historyBusy) persistAndBroadcast();
     const createsTabs = ['CREATE_WORKSPACE_TAB', 'CREATE_SIBLING_TAB', 'CREATE_CHILD_TAB',
-      'DUPLICATE_TAB', 'RECOVER_WORKSPACE_TABS', 'RECOVER_UNGROUPED_TABS', 'RESTORE_SNAPSHOT', 'RESTORE_ARCHIVE', 'OPEN_QUICK_LINK'].includes(msg.type);
+      'DUPLICATE_TAB', 'RECOVER_WORKSPACE_TABS', 'RECOVER_UNGROUPED_TABS', 'RESTORE_SNAPSHOT', 'OPEN_QUICK_LINK'].includes(msg.type);
     if (createsTabs) tabCreationDepth++;
     let result: unknown;
     try {
@@ -4497,7 +4414,6 @@ function handleMessage(msg: RuntimeMessage): Promise<unknown> {
             (before.tabs[Number(change.id)] && before.tabs[Number(change.id)].workspaceId === owner &&
               state.tabs[Number(change.id)]?.workspaceId === owner));
           entry.workspaces = entry.workspaces.filter(change => change.id === owner);
-          entry.archives = [];
           delete entry.workspaceOrder;
           delete entry.panelOrder;
           if (!entry.tabs.length && !entry.workspaces.length) entry = null;
@@ -4512,7 +4428,7 @@ function handleMessage(msg: RuntimeMessage): Promise<unknown> {
       historyBusy = false;
       if (label || msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'IMPORT_STATE') persistAndBroadcast(true);
       if (typeof indexedDB !== 'undefined' && (label || msg.type === 'IMPORT_STATE' ||
-          msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'CREATE_SNAPSHOT')) {
+          msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'CREATE_SNAPSHOT' || msg.type === 'DELETE_SNAPSHOT' || msg.type === 'IMPORT_SNAPSHOT_BACKUP')) {
         // Snapshots and undo history retain their originals until those records expire.
         // Upload leases protect image files staged by another side-panel instance.
         try {
@@ -4524,7 +4440,8 @@ function handleMessage(msg: RuntimeMessage): Promise<unknown> {
     }
     // A success response for a mutation means its latest state is durable.
     // Reads must not silently retry/clear a failed save just by opening a panel.
-    if ((result as { ok?: boolean })?.ok && !['GET_STATE', 'EXPORT_STATE', 'LIST_SNAPSHOTS', 'GET_SNAPSHOT'].includes(msg.type)) {
+    if ((result as { ok?: boolean })?.ok && !['GET_STATE', 'EXPORT_STATE', 'LIST_SNAPSHOTS', 'GET_SNAPSHOT', 'EXPORT_SNAPSHOT_BACKUP', 'CHECK_SNAPSHOT_IMAGES',
+        'IMPORT_SNAPSHOT_BACKUP', 'RENAME_SNAPSHOT', 'DELETE_SNAPSHOT', 'CONFIGURE_SNAPSHOTS', 'CREATE_SNAPSHOT'].includes(msg.type)) {
       if (persistTimer) clearTimeout(persistTimer);
       persistTimer = null;
       try { await persistState(); }

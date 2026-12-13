@@ -1,5 +1,4 @@
 import type {
-  ArchivedTabSnapshot,
   TabNode,
   Workspace,
   WorkspaceDivider,
@@ -128,44 +127,6 @@ export function removeTabFromTree(
     for (const child of children) child.parentTabId = removed.parentTabId;
   }
   delete tabs[tabId];
-}
-
-export interface ArchivedTreeItem {
-  node: ArchivedTabSnapshot;
-  children: ArchivedTreeItem[];
-  depth: number;
-}
-
-export function buildArchivedTree(nodes: ArchivedTabSnapshot[]): ArchivedTreeItem[] {
-  const byId = new Map<string, ArchivedTabSnapshot>();
-  for (const n of nodes) byId.set(n.id, n);
-
-  const childrenMap = new Map<string | null, ArchivedTabSnapshot[]>();
-  for (const n of nodes) {
-    const validParent =
-      n.parentId !== null && n.parentId !== n.id && byId.has(n.parentId) ? n.parentId : null;
-    const list = childrenMap.get(validParent) ?? [];
-    list.push(n);
-    childrenMap.set(validParent, list);
-  }
-
-  const visited = new Set<string>();
-  const build = (parentId: string | null, depth: number): ArchivedTreeItem[] => {
-    const list = childrenMap.get(parentId) ?? [];
-    const result: ArchivedTreeItem[] = [];
-    for (const node of list) {
-      if (visited.has(node.id)) continue;
-      visited.add(node.id);
-      result.push({
-        node,
-        depth,
-        children: build(node.id, depth + 1),
-      });
-    }
-    return result;
-  };
-
-  return build(null, 0);
 }
 
 /**

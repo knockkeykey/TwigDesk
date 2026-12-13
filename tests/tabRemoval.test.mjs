@@ -52,7 +52,7 @@ test('closing a whole subtree leaves other rows and dividers in place', () => {
 test('demo close uses the same ordering and undo restores the original tree', async () => {
   globalThis.window = { setInterval: () => 1, clearInterval() {} };
   const { tabs, ws } = fixture([{ kind: 'tab', tabId: 1 }]);
-  const runtime = createDemoRuntime({ tabs, workspaces: [ws], widgets: [], archives: [], panelOrder: [], settings: {} });
+  const runtime = createDemoRuntime({ tabs, workspaces: [ws], widgets: [], panelOrder: [], settings: {} });
   const before = rowIds(tabs, ws);
   await runtime.bridge.sendMessage({ type: 'CLOSE_TAB', tabId: 2 });
   let state = runtime.getState();

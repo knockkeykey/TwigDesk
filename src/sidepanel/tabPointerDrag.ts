@@ -1,6 +1,13 @@
+import { createTabDragPreview } from './tabDragPreview';
+
 const DRAG_THRESHOLD = 5;
 const DETACH_DISTANCE = 12;
 const SCROLL_EDGE = 30;
+
+function shouldDetach({ clientX, clientY }: PointerEvent) {
+  return clientX < -DETACH_DISTANCE || clientY < -DETACH_DISTANCE ||
+    clientX > window.innerWidth + DETACH_DISTANCE || clientY > window.innerHeight + DETACH_DISTANCE;
+}
 
 export function tabWindowBounds({ screenX, screenY }: { screenX: number; screenY: number }) {
   const left = Math.round(screenX) - 90;
@@ -33,6 +40,7 @@ export function beginTabPointerDrag(
 ): () => void {
   const { pointerId } = initial;
   let transfer: DataTransfer | null = null;
+  let preview: ReturnType<typeof createTabDragPreview> | undefined;
   let target: Element | null = null;
   let position = initial;
   let frame = 0;
@@ -56,20 +64,24 @@ export function beginTabPointerDrag(
 
   function updateTarget() {
     frame = 0;
+    preview?.move(position, shouldDetach(position));
     const hovered = hitTest(position);
     if (!hovered) return;
     dispatch(hovered, 'dragover', position);
 
-    if (!scrollRegion?.contains(hovered)) return;
-    const { top, bottom } = scrollRegion.getBoundingClientRect();
-    const edge = Math.min(SCROLL_EDGE, (bottom - top) / 2);
+    const dock = hovered.closest<HTMLElement>('.quick-drop-chips');
+    const region = dock ?? scrollRegion;
+    if (!region?.contains(hovered)) return;
+    const { top, bottom } = region.getBoundingClientRect();
+    // Leave the center of the first and last target stable for dropping.
+    const edge = Math.min(dock ? 12 : SCROLL_EDGE, (bottom - top) / 2);
     if (edge <= 0) return;
     const speed = Math.max(0, edge - (bottom - position.clientY)) -
       Math.max(0, edge - (position.clientY - top));
     if (speed === 0) return;
-    const before = scrollRegion.scrollTop;
-    scrollRegion.scrollTop += Math.sign(speed) * Math.max(1, Math.round(Math.abs(speed) / 2));
-    if (scrollRegion.scrollTop !== before) frame = requestAnimationFrame(updateTarget);
+    const before = region.scrollTop;
+    region.scrollTop += Math.sign(speed) * Math.max(1, Math.round(Math.abs(speed) / 2));
+    if (region.scrollTop !== before) frame = requestAnimationFrame(updateTarget);
   }
 
   function finish(event?: PointerEvent) {
@@ -85,18 +97,17 @@ export function beginTabPointerDrag(
 
     let point: { screenX: number; screenY: number } | undefined;
     if (transfer) {
+      let dropped = false;
       if (event) {
         const dropTarget = hitTest(event);
         if (dropTarget && !dispatch(dropTarget, 'dragover', event)) {
           dispatch(dropTarget, 'drop', event);
-        } else {
-          const { clientX, clientY, screenX, screenY } = event;
-          if (clientX < -DETACH_DISTANCE || clientY < -DETACH_DISTANCE ||
-              clientX > window.innerWidth + DETACH_DISTANCE || clientY > window.innerHeight + DETACH_DISTANCE) {
-            point = { screenX, screenY };
-          }
+          dropped = true;
+        } else if (shouldDetach(event)) {
+          point = { screenX: event.screenX, screenY: event.screenY };
         }
       }
+      preview?.finish(point ? 'detach' : dropped ? 'drop' : 'cancel');
       if (target) dispatch(target, 'dragleave', event ?? position, null);
       dispatch(row, 'dragend', event ?? position);
       transfer = null;
@@ -119,6 +130,8 @@ export function beginTabPointerDrag(
       }
       captureTarget.setPointerCapture(pointerId);
       transfer = new DataTransfer();
+      preview = createTabDragPreview(row, scrollRegion);
+      preview.move(event, shouldDetach(event));
       dispatch(row, 'dragstart', event);
       onStart();
     }

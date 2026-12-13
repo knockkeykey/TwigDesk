@@ -6,6 +6,7 @@ export function restoreWorkspaceTabs(
 ): Map<number, TabNode> {
   const restored = new Map<number, TabNode>();
   const claimed = new Set<number>();
+  const liveIds = new Set(liveTabs.map(tab => tab.id));
   let nextTemporaryId = Math.min(0, ...(state.ungroupedRecoveryTabs ?? []).map(tab => tab.tabId), ...state.workspaces.flatMap(ws =>
     (ws.recoveryTabs ?? []).map(tab => tab.tabId))) - 1;
 
@@ -56,6 +57,27 @@ export function restoreWorkspaceTabs(
       if (sameBrowserSession && !pendingIds.has(previous.tabId)) continue;
       const match = candidates.find(tab => !used.has(tab.id!) && sameUrl(tab, previous));
       if (match) { matches.set(previous.tabId, match); used.add(match.id!); }
+    }
+    if (sameBrowserSession && ws.chromeGroupId !== null) {
+      // Some browser restores keep the native group and window IDs but replace
+      // a batch of dormant tabs. Match only new discarded members alongside
+      // evidence from multiple URLs, leaving individual closes and moves alone.
+      const replacements = candidates.filter(tab => tab.groupId === ws.chromeGroupId &&
+        tab.discarded && !used.has(tab.id!) && !state.tabs[tab.id!]);
+      const byUrl = new Map(replacements.map(tab => [tab.url || tab.pendingUrl, [] as chrome.tabs.Tab[]]));
+      for (const tab of replacements) byUrl.get(tab.url || tab.pendingUrl)!.push(tab);
+      const missing = saved.filter(tab => !matches.has(tab.tabId) && !pendingIds.has(tab.tabId) &&
+        tab.windowId === ws.windowId && !liveIds.has(tab.tabId));
+      const slots = new Map(missing.map(tab => [tab.url, [] as TabNode[]]));
+      for (const tab of missing) slots.get(tab.url)!.push(tab);
+      const verified = [...slots].filter(([url, tabs]) => url && byUrl.get(url)?.length === tabs.length);
+      if (verified.length > 1) {
+        for (const [url, tabs] of verified) {
+          const pages = byUrl.get(url)!;
+          tabs.sort((a, b) => a.order - b.order || a.tabId - b.tabId)
+            .forEach((tab, index) => matches.set(tab.tabId, pages[index]));
+        }
+      }
     }
     const remapId = (id: number) => matches.get(id)?.id ?? temporaryIds.get(id) ?? id;
     const retained = new Set(saved.filter(tab => matches.has(tab.tabId) ||

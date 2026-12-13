@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const executable = process.argv[2] || process.env.CHROME_BIN;
@@ -128,25 +128,9 @@ async function scenario(id, name, entry, run) {
   runningCase = null;
 }
 
-async function click(page, selector, { button = 'left', modifiers = 0 } = {}) {
+async function click(page, selector, options) {
   await page.cdp('Page.bringToFront');
-  const locate = hitTest => page.run((sel, hitTest) => {
-    const element = document.querySelector(sel);
-    if (!element || element.disabled) return null;
-    element.scrollIntoView({ block: 'center' });
-    const { x, y, width, height } = element.getBoundingClientRect();
-    const center = { x: x + width / 2, y: y + height / 2 };
-    return width && height && (!hitTest || element.contains(document.elementFromPoint(center.x, center.y))) ? center : null;
-  }, selector, hitTest);
-  const hover = await until(() => locate(false), `visible ${selector}`);
-  await page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });
-  const point = await until(() => locate(true), `clickable ${selector}`);
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    try {
-      await page.cdp('Input.dispatchMouseEvent', { type, ...point, button,
-        buttons: type === 'mousePressed' ? (button === 'middle' ? 4 : 1) : 0, modifiers, clickCount: 1 });
-    } catch (error) { throw new Error(`${selector} ${type}: ${error.message}`, { cause: error }); }
-  }
+  await clickElement(page, selector, options);
 }
 async function pageFor(id) {
   const targetId = await native(async tabId => {

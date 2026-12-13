@@ -6,30 +6,27 @@ export const MOTION_EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const MOTION_EASE_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
 export const MOTION_EASE_DISMISS = MOTION_EASE_OUT;
 
-const arrivalFlashTimers = new WeakMap<HTMLElement, number>();
+const arrivalFlashCleanups = new WeakMap<HTMLElement, () => void>();
 
 /**
  * Plays a single subtle arrival highlight on an element (e.g. after move or restore)
  * and guarantees class cleanup even when the animation runs on ::after or a hidden tab.
  */
 export function triggerArrivalFlash(el: HTMLElement, durationMs = 620): void {
-  const prevTimer = arrivalFlashTimers.get(el);
-  if (prevTimer !== undefined) {
-    window.clearTimeout(prevTimer);
-  }
+  arrivalFlashCleanups.get(el)?.();
   el.classList.remove('causal-arrival-flash');
   void el.offsetWidth;
   el.classList.add('causal-arrival-flash');
   const clear = () => {
-    const t = arrivalFlashTimers.get(el);
-    if (t !== undefined) {
-      window.clearTimeout(t);
-      arrivalFlashTimers.delete(el);
-    }
+    if (arrivalFlashCleanups.get(el) !== clear) return;
+    arrivalFlashCleanups.delete(el);
+    window.clearTimeout(timer);
+    el.removeEventListener('animationend', clear);
     el.classList.remove('causal-arrival-flash');
   };
-  el.addEventListener('animationend', clear, { once: true });
-  arrivalFlashTimers.set(el, window.setTimeout(clear, durationMs));
+  const timer = window.setTimeout(clear, durationMs);
+  arrivalFlashCleanups.set(el, clear);
+  el.addEventListener('animationend', clear);
 }
 
 export function prefersReducedMotion(): boolean {
@@ -115,7 +112,7 @@ export interface FlipListOptions {
 }
 
 /**
- * Lightweight WAAPI FLIP hook for vertical/grid lists (workspace cards, todos, archives).
+ * Lightweight WAAPI FLIP hook for vertical/grid lists (workspace cards, todos).
  * Automatically skips initial mount and respects prefers-reduced-motion.
  */
 export function useFlipList(

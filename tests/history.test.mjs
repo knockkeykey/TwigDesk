@@ -447,16 +447,17 @@ for (const closeTabs of [false, true]) {
   });
 }
 
-test('archive undo/redo restores workspace without duplicating archive records', async () => {
-  const { h } = setup();
-  await h.message({ type: 'ARCHIVE_WORKSPACE', workspaceId: 'ws' });
-  assert.equal(h.state.archives.length, 1);
-  await h.message({ type: 'UNDO' });
-  assert.equal(h.state.archives.length, 0);
-  assert.equal(h.state.workspaces.filter((ws) => ws.id === 'ws').length, 1);
-  await h.message({ type: 'REDO' });
-  assert.equal(h.state.archives.length, 1);
-  assert.equal(h.state.workspaces.filter((ws) => ws.id === 'ws').length, 0);
+test('retired commands cannot close tabs, change saved records or create undo actions', async () => {
+  const { h, live } = setup();
+  h.state.archives = [{ id: 'old', tabs: [] }];
+  for (const type of ['ARCHIVE_WORKSPACE', 'RESTORE_ARCHIVE', 'DELETE_ARCHIVE']) {
+    const result = await h.message({ type, workspaceId: 'ws', archiveId: 'old' });
+    assert.equal(result.ok, false);
+  }
+  assert.deepEqual([...live.keys()], [1, 2, 3]);
+  assert.equal(h.state.workspaces[0].id, 'ws');
+  assert.deepEqual(h.state.archives, [{ id: 'old', tabs: [] }]);
+  assert.equal(h.history.undo.length, 0);
 });
 
 test('new workspace + moving subtree is one step', async () => {
@@ -546,7 +547,7 @@ test('single-page close promotes children, undo restores tree and browser order'
 
 test('grouping failure after reopening can be retried without duplicate tabs', async () => {
   const { h, live, failGrouping, allowGrouping } = setup({ sessions: false });
-  await h.message({ type: 'ARCHIVE_WORKSPACE', workspaceId: 'ws' });
+  await h.message({ type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: true });
   failGrouping();
   assert.equal((await h.message({ type: 'UNDO' })).ok, false);
   assert.equal(live.size, 3);
@@ -557,8 +558,7 @@ test('grouping failure after reopening can be retried without duplicate tabs', a
   assert.equal(tabs.length, 2);
   assert.equal(tabs.find((tab) => tab.url.endsWith('/2')).parentTabId, tabs.find((tab) => tab.url.endsWith('/1')).tabId);
   assert.equal((await h.message({ type: 'REDO' })).ok, true);
-  assert.equal(live.size, 1, 'redo after retry repeats the entire archive operation');
-  assert.equal(h.state.archives.length, 1);
+  assert.equal(live.size, 1, 'redo after retry repeats the entire dissolve operation');
   assert.equal(h.state.workspaces.some((ws) => ws.id === 'ws'), false);
 });
 
@@ -614,29 +614,30 @@ test('workspace and widget can be placed after ungrouped without changing tab ow
   assert.equal(h.state.tabs[3].workspaceId, null);
 });
 
-test('workspace image references survive archive, restore, snapshots and deleting/undoing a workspace', async () => {
+test('workspace image references survive snapshots and deleting/undoing a workspace', async () => {
   const { h } = setup();
   const images = [{ id: 'img_original', name: '原图.png', type: 'image/png', size: 123, createdAt: 1 }];
   h.state.workspaces[0].stashedImages = images;
-  await h.message({ type: 'ARCHIVE_WORKSPACE', workspaceId: 'ws' });
-  const archive = h.state.archives[0];
-  assert.deepEqual(plain(archive.stashedImages), images);
-  assert.equal((await h.message({ type: 'RESTORE_ARCHIVE', archiveId: archive.id, deleteAfter: true })).ok, true);
   const restored = h.state.workspaces.find(workspace => workspace.name === '工作');
   assert.deepEqual(plain(restored.stashedImages), images);
   const captured = await h.message({ type: 'CREATE_SNAPSHOT' });
   assert.equal(captured.ok, true);
   const list = await h.message({ type: 'LIST_SNAPSHOTS' });
   const selected = list.snapshots[0];
-  assert.equal((await h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: selected.id, workspaceIds: [restored.id], windowId: 1 })).ok, true);
-  assert.deepEqual(plain(h.state.workspaces.find(workspace => workspace.name.includes('恢复副本')).stashedImages), images);
+  const blocked = await h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: selected.id, workspaceIds: [restored.id], windowId: 1 });
+  assert.equal(blocked.ok, false); assert.deepEqual(plain(blocked.missingImages), ['img_original']);
+  const partial = await h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: selected.id, workspaceIds: [restored.id], windowId: 1, allowMissingImages: true });
+  assert.equal(partial.ok, true); assert.equal(partial.partial, true);
+  assert.deepEqual(plain(h.state.workspaces.find(workspace => workspace.name.includes('恢复副本')).stashedImages), []);
+  const source = await h.message({ type: 'GET_SNAPSHOT', snapshotId: selected.id });
+  assert.deepEqual(plain(source.snapshot.data.workspaces.find(ws => ws.id === restored.id).stashedImages), images);
   await h.message({ type: 'DELETE_WORKSPACE', workspaceId: restored.id });
   assert.equal(h.state.workspaces.some(workspace => workspace.id === restored.id), false);
   await h.message({ type: 'UNDO' });
   assert.deepEqual(plain(h.state.workspaces.find(workspace => workspace.id === restored.id).stashedImages), images);
 });
 
-test('closing one of multiple windows archives an image-only workspace', async () => {
+test('closing one of multiple windows protects an image-only workspace in a safety snapshot', async () => {
   const { h, event, wins } = setup();
   const images = [{ id: 'img_only', name: '截图.png', type: 'image/png', size: 321, createdAt: 1 }];
   h.state.tabs = {};
@@ -644,16 +645,19 @@ test('closing one of multiple windows archives an image-only workspace', async (
   wins.delete(1);
   await event('windows.onRemoved', 1);
   assert.equal(h.state.workspaces.some(workspace => workspace.id === 'ws'), false);
-  assert.deepEqual(plain(h.state.archives.find(archive => archive.name === '工作').stashedImages), images);
+  const { snapshots } = await h.message({ type: 'LIST_SNAPSHOTS' });
+  const { snapshot } = await h.message({ type: 'GET_SNAPSHOT', snapshotId: snapshots[0].id });
+  assert.deepEqual(plain(snapshot.data.workspaces.find(ws => ws.id === 'ws').stashedImages), images);
+  assert.equal(h.state.archives, undefined);
 });
 
-for (const closing of ['workspace archive', 'subtree close']) for (const lateClose of [false, true]) {
+for (const closing of ['workspace dissolve', 'subtree close']) for (const lateClose of [false, true]) {
   test(`partial ${closing} leaves recoverable data and no phantom tabs (lateClose=${lateClose})`, async () => {
     const env = setup({ lateClose });
     const { h, live } = env;
     env.refuseClosing([2]);
-    const action = closing === 'workspace archive'
-      ? { type: 'ARCHIVE_WORKSPACE', workspaceId: 'ws' }
+    const action = closing === 'workspace dissolve'
+      ? { type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: true }
       : { type: 'CLOSE_TAB', tabId: 1, includeSubtree: true };
     const result = await h.message(action);
     await env.flush();
@@ -661,24 +665,12 @@ for (const closing of ['workspace archive', 'subtree close']) for (const lateClo
     assert.deepEqual([...live.keys()], [2, 3]);
     assert.deepEqual(Object.keys(h.state.tabs), ['2', '3']);
     assert.equal(h.state.tabs[2].workspaceId, 'ws');
-    assert.equal(h.state.archives.length, 0);
-    if (closing === 'workspace archive') {
-      const ws = h.state.workspaces.find(ws => ws.id === 'ws');
-      assert.deepEqual(plain(ws.recoveryTabs.map(tab => tab.tabId)), [1]);
-      assert.equal(h.state.tabs[2].parentTabId, 1);
-      env.refuseClosing([]);
-      assert.equal((await h.message(action)).ok, true);
-      assert.equal(h.state.archives.length, 1);
-      const archive = h.state.archives[0];
-      assert.deepEqual(plain(archive.tabs.map(tab => tab.url)), ['https://example.test/1', 'https://example.test/2']);
-      assert.equal(archive.tabs[1].parentId, archive.tabs[0].id);
-    } else {
-      assert.equal(h.state.tabs[2].parentTabId, null);
-      assert.equal((await h.message({ type: 'UNDO' })).ok, true);
-      const restored = Object.values(h.state.tabs).find(tab => tab.url === 'https://example.test/1');
-      assert.ok(restored);
-      assert.equal(h.state.tabs[2].parentTabId, restored.tabId);
-    }
+    assert.equal(h.state.archives, undefined);
+    assert.equal(h.state.tabs[2].parentTabId, null);
+    assert.equal((await h.message({ type: 'UNDO' })).ok, true);
+    const restored = Object.values(h.state.tabs).find(tab => tab.url === 'https://example.test/1');
+    assert.ok(restored);
+    assert.equal(h.state.tabs[2].parentTabId, restored.tabId);
     assert.equal(live.has(3), true);
   });
 }
@@ -716,15 +708,18 @@ for (const type of ['MOVE_TAB', 'MOVE_WORKSPACE_TO_WINDOW']) {
   });
 }
 
-test('dissolving a workspace without closing leaves pending-only tabs available in the archive and supports undo', async () => {
+test('dissolving a workspace without closing leaves pending-only tabs available in the safety snapshot and supports undo', async () => {
   const { h, live } = setup();
   h.state.workspaces[0].recoveryTabs = [{ ...h.state.tabs[1], tabId: -1, url: 'https://pending.test/' }];
   assert.equal((await h.message({ type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: false })).ok, true);
-  assert.equal(h.state.archives[0].tabs[0].url, 'https://pending.test/');
+  const { snapshots } = await h.message({ type: 'LIST_SNAPSHOTS' });
+  const { snapshot } = await h.message({ type: 'GET_SNAPSHOT', snapshotId: snapshots[0].id });
+  assert.equal(snapshot.data.workspaces[0].recoveryTabs[0].url, 'https://pending.test/');
+  assert.equal(h.state.archives, undefined);
   assert.equal(live.size, 3);
   assert.equal((await h.message({ type: 'UNDO' })).ok, true);
   assert.equal(h.state.workspaces.find(ws => ws.id === 'ws').recoveryTabs[0].url, 'https://pending.test/');
-  assert.equal(h.state.archives.length, 0);
+  assert.equal(h.state.archives, undefined);
   assert.equal(live.size, 3);
 });
 

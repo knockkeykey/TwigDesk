@@ -1,0 +1,110 @@
+/* Overlay the existing gutter without changing card or row layout. */
+.sp-body-row:has(.visit-trail) { position: relative; }
+
+.visit-trail {
+  --visit-color: #2564cc;
+  --visit-older: #97b9ec;
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+}
+[data-theme="dark"] .visit-trail {
+  --visit-color: #79b5ff;
+  --visit-older: #486b99;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .visit-trail {
+    --visit-color: #79b5ff;
+    --visit-older: #486b99;
+  }
+}
+.visit-trail [data-rank="2"] { --visit-color: var(--visit-older); }
+.visit-trail > svg { display: block; }
+.visit-link {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke: var(--visit-color);
+  stroke-dasharray: 3 4.5;
+  stroke-width: 1.8;
+  transition: filter 150ms;
+}
+.visit-link.is-hot { filter: drop-shadow(0 0 1.5px var(--visit-color)); }
+@media (prefers-reduced-motion: no-preference) {
+  .visit-reveal {
+    stroke-dasharray: 1;
+    animation: draw-visit-path 310ms cubic-bezier(.25,.65,.36,1) backwards;
+  }
+  .visit-reveal[data-rank="2"] { animation-delay: 290ms; }
+}
+@keyframes draw-visit-path {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.visit-point, .visit-arrow {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  translate: -50% -50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  pointer-events: auto;
+  outline-offset: 1px;
+}
+.visit-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--visit-color);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--bg-surface);
+}
+.visit-point[data-rank="0"] .visit-dot {
+  width: 8px;
+  height: 8px;
+  border: none;
+  background: var(--visit-color);
+}
+.visit-point:is(:hover, :focus-visible) .visit-dot {
+  scale: 1.15;
+}
+.visit-arrow {
+  color: var(--visit-color);
+  background: var(--bg-surface);
+  border: 1px solid currentColor;
+  box-shadow: var(--shadow-sm);
+}
+.visit-arrow:hover { background: var(--bg-canvas); }
+@container (max-width: 300px) {
+  .visit-point, .visit-arrow { width: 12px; }
+  .visit-arrow { height: 12px; }
+  .visit-arrow svg { width: 10px; height: 10px; }
+}
+.visit-tip {
+  position: absolute;
+  right: 24px;
+  translate: 0 -50%;
+  text-align: left;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  max-width: min(250px, 68cqw);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 5px 10px;
+  box-shadow: var(--shadow-sm);
+  border-radius: 7px;
+  pointer-events: none;
+}
+.visit-tip span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-body-row:has(.quick-drop-dock, .is-drag-source, .is-dragging-ws) .visit-trail {
+  visibility: hidden;
+}

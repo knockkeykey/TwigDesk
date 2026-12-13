@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Archive,
   ArrowRightLeft,
   ChevronRight,
   Clock,
-  Eraser,
   Globe,
   LayoutGrid,
   MoreHorizontal,
@@ -26,7 +24,6 @@ import type {
   PanelItemRef,
   TabNode,
   Workspace,
-  WorkspaceCleanupPlan,
   WorkspaceOrganizeMode,
 } from '../../shared/types';
 import { isSamePanelItem } from '../../shared/widgets';
@@ -34,7 +31,7 @@ import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabTree } from './TabTree';
 import { TodoList } from './TodoList';
 import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './WidgetCard';
-import { WorkspaceCleanupDialog } from './WorkspaceCleanupDialog';
+import { CleanupButton } from './WorkspaceCleanupDialog';
 
 interface WorkspaceCardProps {
   positionLocks?: Set<number>;
@@ -123,8 +120,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [organizeMenuOpen, setOrganizeMenuOpen] = useState(false);
-  const [cleanupPlan, setCleanupPlan] = useState<WorkspaceCleanupPlan | null>(null);
-  const [cleanupBusy, setCleanupBusy] = useState(false);
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiApplying, setAiApplying] = useState(false);
@@ -199,42 +194,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       onShowToast(`${modeNameMap[mode]}完成，已分为 ${res.groupCount} 组`);
     } else {
       onShowToast(`${modeNameMap[mode]}完成`);
-    }
-  };
-
-  const handleOpenCleanup = async () => {
-    setMenuOpen(false);
-    setOrganizeMenuOpen(false);
-    const res = await sendMessage<{ ok: boolean; plan?: WorkspaceCleanupPlan }>({
-      type: 'PREVIEW_WORKSPACE_CLEANUP',
-      workspaceId: workspace.id,
-    });
-    if (res?.ok && res.plan) {
-      setCleanupPlan(res.plan);
-    }
-  };
-
-  const handleConfirmCleanup = async (tabIds: number[]) => {
-    setCleanupBusy(true);
-    try {
-      const res = await sendMessage<{ ok: boolean; closedCount?: number; error?: string }>({
-        type: 'EXECUTE_WORKSPACE_CLEANUP',
-        workspaceId: workspace.id,
-        tabIds,
-        expectedUrls: Object.fromEntries((cleanupPlan?.candidates ?? []).map(tab => [tab.tabId, tab.url])),
-      });
-      if (res?.ok) {
-        setCleanupPlan(null);
-        onShowToast(
-          res.closedCount && res.closedCount > 0
-            ? `已清理 ${res.closedCount} 个噪音标签`
-            : '没有关闭任何标签'
-        );
-      } else {
-        onShowToast(res?.error || '清理未完成，请重试');
-      }
-    } finally {
-      setCleanupBusy(false);
     }
   };
 
@@ -431,6 +390,8 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         <div className="ws-header-left">
           <button
             className="ws-collapse-btn"
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? '展开工作区' : '折叠工作区'}
             onClick={() =>
               sendMessage({
                 type: 'UPDATE_WORKSPACE',
@@ -464,7 +425,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           ) : (
             <span
               className="ws-title"
-              title="双击重命名"
+              title={`${workspace.name}（双击重命名）`}
               onDoubleClick={() => setRenaming(true)}
             >
               {workspace.name}
@@ -497,14 +458,15 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           >
             <Sparkles size={13} />
           </button>
-          <button
-            className="icon-btn icon-btn-sm"
-            title="清理噪音标签"
-            aria-label="清理噪音标签"
-            onClick={handleOpenCleanup}
-          >
-            <Eraser size={13} />
-          </button>
+          <CleanupButton
+            target={{ workspaceId: workspace.id }}
+            name={workspace.name}
+            onShowToast={onShowToast}
+            onOpen={() => {
+              setMenuOpen(false);
+              setOrganizeMenuOpen(false);
+            }}
+          />
           <button
             className="icon-btn icon-btn-sm"
             title="更多操作"
@@ -613,17 +575,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   移至当前窗口
                 </button>
               )}
-              <button
-                className="popover-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  sendMessage<{ ok: boolean; error?: string }>({ type: 'ARCHIVE_WORKSPACE', workspaceId: workspace.id })
-                    .then(res => { if (!res.ok) onShowToast(res.error || '归档未完成，请重试'); });
-                }}
-              >
-                <Archive size={13} />
-                归档工作区
-              </button>
               <button
                 className="popover-item danger"
                 onClick={() => {
@@ -799,16 +750,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             </div>
           </div>
         </div>
-      )}
-
-      {cleanupPlan && (
-        <WorkspaceCleanupDialog
-          workspaceName={workspace.name}
-          plan={cleanupPlan}
-          busy={cleanupBusy}
-          onConfirm={handleConfirmCleanup}
-          onClose={() => setCleanupPlan(null)}
-        />
       )}
 
       {aiDialogOpen && (

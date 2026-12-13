@@ -237,17 +237,26 @@ try {
   if (extensionRecovery) {
     const pending = await state();
     assert.equal(nodeAt(pending, url('child')).length, 0, 'browser did not restore the pages itself');
+    assert.equal(pending.ungroupedRecoveryTabs.filter(t => t.url === url('loose')).length, 2);
+    assert.equal(await panel.run(() => document.querySelector('.storage-notice [role="status"]') !== null), false);
     assert.equal(wsById(pending, target.id).recoveryTabs.length, 3);
     assert.equal(wsById(pending, other.id).recoveryTabs.length, 1);
   }
-  await until(async () => nodeAt(await state(), url('child')).length === 1,
+  await until(async () => {
+    const current = await state().catch(async error => {
+      if (!error.message.includes('Session with given id not found')) throw error;
+      panel = await browser.page('sidepanel.html');
+      return state();
+    });
+    return nodeAt(current, url('child')).length === 1 && nodeAt(current, url('loose')).length === 2;
+  },
     extensionRecovery ? 'automatic TabSpace recovery' : 'native Chrome session restore',
     Number(process.env.TABSPACE_RESTORE_TIMEOUT || (extensionRecovery ? 100_000 : 10_000))).catch(async error => {
       console.error(await panel.run(async () => ({
         alarms: await chrome.alarms.getAll(),
         recovery: await chrome.storage.session.get('tabspace_startup_recovery_v1'),
         tabs: (await chrome.tabs.query({})).map(tab => [tab.windowId, tab.url, tab.status, tab.groupId]),
-      })));
+      })).catch(() => null));
     throw error;
   });
   const after = await verifyTree(target.id, divider.id, ['anchor', 'root', 'child']);
@@ -263,24 +272,18 @@ try {
   assert.ok((await ok('LIST_SNAPSHOTS')).snapshots.some(snapshot => snapshot.reason === 'manual'));
 
   if (extensionRecovery) {
-    await ok('RECOVER_UNGROUPED_TABS');
     const recovered = await disk();
     assert.equal(nodeAt(recovered, url('other-anchor')).length, 1);
     assert.deepEqual(nodeAt(recovered, url('loose')).map(tab =>
       [tab.manualTag.label, Boolean(tab.positionPinned), tab.workspaceId]).sort(),
     [['Other window tag', false, null], ['Ungrouped', true, null]]);
     assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0);
-    console.log('PASS relaunch without native session restore: TabSpace automatically reconstructs workspaces and manually recovers ungrouped tabs');
+    console.log('PASS relaunch without native session restore: TabSpace automatically reconstructs workspaces and ungrouped tabs');
   } else {
     const usedRecoveryFallback = !nativeSessionRestored && process.env.TABSPACE_ALLOW_RECOVERY_FALLBACK === '1';
     if (usedRecoveryFallback) {
-      const waiting = await state();
-      assert.equal(nodeAt(waiting, url('loose')).length, 0);
-      assert.equal(waiting.ungroupedRecoveryTabs.filter(tab => tab.url === url('loose')).length, 2,
-        'unrestored loose pages remain durable pending records');
-      await ok('RECOVER_UNGROUPED_TABS');
       assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0, 'repeat recovery opens no duplicates');
-      console.log('RESTORE_FALLBACK: browser did not restore its session; TabSpace restored workspaces and explicitly recovered loose tabs');
+      console.log('RESTORE_FALLBACK: browser did not restore its session; TabSpace automatically restored workspaces and ungrouped tabs');
     }
     const looseAfter = nodeAt(await disk(), url('loose'));
     assert.equal(looseAfter.length, 2);
@@ -289,8 +292,7 @@ try {
     const secondLoose = usedRecoveryFallback ? looseAfter.find(tab => tab.manualTag?.label === 'Other window tag')
       : looseAfter.find(tab => tab.windowId === wsById(restarted, other.id).windowId);
     if (usedRecoveryFallback) {
-      // Without native window restoration these records deliberately require
-      // manual recovery; their previous window assignment is unconfirmed.
+      // With one startup window, both records can be restored in that window.
       assert.deepEqual(looseAfter.map(tab => [tab.workspaceId, Boolean(tab.positionPinned), tab.manualTag.label]).sort(),
         [[null, false, 'Other window tag'], [null, true, 'Ungrouped']].sort());
     } else {
@@ -303,7 +305,6 @@ try {
     if (restartOnly) throw restartComplete;
 
     let options = await browser.page('options.html');
-    const archivePage = await browser.page('archive.html');
     const worker = await browser.attach(browser.worker.targetId);
     await worker.run(() => {
       globalThis.testOriginalSet = chrome.storage.local.set;
@@ -317,46 +318,30 @@ try {
     assert.match(rejected.error, /尚未保存/);
     assert.deepEqual((await disk()).tabs[after.child.tabId].manualTag, marker);
     const notice = '.storage-notice [role="alert"]';
-    await Promise.all([panel, options, archivePage].map(page =>
+    await Promise.all([panel, options].map(page =>
       until(() => textIn(page, notice, '本地保存失败'), 'unsaved state warning')));
     await worker.run(() => { chrome.storage.local.set = globalThis.testOriginalSet; });
-    await archivePage.run(sel => document.querySelector(`${sel} button`).click(), notice);
-    await Promise.all([panel, options, archivePage].map(page =>
+    await options.run(sel => document.querySelector(`${sel} button`).click(), notice);
+    await Promise.all([panel, options].map(page =>
       until(async () => !(await page.run(sel => Boolean(document.querySelector(sel)), notice)), 'retry clears warning')));
     assert.equal((await disk()).tabs[after.child.tabId].manualTag.label, 'Saved on retry');
-    console.log('PASS failed Chrome storage write is visible on all three pages and retries durably from archive');
+    console.log('PASS failed Chrome storage write is visible on both pages and retries durably from settings');
 
-    const protectedArchive = await send('ARCHIVE_WORKSPACE', { workspaceId: target.id });
-    assert.equal(protectedArchive.ok, false);
-    assert.match(protectedArchive.error, /固定/);
+    const protectedDelete = await send('DELETE_WORKSPACE', { workspaceId: target.id, closeTabs: true });
+    assert.equal(protectedDelete.ok, false);
+    assert.match(protectedDelete.error, /固定/);
     await panel.run(windowId => chrome.tabs.create({
       windowId, url: chrome.runtime.getURL('sidepanel.html?control'), active: true,
     }), secondLoose.windowId);
     panel = await browser.page('sidepanel.html?control');
     await panel.run(windowId => chrome.windows.remove(windowId), after.workspace.windowId);
-    const archive = await until(async () => (await disk()).archives.find(item => item.name === 'Destination'), 'automatic window archive');
-    assert.equal(archive.tabs.filter(tab => tab.positionPinned).length, 1);
-    const recoverButton = '.storage-notice [role="status"] button';
-    await until(() => textIn(panel, recoverButton, '恢复标签'), 'ungrouped recovery button');
-    await panel.run(sel => document.querySelector(sel).click(), recoverButton);
-    await until(async () => {
-      const saved = await disk();
-      return !saved.ungroupedRecoveryTabs?.length && nodeAt(saved, url('loose')).length === 2;
-    }, 'only the missing same-URL tab has been restored').catch(async error => {
-      const saved = await disk();
-      console.error({
-        pending: saved.ungroupedRecoveryTabs?.map(tab => [tab.url, tab.status]),
-        matching: nodeAt(saved, url('loose')).map(tab => [tab.url, tab.status, tab.manualTag?.label]),
-        loading: Object.values(saved.tabs).filter(tab => tab.status === 'loading').map(tab => [tab.url, tab.windowId]),
-        native: await panel.run(() => chrome.tabs.query({}).then(tabs => tabs.map(
-          tab => [tab.id, tab.windowId, tab.status, tab.url, tab.pendingUrl]))),
-        notice: await panel.run(() => document.querySelector('.storage-notice')?.textContent),
-      });
-      throw error;
-    });
-    assert.deepEqual(nodeAt(await disk(), url('loose')).map(tab => tab.manualTag.label).sort(),
-      ['Other window tag', 'Ungrouped']);
-    console.log('PASS native window closure archives pinned tree and the sidebar recovers only the missing ungrouped tab');
+    await until(async () => !wsById(await disk(), target.id), 'closed window workspace removed');
+    const point = await until(async () => (await ok('LIST_SNAPSHOTS')).snapshots.find(s => s.label === '关闭窗口前'), 'window safety snapshot');
+    const closed = await disk();
+    assert.equal(closed.ungroupedRecoveryTabs.filter(t => t.url === url('loose') && t.restoreOnStartup === false).length, 1);
+    assert.equal(await panel.run(() => document.querySelector('.storage-notice [role="status"]') !== null), false);
+    assert.deepEqual(nodeAt(closed, url('loose')).map(tab => tab.manualTag.label), ['Other window tag']);
+    console.log('PASS closing another window preserves its layout without a prompt or reopening its pages');
     options = await browser.page('options.html');
     const downloads = join(temp, 'downloads');
     await mkdir(downloads);
@@ -369,7 +354,10 @@ try {
     }, 'downloaded JSON backup');
     const backup = JSON.parse(await readFile(backupPath, 'utf8'));
     assert.equal(backup.stashedImageData[imageId], `data:image/png;base64,${image.toString('base64')}`);
-    assert.equal(backup.archives.find(item => item.id === archive.id).tabs.length, 3);
+    assert.equal(backup.current.archives, undefined);
+    const savedTabs = Object.values(backup.history.snapshots.find(s => s.id === point.id).data.tabs).filter(tab => tab.workspaceId === target.id);
+    assert.equal(savedTabs.length, 3);
+    assert.equal(savedTabs.filter(tab => tab.positionPinned).length, 1);
     await browser.close();
     browser = undefined;
 
@@ -381,20 +369,28 @@ try {
     await writeFile(bad, JSON.stringify({ ...backup, stashedImageData: { [imageId]: 'data:image/png;base64,AA==' } }));
     await upload(freshOptions, importSelector, bad);
     await until(() => textIn(freshOptions, 'body', '备份中的图片文件不完整'), 'invalid original rejected in settings');
-    assert.equal((await disk()).archives.length, 0);
+    assert.equal((await disk()).archives, undefined);
+    let importCount;
     for (let index = 0; index < 2; index++) {
       await upload(freshOptions, importSelector, backupPath);
       await until(() => freshOptions.run(selector => !document.querySelector(selector).value &&
         document.body.textContent.includes('备份导入成功'), importSelector), 'JSON import completion');
-      assert.equal((await disk()).archives.filter(item => item.id === archive.id).length, 1);
-      assert.equal((await disk()).widgets.filter(item => item.id === widget.id).length, 1);
+      const list = await ok('LIST_SNAPSHOTS');
+      if (index === 0) importCount = list.snapshots.length;
+      else assert.equal(list.snapshots.length, importCount, 'repeated import deduplicates history');
+      assert.equal((await disk()).archives, undefined, 'import does not add legacy records');
+      assert.equal((await disk()).widgets.length, 0, 'import does not change live widgets');
     }
+    const imported = (await ok('LIST_SNAPSHOTS')).snapshots.find(point => point.label === '备份中的当前数据');
+    assert.ok(imported);
+    const recovery = await ok('RESTORE_SNAPSHOT', { snapshotId: imported.id, workspaceIds: [], includeWidgets: true });
+    assert.equal(recovery.workspaceIds.length, 0);
     assert.equal((await disk()).tabs[existing].url, url('existing'));
     assert.equal(nodeAt(await disk(), url('loose')).length, 0);
     assert.equal(nodeAt(await disk(), url('root')).length, 0);
-    const restored = await ok('RESTORE_ARCHIVE', { archiveId: archive.id });
+    const restored = await ok('RESTORE_SNAPSHOT', { snapshotId: point.id, workspaceIds: [target.id] });
     const restoredState = await disk();
-    const restoredWorkspace = wsById(restoredState, restored.workspace.id);
+    const restoredWorkspace = wsById(restoredState, restored.workspaceIds[0]);
     const restoredRoot = nodeAt(restoredState, url('root'))[0];
     const restoredChild = nodeAt(restoredState, url('child'))[0];
     assert.equal(restoredChild.parentTabId, restoredRoot.tabId);
@@ -405,7 +401,7 @@ try {
     assert.deepEqual(restoredWorkspace.todos.map(item => [item.title, item.completed]), [['Updated task', true]]);
     assert.notEqual(restoredWorkspace.stashedImages[0].id, imageId);
     assert.deepEqual(await imageBytes(restoredWorkspace.stashedImages[0].id), image);
-    console.log('PASS settings JSON export/import across profiles preserves image bytes, archive tree and existing tabs');
+    console.log('PASS settings JSON export/import across profiles preserves image bytes, workspace tree and existing tabs');
 
     await until(() => freshOptions.run(() => {
       const save = document.querySelector('.snapshot-actions button');

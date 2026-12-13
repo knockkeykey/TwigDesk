@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, ArrowRight, Check, ChevronRight, Circle, FileText, Folder, MousePointer2, Pause, Play, Plus, RotateCcw, Search, X } from 'lucide-react';
+import { Settings, ArrowRight, Check, ChevronRight, Circle, FileText, Folder, MousePointer2, Pause, Play, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { GUIDE_CATEGORIES, type GuideTopic } from './guideContent';
 import './usageGuide.css';
 
@@ -64,7 +64,7 @@ function AnimatedExample({ topic }: { topic: GuideTopic }) {
       <div className={`guide-screen ${stage === 1 ? 'is-acting' : ''} ${after ? 'is-complete' : ''}`} aria-hidden="true">
         <div className="guide-screen-toolbar">
           <span className="guide-screen-brand"><Folder size={14} />TabSpace</span>
-          <span className="guide-screen-tools"><Search size={14} /><Plus size={14} /><Archive size={14} /></span>
+          <span className="guide-screen-tools"><Search size={14} /><Plus size={14} /><Settings size={14} /></span>
         </div>
         {demo.kind === 'search' && <div className="guide-demo-search"><Search size={13} />{stage === 0 ? '搜索网页…' : '设计'}</div>}
         <div className="guide-screen-title"><ChevronRight size={13} />{after ? demo.afterTitle ?? demo.title : demo.title}</div>

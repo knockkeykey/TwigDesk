@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ShieldCheck, Trash2, X } from 'lucide-react';
-import type { CleanupCandidate, CleanupCandidateCategory, WorkspaceCleanupPlan } from '../../shared/types';
+import { Eraser, ShieldCheck, Trash2, X } from 'lucide-react';
+import type { CleanupCandidate, CleanupCandidateCategory, CleanupTarget, WorkspaceCleanupPlan } from '../../shared/types';
+import { sendMessage } from '../../shared/runtime';
 import { getDomainLabel } from '../../shared/url';
 
 const CATEGORY_META: Record<
@@ -26,6 +27,76 @@ const CATEGORY_META: Record<
 };
 
 const CATEGORY_ORDER: CleanupCandidateCategory[] = ['duplicate', 'ephemeral', 'search', 'stale'];
+
+interface CleanupButtonProps {
+  target: CleanupTarget | undefined;
+  name: string;
+  onShowToast: (message: string) => void;
+  onOpen?: () => void;
+}
+
+export function CleanupButton({ target, name, onShowToast, onOpen }: CleanupButtonProps) {
+  const [plan, setPlan] = useState<WorkspaceCleanupPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const preview = async () => {
+    if (!target || busy) return;
+    onOpen?.();
+    setBusy(true);
+    try {
+      const res = await sendMessage<{ ok: boolean; plan?: WorkspaceCleanupPlan; error?: string }>({
+        type: 'PREVIEW_WORKSPACE_CLEANUP', ...target,
+      });
+      if (res?.ok && res.plan) setPlan(res.plan);
+      else onShowToast(res?.error || '无法预览，请重试');
+    } catch {
+      onShowToast('无法预览，请重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async (tabIds: number[]) => {
+    if (!target || !plan || busy) return;
+    setBusy(true);
+    try {
+      const res = await sendMessage<{ ok: boolean; closedCount?: number; error?: string }>({
+        type: 'EXECUTE_WORKSPACE_CLEANUP', ...target, tabIds,
+        expectedUrls: Object.fromEntries(plan.candidates.map(tab => [tab.tabId, tab.url])),
+      });
+      if (!res?.ok) onShowToast(res?.error || '清理未完成，请重试');
+      else onShowToast(res.closedCount ? `已清理 ${res.closedCount} 个噪音标签` : '没有关闭任何标签');
+    } catch {
+      onShowToast('清理未完成，请重新预览');
+    } finally {
+      setPlan(null);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        className="icon-btn icon-btn-sm"
+        title="清理噪音标签"
+        aria-label="清理噪音标签"
+        disabled={!target || busy}
+        onClick={preview}
+      >
+        <Eraser size={13} />
+      </button>
+      {plan && (
+        <WorkspaceCleanupDialog
+          workspaceName={name}
+          plan={plan}
+          busy={busy}
+          onConfirm={confirm}
+          onClose={() => setPlan(null)}
+        />
+      )}
+    </>
+  );
+}
 
 interface WorkspaceCleanupDialogProps {
   workspaceName: string;
@@ -114,7 +185,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
       <div className="smart-dialog-body ws-cleanup-body">
         {grouped.length === 0 ? (
           <div className="ws-dialog-empty">
-            <p className="ws-dialog-empty-title">当前工作区很干净</p>
+            <p className="ws-dialog-empty-title">{plan.workspaceId === null ? '未分组中没有需要清理的标签' : '当前工作区很干净'}</p>
             <p className="ws-dialog-empty-desc">
               未检测到重复页、空白/报错页、搜索结果页或超过 {plan.staleDays} 天未访问的标签。
             </p>
@@ -178,7 +249,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
         <div className="ws-dialog-protect-note">
           <ShieldCheck size={13} />
           <span>
-            已自动保护 {plan.protectedCount} 个标签（当前活跃、播放声音、手动打标或含子标签）
+            已自动保护 {plan.protectedCount} 个标签（当前活跃、播放声音、已固定、手动打标或含子标签）
           </span>
         </div>
       </div>

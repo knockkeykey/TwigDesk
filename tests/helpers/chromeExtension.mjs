@@ -139,3 +139,23 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
     throw error;
   }
 }
+
+export async function clickElement(page, selector, { button = 'left', modifiers = 0 } = {}) {
+  const locate = hitTest => page.run((sel, hitTest) => {
+    const element = document.querySelector(sel);
+    if (!element || element.disabled) return null;
+    element.scrollIntoView({ block: 'center' });
+    const { x, y, width, height } = element.getBoundingClientRect();
+    const center = { x: x + width / 2, y: y + height / 2 };
+    return width && height && (!hitTest || element.contains(document.elementFromPoint(center.x, center.y))) ? center : null;
+  }, selector, hitTest);
+  const hover = await until(() => locate(false), `visible ${selector}`);
+  await page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });
+  const point = await until(() => locate(true), `clickable ${selector}`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    try {
+      await page.cdp('Input.dispatchMouseEvent', { type, ...point, button,
+        buttons: type === 'mousePressed' ? (button === 'middle' ? 4 : 1) : 0, modifiers, clickCount: 1 });
+    } catch (error) { throw new Error(`${selector} ${type}: ${error.message}`, { cause: error }); }
+  }
+}

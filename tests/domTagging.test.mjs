@@ -114,7 +114,7 @@ function setupContent() {
       observe() { observing = true; }
       disconnect() { observing = false; }
     },
-    chrome: { runtime: { onMessage: { addListener(fn) { listener = fn; } },
+    chrome: { runtime: { onConnect: { addListener() {} }, onMessage: { addListener(fn) { listener = fn; } },
       sendMessage: async message => { messages.push(message); } } },
   });
   vm.runInContext(content[0].text, context);

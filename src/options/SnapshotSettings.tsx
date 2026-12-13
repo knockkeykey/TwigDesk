@@ -6,14 +6,17 @@ import { buildWorkspaceRootRows, type TreeTabItem } from '../shared/tree';
 
 const time = (value: number) => new Date(value).toLocaleString('zh-CN', { hour12: false });
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
-interface Result { ok: boolean; error?: string; workspaceIds?: string[] }
+interface Result { ok: boolean; error?: string; workspaceIds?: string[]; missingImages?: string[]; partial?: boolean }
 
-export const SnapshotSettings: React.FC = () => {
+export const SnapshotSettings: React.FC<{ beforeRestore?: () => Promise<void>; afterRestore?: () => Promise<void> }> = ({ beforeRestore, afterRestore }) => {
   const [list, setList] = useState<SnapshotList | null>(null);
   const [preview, setPreview] = useState<Snapshot | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [ungrouped, setUngrouped] = useState(false);
-  const [extras, setExtras] = useState(false);
+  const [widgets, setWidgets] = useState(false);
+  const [restoreSettings, setRestoreSettings] = useState(false);
+  const [missingCount, setMissingCount] = useState(0);
+  const requestId = useRef('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -26,7 +29,15 @@ export const SnapshotSettings: React.FC = () => {
     if (!result.ok) throw new Error(result.error || '无法读取快照');
     setList(result);
   };
-  useEffect(() => { refresh().catch(err => setError(errorText(err))); }, []);
+  useEffect(() => {
+    const reload = () => { refresh().catch(err => setError(errorText(err))); };
+    reload();
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && (changes.tabspace_snapshots_v1 || changes.tabspace_snapshot_status_v1)) reload();
+    };
+    if (typeof chrome !== 'undefined') chrome.storage?.onChanged?.addListener(changed);
+    return () => { if (typeof chrome !== 'undefined') chrome.storage?.onChanged?.removeListener(changed); };
+  }, []);
   useEffect(() => {
     if (preview) dialog.current?.showModal();
     return () => dialog.current?.close();
@@ -50,23 +61,61 @@ export const SnapshotSettings: React.FC = () => {
     if (!result.ok) throw new Error(result.error || '快照读取失败');
     setSelected(new Set(result.snapshot.data.workspaces.map(ws => ws.id)));
     setUngrouped(snapshotTabs(result.snapshot.data, null).length > 0);
-    setExtras(false); setRestoredIds(null); setDone(false); setPreview(result.snapshot);
+    setWidgets(false); setRestoreSettings(false); setMissingCount(0);
+    requestId.current = crypto.randomUUID(); setRestoredIds(null); setDone(false); setPreview(result.snapshot);
   });
   const restore = () => perform(async () => {
     if (!preview) return;
+    await beforeRestore?.();
+    let skippedImages = missingCount;
     if (restoredIds) {
       for (const workspaceId of restoredIds) {
         const result = await sendMessage<Result>({ type: 'RECOVER_WORKSPACE_TABS', workspaceId });
         if (!result.ok) throw new Error(result.error || '部分链接仍未恢复，请稍后继续');
       }
     } else {
+      const check = await sendMessage<Result>({ type: 'CHECK_SNAPSHOT_IMAGES', snapshotId: preview.id,
+        workspaceIds: [...selected] });
+      if (!check.ok) throw new Error(check.error || '无法检查原图');
+      const missing = check.missingImages?.length ?? 0;
+      setMissingCount(missing); skippedImages = missing;
+      if (missing && !window.confirm(`有 ${missing} 张原图缺失或损坏。仅恢复可用内容？缺失原图不会生成空图片卡片，原快照会保留。`)) {
+        setError(`有 ${missing} 张原图缺失，恢复尚未开始；可从完整备份补回后重试`); return;
+      }
+      if (restoreSettings && !window.confirm('恢复全局设置会影响所有工作区的规则、主题和域名标签；当前 API Key 会保留。继续？')) return;
       const result = await sendMessage<Result>({ type: 'RESTORE_SNAPSHOT', snapshotId: preview.id,
-        workspaceIds: [...selected], includeUngrouped: ungrouped, includeExtras: extras });
+        workspaceIds: [...selected], includeUngrouped: ungrouped, includeWidgets: widgets,
+        restoreSettings, allowMissingImages: missing > 0, requestId: requestId.current });
       if (result.workspaceIds) setRestoredIds(result.workspaceIds);
+      if (result.workspaceIds && restoreSettings) await afterRestore?.();
       if (!result.ok) throw new Error(result.error || '恢复失败');
     }
-    setDone(true); setNotice('已创建恢复副本，可在侧栏查看'); await refresh();
+    setDone(true); setNotice(`${skippedImages ? `部分恢复完成，跳过 ${skippedImages} 张缺失原图；` : ''}已创建恢复副本，可在侧栏查看`); await refresh();
   });
+  useEffect(() => {
+    if (!preview || done) return;
+    let active = true;
+    sendMessage<Result>({ type: 'CHECK_SNAPSHOT_IMAGES', snapshotId: preview.id, workspaceIds: [...selected] })
+      .then(result => { if (active && result.ok) setMissingCount(result.missingImages?.length ?? 0); }).catch(() => {});
+    return () => { active = false; };
+  }, [preview, selected, done]);
+  const rename = (id: string, current: string) => {
+    const label = window.prompt('快照名称（1–80 个字）', current);
+    if (label === null) return;
+    void perform(async () => {
+      const result = await sendMessage<Result>({ type: 'RENAME_SNAPSHOT', snapshotId: id, label });
+      if (!result.ok) throw new Error(result.error || '重命名失败');
+      await refresh(); setNotice('快照已重命名');
+    });
+  };
+  const remove = (id: string) => {
+    if (!window.confirm('删除这份快照？删除后不能从此恢复点找回；当前工作区不受影响。建议先导出完整备份。')) return;
+    void perform(async () => {
+      const result = await sendMessage<Result>({ type: 'DELETE_SNAPSHOT', snapshotId: id });
+      if (!result.ok) throw new Error(result.error || '删除失败');
+      await refresh(); setNotice('快照已删除');
+    });
+  };
   const count = preview ? preview.data.workspaces.filter(ws => selected.has(ws.id))
     .reduce((n, ws) => n + snapshotTabs(preview.data, ws.id).length, ungrouped ? snapshotTabs(preview.data, null).length : 0) : 0;
   const renderBranch = (item: TreeTabItem, depth = 0): React.ReactNode => (
@@ -102,7 +151,9 @@ export const SnapshotSettings: React.FC = () => {
           <button className="btn-secondary" disabled={busy || !list} onClick={() => void create()}><Camera size={14} />立即快照</button>
         </div>
       </div>
-      <p className="snapshot-help">保留最近记录与每日恢复点，最多 50 份、14 天；空间不足时会提前清理旧快照。快照仅存于当前浏览器，包含链接树、分隔线、待办、归档和小组件。</p>
+      <p className="snapshot-help">保留最近记录与每日恢复点，最多 50 份、14 天；空间不足时会提前清理旧快照。快照仅存于当前浏览器，包含链接树、分隔线、待办和小组件。长期保存请<a href="#backup">导出完整备份</a>。</p>
+      {list && <p className="snapshot-help">当前 {list.snapshots.length} 份 · 估算占用 {(list.usedBytes / 1048576).toFixed(2)} MB / 可用预算 {(list.budgetBytes / 1048576).toFixed(2)} MB（原图另存）{list.notice && ` · ${list.notice}`}</p>}
+      {Boolean(list?.corruptCount) && <p className="snapshot-error" role="alert">已隔离 {list?.corruptCount} 条损坏记录，其余快照可用；原始记录已保留，请导出完整备份排查。</p>}
       {(error || list?.error) && !preview && <p className="snapshot-error" role="alert">{error || list?.error}</p>}
       {notice && !preview && <p className="snapshot-notice" role="status">{notice}</p>}
       <div className="snapshot-list" aria-label="已保存快照">
@@ -111,7 +162,11 @@ export const SnapshotSettings: React.FC = () => {
             <div className="snapshot-row" key={item.id}>
               <div><time dateTime={new Date(item.createdAt).toISOString()}>{time(item.createdAt)}</time>
                 <div className="opt-row-desc">{item.label} · {item.workspaceCount} 个工作区 · {item.tabCount} 个链接 · {item.todoCount} 个待办</div></div>
-              <button className="btn-secondary" disabled={busy} onClick={() => void showPreview(item.id)}>预览与恢复</button>
+              <div className="snapshot-row-actions">
+                <button className="btn-secondary" disabled={busy} onClick={() => void showPreview(item.id)}>预览与恢复</button>
+                <button className="btn-secondary" disabled={busy} onClick={() => rename(item.id, item.label)}>重命名</button>
+                <button className="btn-secondary" disabled={busy} onClick={() => remove(item.id)}>删除</button>
+              </div>
             </div>)}
       </div>
     </div>
@@ -130,18 +185,21 @@ export const SnapshotSettings: React.FC = () => {
           <details><summary>查看链接树与待办</summary>
             {buildWorkspaceRootRows(snapshotTabs(preview.data, ws.id), ws.dividers, ws.rootOrder).map(row => row.kind === 'divider'
               ? <div className="snapshot-divider" key={row.divider.id}>{row.divider.label || '分隔线'}</div> : renderBranch(row.item))}
+            {(ws.stashedImages ?? []).map(image => <div className="snapshot-link" key={image.id}><span>▧</span><span>{image.name}</span></div>)}
             {ws.todos.map(todo => <div className="snapshot-link" key={todo.id}><span>{todo.completed ? '☑' : '☐'}</span><span>{todo.title}</span></div>)}
           </details>
         </div>)}
         {snapshotTabs(preview.data, null).length > 0 && <label className="snapshot-choice"><input type="checkbox" checked={ungrouped} disabled={busy || restoredIds !== null} onChange={e => setUngrouped(e.target.checked)} />
           未分组链接（{snapshotTabs(preview.data, null).length}）</label>}
-        {(preview.data.widgets.length > 0 || preview.data.archives.length > 0) && <label className="snapshot-choice"><input type="checkbox" checked={extras} disabled={busy || restoredIds !== null} onChange={e => setExtras(e.target.checked)} />
-          同时恢复 {preview.data.widgets.length} 个小组件和 {preview.data.archives.length} 个归档的副本</label>}
+        {preview.data.widgets.length > 0 && <label className="snapshot-choice"><input type="checkbox" checked={widgets} disabled={busy || restoredIds !== null} onChange={e => setWidgets(e.target.checked)} />恢复小组件（{preview.data.widgets.length}）</label>}
+        <label className="snapshot-choice"><input type="checkbox" checked={restoreSettings} disabled={busy || restoredIds !== null} onChange={e => setRestoreSettings(e.target.checked)} />恢复全局设置与域名标签（影响所有工作区，保留当前 API Key）</label>
+        {missingCount > 0 && <p className="snapshot-error" role="alert">所选内容有 {missingCount} 张原图缺失或损坏，恢复前需要确认；原快照会保留。</p>}
+
       </div>
       {error && <p className="snapshot-error" role="alert">{error}</p>}
       {notice && <p className="snapshot-notice" role="status">{notice}</p>}
       <footer className="snapshot-dialog-foot"><span>{count} 个链接 · 恢复前会保存当前数据快照</span>
-        <button className="btn-secondary" disabled={busy || done || (!selected.size && !ungrouped && !extras)} onClick={() => void restore()}>
+        <button className="btn-secondary" disabled={busy || done || (!selected.size && !ungrouped && !widgets && !restoreSettings)} onClick={() => void restore()}>
           <RotateCcw size={14} />{busy ? '处理中…' : done ? '已恢复为副本' : restoredIds ? '继续恢复剩余链接' : '恢复为副本'}
         </button></footer>
     </dialog>}

@@ -307,6 +307,25 @@ test('missing source and refused browser creation do not create a tree entry', a
 });
 
 for (const eventTiming of ['before', 'after']) {
+  test(`ungrouped plus appends after saved roots even when Chrome indexes shrink (${eventTiming})`, async () => {
+    const env = setup({ workspaceId: null, eventTiming, inheritedGroup: true });
+    const { h } = env;
+    // Closing earlier tabs lowered the new browser index to 7, but the tree kept its positions.
+    h.state.tabs[1].order = 12;
+    h.state.tabs[3].order = 9;
+    const before = visibleTabRows(h, null);
+    const result = await h.message({ type: 'CREATE_WORKSPACE_TAB', workspaceId: null, windowId: 1 });
+    assert.equal(result.ok, true);
+    if (eventTiming === 'after') await env.lateEvent();
+    await env.updated({ ...env.liveTab(), status: 'complete' }, { status: 'complete' });
+
+    assert.deepEqual(visibleTabRows(h, null), [...before, result.tabId]);
+    assert.equal(h.state.tabs[result.tabId].parentTabId, null);
+    assert.equal(h.state.tabs[2].parentTabId, 1);
+    assert.equal(h.state.tabs[1].order, 12);
+    assert.equal(h.state.tabs[3].order, 9);
+  });
+
   test(`explicit ungrouped creation removes browser grouping and ignores queued inherited group updates (${eventTiming})`, async () => {
     const { h, calls, lateEvent, inheritedUpdate, finishGrouping } = setup({ eventTiming, inheritedGroup: true });
     const result = await h.message({ type: 'CREATE_WORKSPACE_TAB', workspaceId: null, windowId: 1 });

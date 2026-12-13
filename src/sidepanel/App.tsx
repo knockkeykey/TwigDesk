@@ -2,7 +2,6 @@ import { StorageNotice } from '../shared/StorageNotice';
 import { positionLockedTabIds } from '../shared/tabProtection';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -50,8 +49,11 @@ import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
 import { TabTree } from './components/TabTree';
 import { WorkspaceCard } from './components/WorkspaceCard';
+import { CleanupButton } from './components/WorkspaceCleanupDialog';
 import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './components/WidgetCard';
 import { beginTabPointerDrag, tabWindowBounds } from './tabPointerDrag';
+import { recentVisitsForWindow, type RecentVisit } from './recentVisits';
+import { VisitTrail } from './components/VisitTrail';
 import './sidepanel.css';
 
 function toChineseNumeral(n: number): string {
@@ -637,6 +639,23 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const currentUngroupedKey = viewedWindowId !== null ? String(viewedWindowId) : 'default';
 
+  const ungroupedCollapsed = isUngroupedCollapsed(currentUngroupedKey);
+  const recentVisits = useMemo(
+    () => recentVisitsForWindow(state, viewedWindowId, isSearching, ungroupedCollapsed),
+    [state, viewedWindowId, isSearching, ungroupedCollapsed]
+  );
+
+  const revealVisit = async ({ tab, collapsedParents }: RecentVisit) => {
+    const ws = state?.workspaces.find(w => w.id === tab.workspaceId);
+    if (ws && (ws.collapsed || ws.activeTab !== 'tree') && !isSearching) {
+      await sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: ws.id, patch: { collapsed: false, activeTab: 'tree' } });
+    }
+    for (const tabId of collapsedParents) {
+      await sendMessage({ type: 'TOGGLE_TAB_COLLAPSE', tabId });
+    }
+    triggerLocateEffect(tab.tabId, tab.workspaceId, undefined, tab.windowId);
+  };
+
   const currentScopeKey = String(viewScope);
   const scopeJustChanged = prevScopeRef.current !== currentScopeKey;
   useEffect(() => {
@@ -803,7 +822,7 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const openExtensionPage = (path: string) => {
     if (demoMode) {
-      showToast(path.includes('archive') ? '演示模式：归档空间入口' : '演示模式：设置页入口');
+      showToast('演示模式：设置页入口');
       return;
     }
     chrome.tabs.create({ url: chrome.runtime.getURL(path) });
@@ -1167,6 +1186,11 @@ export const App: React.FC<SidePanelAppProps> = ({
               >
                 <Sparkles size={14} />
               </button>
+              <CleanupButton
+                target={targetWindowId === undefined ? undefined : { workspaceId: null, windowId: targetWindowId }}
+                name={isMultiWindow && targetWindowId !== undefined ? `${windowLabelMap.get(targetWindowId)} · 未分组` : '未分组'}
+                onShowToast={showToast}
+              />
               <button className="icon-btn icon-btn-sm" title="如何分配工作区" aria-label="如何分配工作区"
                 onClick={() => setSmartHelpOpen(true)}>
                 <CircleHelp size={14} />
@@ -1205,7 +1229,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           <ShieldAlert size={28} />
           <div className="sp-incognito-title">无痕窗口已隔离</div>
           <div className="sp-incognito-desc">
-            为保护隐私，TabSpace 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入归档或本地记录。
+            为保护隐私，TabSpace 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入本地记录。
           </div>
         </div>
       </div>
@@ -1335,14 +1359,6 @@ export const App: React.FC<SidePanelAppProps> = ({
             </div>
             <button
               className="icon-btn"
-              title="归档"
-              data-toolbar-key="archive"
-              onClick={() => openExtensionPage('archive.html')}
-            >
-              <Archive size={15} />
-            </button>
-            <button
-              className="icon-btn"
               title="设置"
               data-toolbar-key="settings"
               onClick={() => openExtensionPage('options.html')}
@@ -1439,6 +1455,9 @@ export const App: React.FC<SidePanelAppProps> = ({
         })}
         </main>
 
+        {recentVisits.length > 0 && (
+          <VisitTrail contentRef={contentRef} visits={recentVisits} onReveal={revealVisit} />
+        )}
         <QuickDropDock
           draggedTab={
             quickDropVisible ? draggedTab :

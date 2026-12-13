@@ -67,9 +67,9 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
         demo: { title: '窗口 1 · 本周项目', action: '拖到「窗口 2」', afterTitle: '窗口 2 · 未分组', before: pages, after: [pages[2]] },
       },
       {
-        id: 'noise', title: '清掉工作区里的噪音', need: '同一组里积累了没用的网页，想先检查再清理。',
-        steps: ['点击工作区右上角「清理噪音标签」。', '查看候选列表，确认哪些网页要关闭。', '确认清理，保留仍然要用的网页。'],
-        result: '工作区留下需要的内容，减少找网页时的干扰。',
+        id: 'noise', title: '清理噪音标签', need: '同一组里积累了没用的网页，想先检查再清理。',
+        steps: ['点击工作区或「未分组」右上角的橡皮擦。', '查看候选列表，确认哪些网页要关闭。', '确认清理，保留仍然要用的网页。'],
+        result: '只关闭勾选的网页。「未分组」只清理正在查看的窗口。',
         note: '清理会关闭所选网页；先检查列表中是否有还没保存的内容。',
         demo: { title: '本周项目', action: '检查候选，确认清理', before: [...pages.slice(0, 2), row('noise', '待清理的网页', { tag: '候选' })], after: pages.slice(0, 2) },
       },
@@ -192,7 +192,7 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
     ],
   },
   {
-    id: 'protect', title: '归档与恢复', description: '做完先收好，误操作也有路可退。',
+    id: 'protect', title: '撤回与恢复', description: '撤回误操作，或从快照和备份中找回工作区。',
     topics: [
       {
         id: 'undo', title: '操作错了，先试撤回', need: '刚刚拖错、改错，想回到上一步。',
@@ -202,16 +202,10 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
         demo: { title: '本周项目', action: '点击「撤回」恢复顺序', before: [pages[2], pages[0], pages[1]], after: pages },
       },
       {
-        id: 'archive', title: '做完的项目先归档', need: '项目暂时用不到，但以后还想找回这一组网页。',
-        steps: ['在工作区「更多操作」中选择「归档工作区」。', '以后点击侧栏顶部「归档」，进入归档空间。', '找到这份归档，再执行恢复。'],
-        result: '暂时收起的项目有地方找，不用一直占着侧栏。',
-        demo: { title: '本周项目', action: '归档工作区', afterTitle: '归档空间', before: pages, after: [row('archive', '本周项目', { tag: '已归档' })], kind: 'restore' },
-      },
-      {
         id: 'dissolve', title: '不需要分组了，就解散', need: '只想去掉工作区，也可能连里面的网页一起关掉。',
         steps: ['在工作区「更多操作」中选择「解散工作区」。', '选择保留网页，或同时关闭网页。', '检查确认框里的说明，再确认解散。'],
         result: '保留网页时，它们回到未分组；工作区本身会删除。',
-        note: '工作区待办也会清空。以后还要继续的项目，更适合先归档。',
+        note: '工作区待办也会清空。如果以后还要用，建议先在设置中保存快照。',
         demo: { title: '本周项目', action: '选择「删除并保留标签」', afterTitle: '未分组', before: pages.map(p => ({ ...p, depth: 1 })), after: pages },
       },
       {
@@ -226,7 +220,7 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
         steps: ['进入「设置 → 本地数据备份」。', '点击「导出 JSON」，保存下载的文件。', '需要恢复时，点击「导入 JSON」并选择备份文件。'],
         result: '电脑里多一份可保存、可迁移的数据文件。',
         note: '自动快照留在浏览器里；导出的文件由你保管。导入前先导出当前数据，避免误覆盖。', settingsTarget: 'backup',
-        demo: { title: '本地数据备份', action: '点击「导出 JSON」', before: [row('data', '工作区、待办、归档与规则')], after: [row('data', '工作区、待办、归档与规则'), row('file', 'TabSpace 备份文件', { tag: '已导出' })], kind: 'restore' },
+        demo: { title: '本地数据备份', action: '点击「导出 JSON」', before: [row('data', '工作区、待办与规则')], after: [row('data', '工作区、待办与规则'), row('file', 'TabSpace 备份文件', { tag: '已导出' })], kind: 'restore' },
       },
     ],
   },

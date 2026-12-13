@@ -22,7 +22,7 @@ const PROMO_DIMENSIONS = { '440x280': [440, 280], '1280x800': [1280, 800], '1400
 const COMPACT_HEADLINES: Record<PromoSceneId, [string, string]> = {
   'tree-tags': ['标签成树', '工作有序'],
   'browser-groups': ['分组同步', '一目了然'],
-  'workspace-actions': ['快捷操作', '轻松归档'],
+  'workspace-actions': ['快捷操作', '管理工作区'],
   widgets: ['常用工具', '触手可及'],
   'todos-themes': ['工作待办', '尽在掌握'],
   'quick-drop': ['轻松一拖', '即刻归位'],
@@ -154,7 +154,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'workspace-actions',
     order: '03',
-    label: '03 快捷操作与归档',
+    label: '03 工作区快捷操作',
     defaultBg: 'paper',
     notes: [
       {
@@ -205,7 +205,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       {
         id: 'c3_menu',
         text: '工作区管理',
-        sub: '1. 换色\n2. 添加分隔线\n3. 一键归档',
+        sub: '1. 换色\n2. 重命名\n3. 添加分隔线',
         x: 960,
         y: 392,
         width: 360,

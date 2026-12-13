@@ -74,7 +74,6 @@ for (const [name, message] of [
   ['ancestor move', { type: 'MOVE_TAB', tabId: 1, targetWorkspaceId: null, targetParentTabId: null }],
   ['root reorder', { type: 'REORDER_WORKSPACE_ITEM', workspaceId: 'ws', item: { kind: 'tab', tabId: 1 }, target: { kind: 'tab', tabId: 4 }, position: 'after' }],
   ['create workspace from pin', { type: 'CREATE_WORKSPACE_WITH_TAB', tabId: 2 }],
-  ['archive', { type: 'ARCHIVE_WORKSPACE', workspaceId: 'ws' }],
   ['dissolve and close', { type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: true }],
   ['dissolve and retain', { type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: false }],
   ['move workspace', { type: 'MOVE_WORKSPACE_TO_WINDOW', workspaceId: 'ws', targetWindowId: 2 }],

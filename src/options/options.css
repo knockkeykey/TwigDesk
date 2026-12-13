@@ -1013,3 +1013,5 @@
   .snapshot-row { align-items: flex-start; }
   .snapshot-dialog { max-height: calc(100vh - 24px); }
 }
+
+.snapshot-row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }

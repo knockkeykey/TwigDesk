@@ -1,3 +1,5 @@
+import { showTabDragPreview } from './tabDragPreview';
+
 interface DomRuleInput {
   id: string;
   domSelector?: string;
@@ -20,6 +22,7 @@ function matchText(pattern: string, text: string): boolean {
 
 if (!window.__tabspaceContentLoaded) {
   window.__tabspaceContentLoaded = true;
+  chrome.runtime.onConnect.addListener(showTabDragPreview);
 
   let watchedRules: DomRuleInput[] = [];
   let lastDomResult = '';

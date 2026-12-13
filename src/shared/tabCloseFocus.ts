@@ -8,11 +8,12 @@ export interface CloseFocusSnapshot {
 }
 
 type TabsApi = Pick<typeof chrome.tabs, 'get' | 'query' | 'update'>;
+type PendingReturn = { target?: number; forgotten: Set<number> };
 
 /** Tracks visits independently of Chrome's automatic activation after a close. */
 export class TabCloseFocus {
   private history: CloseFocusSnapshot = { mru: {}, active: {} };
-  private pending = new Map<number, { target?: number }>();
+  private pending = new Map<number, PendingReturn>();
   private activations = new Map<number, Promise<unknown>>();
   private correctedNeighbors = new Map<number, Set<number>>();
   private initialized = false;
@@ -84,7 +85,7 @@ export class TabCloseFocus {
     // A delayed native-neighbor event may arrive after our corrective switch.
     if (!current || current.windowId !== windowId) return false;
     if (!current.active && this.correctedNeighbors.get(windowId)?.has(tabId)) return false;
-    if (current.active) this.correctedNeighbors.get(windowId)?.delete(tabId);
+    if (current.active) this.clearCorrectedNeighbor(windowId, tabId);
     const pending = this.pending.get(windowId);
     if (pending) {
       if (pending.target !== tabId) return false;
@@ -109,17 +110,31 @@ export class TabCloseFocus {
       .sort((a, b) => b.lastAccessed! - a.lastAccessed!)[0]?.id;
   }
 
+  /** Switch before a close or detach so Chrome's automatic neighbor never counts as a visit.
+   * Return the displaced tab ID for rollback if the operation fails. */
+  async activatePreviousBeforeRemoval(windowId: number, leaving: number[]): Promise<number | undefined> {
+    await this.settleActivations(windowId);
+    const live = await this.tabs.query({ windowId }).catch(() => []);
+    const activeId = live.find(tab => tab.active && tab.id !== undefined && leaving.includes(tab.id))?.id;
+    if (activeId === undefined) return;
+    const previousId = this.preferred(windowId, live, leaving);
+    if (previousId === undefined) return;
+    return this.tabs.update(previousId, { active: true }).then(() => activeId, () => undefined);
+  }
+
   async removed(tabId: number, windowId: number, skipReturn = false): Promise<void> {
     await this.activations.get(windowId);
     const wasActive = this.history.active[windowId] === tabId;
     this.forget(tabId);
     if (skipReturn && wasActive) delete this.history.active[windowId];
     if (!wasActive || skipReturn) return;
-    const operation: { target?: number } = {};
+    const operation: PendingReturn = { forgotten: new Set() };
     this.pending.set(windowId, operation);
     try {
-      const live = await this.tabs.query({ windowId }).catch(() => []);
+      const snapshot = await this.tabs.query({ windowId }).catch(() => []);
       if (this.pending.get(windowId) !== operation) return;
+      // A close or move can arrive while Chrome is returning an older snapshot.
+      const live = snapshot.filter(tab => tab.id !== undefined && !operation.forgotten.has(tab.id));
       const excluded = [tabId];
       let target = this.preferred(windowId, live, excluded);
       const neighbor = live.find(tab => tab.active && tab.id !== undefined && tab.id !== target);
@@ -149,7 +164,17 @@ export class TabCloseFocus {
     }
   }
 
+  private clearCorrectedNeighbor(windowId: number, tabId: number): void {
+    const ignored = this.correctedNeighbors.get(windowId);
+    if (ignored?.delete(tabId) && ignored.size === 0) this.correctedNeighbors.delete(windowId);
+  }
+
   forget(tabId: number): void {
+    // A moved tab may already belong to a different window.
+    for (const operation of this.pending.values()) operation.forgotten.add(tabId);
+    for (const windowId of this.correctedNeighbors.keys()) {
+      this.clearCorrectedNeighbor(windowId, tabId);
+    }
     for (const list of Object.values(this.history.mru)) {
       const index = list.indexOf(tabId);
       if (index >= 0) list.splice(index, 1);

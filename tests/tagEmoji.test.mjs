@@ -178,7 +178,6 @@ test('SET_TAB_EMOJI is registered in history labels and supports undo/redo', () 
     widgets: [],
     panelOrder: [],
     tabs: { 1: makeTab({ tabId: 1, tagEmoji: null }) },
-    archives: [],
     settings: {},
   };
   const after = {

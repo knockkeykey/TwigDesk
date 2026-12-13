@@ -45,14 +45,14 @@ test('quota/write failure keeps all previous snapshots, reports failure, and a r
  const db=storage(),repo=new api.SnapshotStore(db),s=fixture();await repo.capture(s,'manual','原始');
  const before=copy(db.data);db.fail=true;s.tabs[1].title='变化';
  await assert.rejects(repo.capture(s,'manual','失败'),/QUOTA_BYTES/);
- assert.deepEqual(db.data,before);assert.match((await repo.list()).error,/保存失败/);
+ assert.deepEqual(db.data[api.SNAPSHOT_STORAGE_KEY],before[api.SNAPSHOT_STORAGE_KEY]);assert.match((await repo.list()).error,/保存失败/);
  db.fail=false;await repo.capture(s,'manual','重试');assert.equal((await repo.list()).error,null);
  assert.equal((await repo.list()).snapshots.length,2);
 });
 test('quota budget reserves room for live data and refuses oversized snapshots without deleting history',async()=>{
  const db=storage(),repo=new api.SnapshotStore(db),s=fixture();await repo.capture(s,'manual','原始');
  const before=copy(db.data);db.QUOTA_BYTES=2*1024*1024;db.getBytesInUse=async key=>key===null?1024*1024+200000:0;
- await assert.rejects(repo.capture(s,'manual','空间不足'),/空间不足/);assert.deepEqual(db.data,before);
+ await assert.rejects(repo.capture(s,'manual','空间不足'),/空间不足/);assert.deepEqual(db.data[api.SNAPSHOT_STORAGE_KEY],before[api.SNAPSHOT_STORAGE_KEY]);
 });
 test('retention preserves daily points, limits count and age, and survives a new worker',async()=>{
  const db=storage(),repo=new api.SnapshotStore(db),s=fixture(),now=Date.now();
@@ -70,7 +70,7 @@ test('concurrent requests serialize without dropping snapshots or configuration'
 test('corrupt snapshot history is preserved and cannot be silently replaced',async()=>{
  const db=storage();db.data[api.SNAPSHOT_STORAGE_KEY]={version:9,snapshots:'bad'};
  const before=copy(db.data),repo=new api.SnapshotStore(db);
- await assert.rejects(repo.capture(fixture(),'manual','新建'),/无法读取/);assert.deepEqual(db.data,before);
+ await assert.rejects(repo.capture(fixture(),'manual','新建'),/无法读取/);assert.deepEqual(db.data[api.SNAPSHOT_STORAGE_KEY],before[api.SNAPSHOT_STORAGE_KEY]);
 });
 
 test('pending ungrouped records are snapshotted, counted and recoverable without live tabs', async () => {
@@ -83,4 +83,71 @@ test('pending ungrouped records are snapshotted, counted and recoverable without
   assert.equal(api.snapshotTabs(snap.data, null)[0].positionPinned, true);
   s.ungroupedRecoveryTabs[0].title = '已修改';
   assert.equal(snap.data.ungroupedRecoveryTabs[0].title, '固定的未分组页面');
+});
+
+test('one damaged record is quarantined without hiding or overwriting healthy snapshots', async () => {
+  const db = storage(), repo = new api.SnapshotStore(db);
+  const point = await repo.capture(fixture(), 'manual', '完好');
+  const broken = { id: 'broken', createdAt: Date.now(), label: '损坏', reason: 'manual', data: { workspaces: null } };
+  db.data[api.SNAPSHOT_STORAGE_KEY].snapshots.unshift(broken);
+  const listed = await repo.list();
+  assert.equal(listed.corruptCount, 1); assert.equal(listed.snapshots.length, 1);
+  assert.equal((await repo.get(point.id)).label, '完好');
+  await repo.capture(fixture(), 'manual', '继续保存');
+  assert.deepEqual(copy(db.data[api.SNAPSHOT_STORAGE_KEY].invalidSnapshots), [broken]);
+  assert.equal((await repo.list()).snapshots.length, 2);
+});
+
+test('snapshot failures remain visible after a worker restart and clear after a real successful save', async () => {
+  const db = storage(), repo = new api.SnapshotStore(db), s = fixture();
+  await repo.capture(s, 'manual', '原始');
+  s.tabs[1].title = 'x'.repeat(1100000);
+  await assert.rejects(repo.capture(s, 'scheduled', '失败'), /空间不足/);
+  const restarted = new api.SnapshotStore(db);
+  assert.match((await restarted.list()).error, /空间不足/);
+  s.tabs[1].title = '已恢复';
+  await restarted.capture(s, 'manual', '重试'); assert.equal((await restarted.list()).error, null);
+});
+
+test('rename and delete affect only the selected recovery point and retain quarantined records', async () => {
+  const db = storage(), repo = new api.SnapshotStore(db);
+  const a = await repo.capture(fixture(), 'manual', '一'), b = await repo.capture(fixture(), 'manual', '二');
+  await repo.rename(a.id, '重要版本'); assert.equal((await repo.get(a.id)).label, '重要版本');
+  await assert.rejects(repo.rename(a.id, ' '), /名称/);
+  await repo.delete(b.id); assert.equal((await repo.list()).snapshots.length, 1);
+  assert.equal((await repo.get(a.id)).label, '重要版本');
+});
+
+test('old imports get a fresh retention period and repeated imports do not duplicate snapshots', async () => {
+  const db = storage(), source = new api.SnapshotStore(db), now = Date.now();
+  const point = await source.capture(fixture(), 'manual', '两个月前', now - 60 * 86400000);
+  const old = await source.get(point.id), target = new api.SnapshotStore(storage());
+  assert.equal(await target.merge([old], [], now), 1);
+  assert.equal(await target.merge([old], [], now + 1), 0);
+  const changed = fixture(); changed.tabs[1].title = '新数据';
+  await target.capture(changed, 'scheduled', '新定时', now + 1000);
+  const imported = (await target.list()).snapshots.find(s => s.id === old.id);
+  assert.equal(imported.createdAt, old.createdAt); assert.equal(imported.importedAt, now);
+});
+
+test('over-capacity imports fail atomically without evicting any local or imported history', async () => {
+  const db = storage(), repo = new api.SnapshotStore(db);
+  const point = await repo.capture(fixture(), 'manual', '本地');
+  const original = await repo.get(point.id), before = copy(db.data[api.SNAPSHOT_STORAGE_KEY]);
+  const imported = Array.from({ length: 50 }, (_, i) => ({ ...original, id: `external_${i}` }));
+  await assert.rejects(repo.merge(imported), /未导入任何/);
+  assert.deepEqual(db.data[api.SNAPSHOT_STORAGE_KEY], before);
+  db.QUOTA_BYTES = 100; db.getBytesInUse = async () => 0;
+  await assert.rejects(repo.merge([{ ...original, id: 'too_big' }]), /空间不足/);
+  assert.deepEqual(db.data[api.SNAPSHOT_STORAGE_KEY], before);
+});
+
+test('snapshots preserve ordinary settings while dropping secrets from captures and old imports', async () => {
+  const s = fixture(); s.settings.theme = 'dark';
+  const data = api.snapshotData(s);
+  assert.equal(data.settings.theme, 'dark'); assert.equal('deepseekApiKey' in data.settings, false);
+  data.settings.deepseekApiKey = 'old-secret';
+  const parsed = api.parseSnapshot({ id: 'old', createdAt: 1, label: 'old', reason: 'manual', data });
+  assert.equal(JSON.stringify(parsed).includes('old-secret'), false);
+  assert.equal(JSON.stringify(api.redactBackup({ bad: { apiKey: 'secret', untouched: 42 } })), '{"bad":{"untouched":42}}');
 });

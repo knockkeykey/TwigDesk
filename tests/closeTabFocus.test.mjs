@@ -100,6 +100,18 @@ test('closing current tab returns to the last visited tab in its window before r
   assert.equal(live.get(3).active, true);
 });
 
+test('failed detachment restores the original page after selecting the last visit', async () => {
+  const { h, live, activate, calls } = setup();
+  await activate(3);
+  await activate(2);
+  // The inert windows API returns no window.
+  const result = await h.message({ type: 'MOVE_TAB_TO_NEW_WINDOW', tabId: 2, bounds: { left: 0, top: 0 } });
+  assert.equal(result.ok, false);
+  assert.deepEqual(calls, [['activate', 3], ['activate', 2]]);
+  assert.equal(live.get(2).active, true);
+  assert.equal(live.get(4).active, true);
+});
+
 test('selection follows actual visits rather than tab/tree order', async () => {
   const { h, live, activate } = setup();
   await activate(3);

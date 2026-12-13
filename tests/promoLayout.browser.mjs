@@ -8,7 +8,7 @@ const failures = [];
 if (await page.evaluate(() => document.querySelectorAll('[aria-label="导出清晰度"] button').length !== 2)) throw new Error('Expected 1x and 2x export controls');
 for (const size of ['440×280', '1280×800', '1400×560']) {
   await page.click(`loc=role:button[name="${size}"]`);
-  for (const name of ['01 树形与标签', '02 分组与工作区', '03 快捷操作与归档', '04 效率小组件', '05 工作区待办与双主题', '06 快速拖入工作区']) {
+  for (const name of ['01 树形与标签', '02 分组与工作区', '03 工作区快捷操作', '04 效率小组件', '05 工作区待办与双主题', '06 快速拖入工作区']) {
     await page.click(`loc=role:button[name="${name}"]`);
     await page.evaluate(async () => { await document.fonts.ready; });
     // Anchor measurement runs after the scene's real components have committed.

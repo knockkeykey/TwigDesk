@@ -97,6 +97,7 @@ try {
   await ok(command('SET_TAB_POSITION_PINNED', { tabId: seed.ids.child, pinned: true }));
   assert.equal((await detach(seed.ids.parent)).ok, false);
   await ok(command('SET_TAB_POSITION_PINNED', { tabId: seed.ids.child, pinned: false }));
+  await run(id => chrome.tabs.update(id, { active: true }), seed.ids['left-root']);
   await ok(detach(seed.ids.parent));
   const detachedOwners = { ...split, parent: null };
   const detachedParents = { grandchild: 'child' };
@@ -104,6 +105,8 @@ try {
   const detachedTab = detached.native.find(tab => tab.id === seed.ids.parent);
   assert.notEqual(detachedTab.windowId, seed.leftWindow);
   assert.equal(detachedTab.active, true);
+  assert.equal(detached.native.find(tab => tab.id === seed.ids['left-root']).active, true,
+    'detaching a background tab preserves the active page in the source window');
   assert.equal(await run(async id => (await chrome.tabs.query({ windowId: id })).length, detachedTab.windowId), 1);
   await ok(command('UNDO'));
   await verify(split, splitParents);
@@ -126,70 +129,77 @@ try {
   }
   console.log('PASS cross-window subtree move and two undo/redo cycles');
 
-  const archived = await ok(command('ARCHIVE_WORKSPACE', { workspaceId: right.id }));
+  await until(() => run(() => {
+    const menu = document.querySelector('.ws-card button[title="更多操作"]');
+    if (!menu) return false;
+    menu.click();
+    return true;
+  }), 'workspace menu button');
+  const menu = await until(() => run(() => {
+    const popover = document.querySelector('.ws-card .popover-menu');
+    if (!popover) return false;
+    return { text: popover.textContent, actions: [...document.querySelectorAll('[data-toolbar-key]')].map(el => el.dataset.toolbarKey) };
+  }), 'workspace actions');
+  assert.ok(menu.actions.includes('settings') && menu.actions.includes('add'));
+  assert.ok(!menu.actions.includes('archive'));
+  assert.match(menu.text, /解散工作区/);
+  assert.doesNotMatch(menu.text, /归档/);
+  await run(() => document.querySelector('.ws-card button[title="更多操作"]').click());
+  console.log('PASS toolbar and workspace menu omit archive and retain neighboring actions');
+
+  await ok(command('DELETE_WORKSPACE', { workspaceId: right.id, closeTabs: true }));
   await verify({ 'left-root': left.id }, {});
-  assert.equal(archived.archive.tabs.length, 4);
   await ok(command('UNDO'));
   await verify(moved, movedParents);
   await ok(command('REDO'));
   await verify({ 'left-root': left.id }, {});
-  const data = await snapshot();
-  assert.equal(data.state.archives.length, 1);
-  const source = data.state.archives[0];
-  const restored = await ok(command('RESTORE_ARCHIVE', { archiveId: source.id, windowId: seed.rightWindow }));
-  const restoredOwners = { parent: restored.workspace.id, child: restored.workspace.id, grandchild: restored.workspace.id,
-    'left-root': left.id, 'right-root': restored.workspace.id };
-  const restoredState = await verify(restoredOwners, movedParents);
-  assert.equal(restoredState.state.archives.length, 1);
+  await ok(command('UNDO'));
+  const restoredState = await verify(moved, movedParents);
+  assert.equal(restoredState.state.archives, undefined);
   assert.notEqual(restoredState.model.find(tab => tab.name === 'child').tabId, seed.ids.child);
-  console.log('PASS archive, undo/redo and restore retain the tree and tag on new tab IDs');
+  console.log('PASS dissolve, undo and redo retain the tree and tag on new tab IDs');
 
   const parent = restoredState.model.find(tab => tab.name === 'parent');
   await ok(command('CLOSE_TAB', { tabId: parent.tabId, includeSubtree: true }));
-  await verify({ 'left-root': left.id, 'right-root': restored.workspace.id }, {});
+  await verify({ 'left-root': left.id, 'right-root': right.id }, {});
   await ok(command('UNDO'));
-  await verify(restoredOwners, movedParents);
+  await verify(moved, movedParents);
   console.log('PASS subtree close and undo preserve companion pages and restore descendants');
 
   const exported = await ok(command('EXPORT_STATE'));
-  const payload = { ...exported.data, archives: [{ ...source, id: 'backup-archive' }] };
   for (let index = 0; index < 2; index++) {
-    await ok(command('IMPORT_STATE', { payload }));
-    const verified = await verify(restoredOwners, movedParents);
-    assert.deepEqual(verified.state.archives.map(arc => arc.id).sort(), [source.id, 'backup-archive'].sort());
+    await ok(command('IMPORT_STATE', { payload: exported.data }));
+    await verify(moved, movedParents);
   }
-  console.log('PASS repeated backup import preserves local archives and live tabs');
+  console.log('PASS repeated backup import preserves live tabs');
 
-  const beforeNativeUngroup = await verify(restoredOwners, movedParents);
+  const beforeNativeUngroup = await verify(moved, movedParents);
   const nativeParentId = beforeNativeUngroup.model.find(tab => tab.name === 'parent').tabId;
   const childId = beforeNativeUngroup.model.find(tab => tab.name === 'child').tabId;
   const rightRootId = beforeNativeUngroup.model.find(tab => tab.name === 'right-root').tabId;
   await run(id => chrome.tabs.reload(id), childId);
-  await verify(restoredOwners, movedParents);
+  await verify(moved, movedParents);
   await run(id => chrome.tabs.ungroup(id), nativeParentId);
   await until(async () => (await snapshot()).model.find(tab => tab.name === 'parent')?.workspaceId === null,
     'native ungroup reaches the sidebar');
-  await verify({ ...restoredOwners, parent: null }, { child: 'right-root', grandchild: 'child' });
-  await ok(command('MOVE_TAB', { tabId: nativeParentId, targetWorkspaceId: restored.workspace.id, targetParentTabId: rightRootId }));
-  await ok(command('MOVE_TAB', { tabId: childId, targetWorkspaceId: restored.workspace.id, targetParentTabId: nativeParentId }));
-  await verify(restoredOwners, movedParents);
+  await verify({ ...moved, parent: null }, { child: 'right-root', grandchild: 'child' });
+  await ok(command('MOVE_TAB', { tabId: nativeParentId, targetWorkspaceId: right.id, targetParentTabId: rightRootId }));
+  await ok(command('MOVE_TAB', { tabId: childId, targetWorkspaceId: right.id, targetParentTabId: nativeParentId }));
+  await verify(moved, movedParents);
   console.log('PASS reload and native ungroup follow browser membership without dangling child links');
 
-  await ok(command('MOVE_WORKSPACE_TO_WINDOW', { workspaceId: restored.workspace.id, targetWindowId: seed.leftWindow }));
-  const inLeft = await verify(restoredOwners, movedParents);
+  await ok(command('MOVE_WORKSPACE_TO_WINDOW', { workspaceId: right.id, targetWindowId: seed.leftWindow }));
+  const inLeft = await verify(moved, movedParents);
   assert.ok(inLeft.model.every(tab => tab.windowId === seed.leftWindow));
   await ok(command('UNDO'));
-  const windowMoveUndone = await verify(restoredOwners, movedParents);
+  const windowMoveUndone = await verify(moved, movedParents);
   assert.equal(windowMoveUndone.model.find(tab => tab.name === 'right-root').windowId, seed.rightWindow);
   await run(id => chrome.windows.remove(id), seed.rightWindow);
-  const autoArchive = await until(async () => {
+  const closed = await until(async () => {
     const current = await snapshot();
-    if (current.model.length !== 1) return false;
-    return current.state.archives.find(arc => ![source.id, 'backup-archive'].includes(arc.id));
-  }, 'native window closure archives the workspace');
-  assert.equal(autoArchive.tabs.length, 4);
-  const archivedChild = autoArchive.tabs.find(tab => tab.tag?.label === 'Keep child tag');
-  assert.ok(archivedChild && autoArchive.tabs.some(tab => tab.id === archivedChild.parentId));
+    return current.model.length === 1 && !current.state.workspaces.some(ws => ws.id === right.id) && current;
+  }, 'native window closure removes its workspace');
+  assert.equal(closed.state.archives, undefined);
   await verify({ 'left-root': left.id }, {});
   console.log('PASS whole-workspace window move, undo and native window closure');
 
@@ -209,9 +219,9 @@ try {
   }, 'single-tab source workspace');
   await ok(command('MOVE_WORKSPACE_TO_WINDOW', { workspaceId: lastWorkspace.id, targetWindowId: seed.leftWindow }));
   const lastMoved = await verify({ 'left-root': left.id, 'last-page': lastWorkspace.id }, {});
-  assert.equal(lastMoved.state.archives.length, 3);
+  assert.equal(lastMoved.state.archives, undefined);
   assert.ok(!lastMoved.state.windows.some(window => window.windowId === single.windowId));
-  console.log('PASS implicit closure after moving the last tab does not create a second archive');
+  console.log('PASS implicit closure after moving the last tab preserves the moved workspace');
 
   const solo = await run(async () => {
     const window = await chrome.windows.create({
@@ -227,7 +237,7 @@ try {
   await ok(detach(solo.tabId));
   const soloDetached = await verify({ 'left-root': left.id, 'last-page': lastWorkspace.id, 'solo-detach': null }, {});
   assert.equal(soloDetached.state.workspaces.find(ws => ws.id === soloWorkspaceId).windowId, null);
-  assert.equal(soloDetached.state.archives.length, 3);
+  assert.equal(soloDetached.state.archives, undefined);
   assert.ok(!soloDetached.state.windows.some(window => window.windowId === solo.windowId));
   await ok(command('CLOSE_TAB', { tabId: solo.tabId }));
   console.log('PASS detaching the only tab closes its old window and keeps its workspace');

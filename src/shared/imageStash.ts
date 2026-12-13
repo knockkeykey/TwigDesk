@@ -144,24 +144,50 @@ function blobDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export async function exportImageBackup(state: AppState): Promise<AppState & { stashedImageData: Record<string, string> }> {
-  const stashedImageData: Record<string, string> = Object.create(null);
-  for (const image of collectStashedImages(state).values()) {
-    stashedImageData[image.id] = await blobDataUrl(await getStashedImage(image.id));
+export async function inspectStashedImages(...roots: unknown[]): Promise<string[]> {
+  const missing: string[] = [];
+  for (const image of collectStashedImages(...roots).values()) {
+    try {
+      const blob = await getStashedImage(image.id);
+      if (!validImage(image) || blob.size !== image.size || blob.type !== image.type) missing.push(image.id);
+    } catch { missing.push(image.id); }
   }
-  return { ...state, stashedImageData };
+  return missing;
 }
 
-export async function prepareImageBackup(payload: unknown): Promise<{ payload: AppState; stagedIds: string[] }> {
+export async function exportImageBackup<T extends object>(state: T, allowMissing = false): Promise<T & {
+  stashedImageData: Record<string, string>; missingImages: string[];
+}> {
+  const stashedImageData: Record<string, string> = Object.create(null);
+  const missingImages: string[] = [];
+  for (const image of collectStashedImages(state).values()) {
+    try {
+      const blob = await getStashedImage(image.id);
+      if (blob.size !== image.size || blob.type !== image.type) throw new Error('原图不完整');
+      stashedImageData[image.id] = await blobDataUrl(blob);
+    } catch (error) {
+      if (!allowMissing) throw error;
+      missingImages.push(image.id);
+    }
+  }
+  return { ...state, stashedImageData, missingImages };
+}
+
+export async function prepareImageBackup<T = AppState>(payload: unknown, allowMissing = false): Promise<{ payload: T; stagedIds: string[] }> {
   if (!payload || typeof payload !== 'object') throw new Error('无效的备份文件');
-  const copy = JSON.parse(JSON.stringify(payload)) as AppState & { stashedImageData?: Record<string, string> };
+  const copy = JSON.parse(JSON.stringify(payload)) as { stashedImageData?: Record<string, string> };
   const replacements = new Map<string, StashedImage>();
   const stagedIds: string[] = [];
   try {
     for (const image of collectStashedImages(copy).values()) {
-      if (!validImage(image)) throw new Error('备份中的图片信息无效');
+      if (!validImage(image)) { if (allowMissing) continue; throw new Error('备份中的图片信息无效'); }
       const encoded = copy.stashedImageData?.[image.id];
       if (typeof encoded !== 'string' || !encoded.startsWith(`data:${image.type};base64,`)) {
+        if (allowMissing) {
+          // Use a fresh ID even for missing originals; never borrow an unrelated local image.
+          replacements.set(image.id, { ...image, id: `img_missing_${crypto.randomUUID()}` });
+          continue;
+        }
         throw new Error('备份缺少原图，请使用包含图片的完整备份');
       }
       const binary = atob(encoded.slice(encoded.indexOf(',') + 1));
@@ -172,11 +198,17 @@ export async function prepareImageBackup(payload: unknown): Promise<{ payload: A
       stagedIds.push(replacement.id);
       replacements.set(image.id, { ...replacement, createdAt: image.createdAt });
     }
-    for (const owner of [...(copy.workspaces ?? []), ...(copy.archives ?? [])]) {
-      if (owner.stashedImages) owner.stashedImages = owner.stashedImages.map(image => replacements.get(image.id)!);
-    }
+    const remap = (value: any) => {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) { value.forEach(remap); return; }
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'stashedImages' && Array.isArray(child)) value[key] = child.map(image => replacements.get(image.id) ?? image);
+        else if (key !== 'stashedImageData') remap(child);
+      }
+    };
+    remap(copy);
     delete copy.stashedImageData;
-    return { payload: copy, stagedIds };
+    return { payload: copy as T, stagedIds };
   } catch (error) {
     await deleteImageBlobs(stagedIds);
     throw error;

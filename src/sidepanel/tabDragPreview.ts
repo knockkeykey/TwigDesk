@@ -1,0 +1,96 @@
+import { MOTION_EASE_OUT, prefersReducedMotion } from '../shared/motion';
+
+export function createTabDragPreview(row: HTMLElement, content: HTMLElement | null) {
+  const card = document.createElement('div');
+  card.className = 'tab-drag-preview';
+  card.inert = true;
+  const icon = row.querySelector('.tab-favicon, .tab-favicon-fallback, .tab-status-icon');
+  if (icon) card.append(icon.cloneNode(true));
+  const title = document.createElement('span');
+  title.className = 'tab-title';
+  title.textContent = row.querySelector('.tab-title')?.textContent || '新标签页';
+  const hint = document.createElement('span');
+  hint.className = 'tab-drag-hint';
+  hint.textContent = '松开以移至新窗口';
+  card.append(title, hint);
+  (content?.parentElement ?? document.body).append(card);
+
+  const reduce = prefersReducedMotion();
+  if (!reduce) {
+    card.animate([{ scale: '0.94', opacity: 0.4 }, { scale: '1', opacity: 1 }],
+      { duration: 140, easing: MOTION_EASE_OUT });
+  }
+
+  // Only send relative pointer geometry to the page. Keep tab metadata inside the panel.
+  let port: chrome.runtime.Port | undefined;
+  let requested = false;
+  let lastPoint: PointerEvent | undefined;
+  function sendPreview(message: object | 'detach' | null) {
+    // A navigation can disconnect the page mid-drag. The drop must still complete.
+    try { port?.postMessage(message); } catch { port = undefined; }
+  }
+
+  function moveOnPage(event: PointerEvent) {
+    const x = event.clientX < 0 ? event.clientX : event.clientX - window.innerWidth;
+    sendPreview({ x, y: event.clientY, height: window.innerHeight, dpr: window.devicePixelRatio });
+  }
+
+  async function connectPage() {
+    requested = true;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!lastPoint) {
+      requested = false;
+      return;
+    }
+    if (!tab?.id || !/^https?:/.test(tab.url ?? '')) return;
+    port = chrome.tabs.connect(tab.id, { name: 'tab-drag-preview', frameId: 0 });
+    port.onDisconnect.addListener(() => {
+      // A restricted page or a tab opened before the last extension reload may have no content script.
+      void chrome.runtime.lastError;
+      port = undefined;
+    });
+    moveOnPage(lastPoint);
+  }
+
+  function move(event: PointerEvent, detach: boolean) {
+    const { clientX, clientY, screenX } = event;
+    card.classList.toggle('is-detaching', detach);
+    const height = detach ? 54 : 36;
+    const below = clientY + 14;
+    const y = below + height + 8 <= window.innerHeight ? Math.max(8, below) :
+      Math.min(clientY - height - 14, window.innerHeight - height - 8);
+    card.style.setProperty('--pointer-x', `${clientX}px`);
+    card.style.setProperty('--preview-y', `${y}px`);
+
+    const overPage = detach && (clientX < 0 || clientX > window.innerWidth) &&
+      clientY >= 0 && clientY < window.innerHeight &&
+      screenX >= window.screenX && screenX < window.screenX + window.outerWidth;
+    if (overPage) {
+      lastPoint = event;
+      if (!requested) void connectPage().catch(() => {});
+      else moveOnPage(event);
+    } else if (lastPoint) {
+      lastPoint = undefined;
+      sendPreview(null);
+    }
+  }
+
+  function finish(outcome: 'cancel' | 'drop' | 'detach') {
+    lastPoint = undefined;
+    if (outcome === 'detach') sendPreview('detach');
+    port?.disconnect();
+    if (outcome === 'drop' || reduce || !row.isConnected) {
+      card.remove();
+      return;
+    }
+    const target = row.getBoundingClientRect();
+    const from = card.getBoundingClientRect();
+    const dx = target.left + target.width / 2 - from.left - from.width / 2;
+    const dy = target.top - from.top;
+    const exit = outcome === 'detach' ? 'scale(1.06)' : `translate(${dx}px, ${dy}px) scale(.94)`;
+    const animation = card.animate([{ transform: 'none', opacity: 1 }, { transform: exit, opacity: 0 }],
+      { duration: outcome === 'detach' ? 120 : 180, easing: MOTION_EASE_OUT, fill: 'forwards' });
+    animation.onfinish = animation.oncancel = () => card.remove();
+  }
+  return { move, finish };
+}

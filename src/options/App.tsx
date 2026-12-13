@@ -25,7 +25,8 @@ import {
 } from 'lucide-react';
 import { fetchAppState, sendMessage } from '../shared/runtime';
 import { collectStashedImages, deleteImageBlobs, exportImageBackup, prepareImageBackup } from '../shared/imageStash';
-import { isStateBackup } from '../shared/stateBackup';
+import { normalizeSnapshotBackup, type FullSnapshotBackup } from '../shared/snapshotBackup';
+import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
 import { DEFAULT_SMART_GROUP_RULES, DEFAULT_TAG_RULES } from '../shared/tagEngine';
 import { applyTheme } from '../shared/theme';
 import type { AppState, Settings, SmartGroupRule, TagRule, TagTone, ThemeMode } from '../shared/types';
@@ -92,6 +93,8 @@ const DomainKeywordsInput: React.FC<{
   );
 };
 
+type ImportPoints = Awaited<ReturnType<typeof normalizeSnapshotBackup>>;
+
 export const App: React.FC = () => {
   const [locationHash, setLocationHash] = useState(window.location.hash);
   const activeTab = locationHash === '#guide' ? 'guide' : 'settings';
@@ -108,6 +111,14 @@ export const App: React.FC = () => {
   const [dropTarget, setDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(
     null
   );
+  const [pendingImport, setPendingImport] = useState<{ data: ImportPoints; capacity: number } | null>(null);
+  const [importSelection, setImportSelection] = useState<Set<string>>(new Set());
+  const [importBusy, setImportBusy] = useState(false);
+  const importDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (pendingImport) importDialog.current?.showModal();
+    return () => importDialog.current?.close();
+  }, [pendingImport]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editor = useRef<SettingsEditor | null>(null);
   const statusTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -120,10 +131,10 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', updateHash);
   }, []);
 
-  const flashStatus = (message: string) => {
+  const flashStatus = (message: string, duration = 2400) => {
     clearTimeout(statusTimer.current);
     setStatus(message);
-    statusTimer.current = setTimeout(() => setStatus(''), 2400);
+    if (duration > 0) statusTimer.current = setTimeout(() => setStatus(''), duration);
   };
 
   useEffect(() => {
@@ -335,9 +346,9 @@ export const App: React.FC = () => {
   const handleExport = async () => {
     try {
       await editor.current?.flush();
-      const res = await sendMessage<{ ok: boolean; data: AppState }>({ type: 'EXPORT_STATE' });
+      const res = await sendMessage<{ ok: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
       if (!res?.ok) throw new Error('无法读取工作区数据');
-      const backup = await exportImageBackup(res.data);
+      const backup = await exportImageBackup(res.data, true);
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -345,32 +356,56 @@ export const App: React.FC = () => {
       a.download = `tabspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      flashStatus('已导出备份文件（含暂存原图）');
-    } catch (error) { flashStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`); }
+      flashStatus(backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
+    } catch (error) { flashStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`, 0); }
+  };
+
+  const importPoints = async (normalized: ImportPoints) => {
+    if (importBusy) return;
+    setImportBusy(true);
+    let stagedIds: string[] = [];
+    try {
+      const prepared = await prepareImageBackup<typeof normalized>(normalized, true);
+      stagedIds = prepared.stagedIds;
+      await editor.current?.flush();
+      const res = await sendMessage<{ ok: boolean; error?: string; added?: number; missingImages?: string[] }>({
+        type: 'IMPORT_SNAPSHOT_BACKUP', snapshots: prepared.payload.snapshots, invalid: prepared.payload.invalid,
+      });
+      if (!res?.ok) throw new Error(res?.error || '备份导入失败');
+      setPendingImport(null);
+      flashStatus(`备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
+    } catch (error) {
+      flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`, 0);
+    } finally {
+      // Check durable snapshot references too, including after an ambiguous transport failure.
+      if (stagedIds.length) try {
+        const res = await sendMessage<{ ok: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
+        if (res.ok) {
+          const retained = collectStashedImages(res.data);
+          await deleteImageBlobs(stagedIds.filter(id => !retained.has(id)));
+        }
+      } catch { /* Leases and background garbage collection handle a failed cleanup later. */ }
+      setImportBusy(false);
+    }
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const input = e.target, file = input.files?.[0];
+    if (!file || importBusy) return;
     try {
-      const backup: unknown = JSON.parse(await file.text());
-      if (!isStateBackup(backup)) throw new Error('无效的备份文件');
-      const prepared = await prepareImageBackup(backup);
-      await editor.current?.flush();
-      const res = await sendMessage<{ ok: boolean; error?: string }>({ type: 'IMPORT_STATE', payload: prepared.payload });
-      if (res?.ok) {
-        const fresh = await fetchAppState();
-        const retained = collectStashedImages(fresh);
-        await deleteImageBlobs(prepared.stagedIds.filter(id => !retained.has(id)));
-        editor.current?.replace(fresh.settings);
-        flashStatus('备份导入成功');
-      } else {
-        flashStatus(res?.error || '备份文件格式无效');
-      }
+      const normalized = await normalizeSnapshotBackup(JSON.parse(await file.text()));
+      const list = await sendMessage<SnapshotList & { ok: boolean; error?: string }>({ type: 'LIST_SNAPSHOTS' });
+      if (!list.ok) throw new Error(list.error || '无法读取本地快照');
+      const keys = new Set(list.snapshots.map(point => point.importKey ?? point.id));
+      const incoming = normalized.snapshots.filter(point => !keys.has(point.importKey ?? point.id));
+      const capacity = Math.max(0, SNAPSHOT_LIMIT - list.snapshots.length);
+      if (incoming.length > capacity) {
+        setImportSelection(new Set(incoming.map(point => point.id)));
+        setPendingImport({ data: { ...normalized, snapshots: incoming }, capacity });
+      } else await importPoints(normalized);
     } catch (error) {
-      flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`);
-    }
-    e.target.value = '';
+      flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`, 0);
+    } finally { input.value = ''; }
   };
 
   const openDemoPage = () => {
@@ -507,6 +542,20 @@ export const App: React.FC = () => {
                 <ExternalLink size={13} aria-hidden="true" />
                 打开 Chrome 外观设置
               </button>
+            </div>
+
+            <div className="opt-row">
+              <div>
+                <div className="opt-row-title">最近访问轨迹</div>
+                <div className="opt-row-desc">标签右侧的蓝色虚线连接最近访问的页面。较醒目的一段指向上次访问，较淡的一段指向上上次。</div>
+              </div>
+              <button
+                role="switch"
+                aria-label="最近访问轨迹"
+                aria-checked={settings.recentVisitRipples !== false}
+                className={`apple-switch ${settings.recentVisitRipples !== false ? 'on' : ''}`}
+                onClick={() => changeSettings({ ...settings, recentVisitRipples: settings.recentVisitRipples === false })}
+              />
             </div>
 
             <div className="opt-row">
@@ -840,7 +889,7 @@ export const App: React.FC = () => {
             <div className="madlibs-block">
               <div className="madlibs-block-title">噪音清理规则（独立功能）</div>
               <p className="madlibs-prose">
-                点击工作区「清理」按钮时，会先列出候选清单供你确认关闭（支持撤销）。
+                点击工作区或「未分组」的橡皮擦，确认后才会关闭所选标签（支持撤销）。「未分组」只清理正在查看的窗口。
                 <strong>重复链接</strong>与<strong>空白 / 报错 / 登录回调页</strong>默认
                 <span className="inline-blank is-checked">勾选关闭</span>
                 ；<strong>搜索结果页</strong>与超过
@@ -1126,7 +1175,9 @@ export const App: React.FC = () => {
           </div>
         </section>
 
-        <SnapshotSettings />
+        <SnapshotSettings beforeRestore={async () => { await editor.current?.flush(); }} afterRestore={async () => {
+          const fresh = await fetchAppState(); editor.current?.replace(fresh.settings); applyTheme(fresh.settings.theme);
+        }} />
 
         {/* 5. Backup */}
         <section className="opt-section" id="backup">
@@ -1136,7 +1187,7 @@ export const App: React.FC = () => {
               <div>
                 <div className="opt-row-title">导出 / 导入 JSON</div>
                 <div className="opt-row-desc">
-                  所有工作区、待办、归档与规则仅保存在本地浏览器，可随时导出备份
+                  导出当前数据、历史快照及相关原图，不含 API Key。导入只合并恢复点，预览后再选择恢复；兼容旧版备份。
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -1146,7 +1197,7 @@ export const App: React.FC = () => {
                 </button>
                 <button
                   className="btn-secondary"
-                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importBusy} onClick={() => fileInputRef.current?.click()}
                 >
                   <Upload size={14} />
                   导入 JSON
@@ -1162,6 +1213,27 @@ export const App: React.FC = () => {
             </div>
           </div>
         </section>
+
+        {pendingImport && <dialog ref={importDialog} className="snapshot-dialog" aria-labelledby="import-points-title"
+          onCancel={event => { if (importBusy) event.preventDefault(); else setPendingImport(null); }}>
+          <header className="snapshot-dialog-head"><h2 id="import-points-title">选择要导入的恢复点</h2></header>
+          <p className="snapshot-help">备份超出当前 50 份上限，还能新增 {pendingImport.capacity} 份。请取消部分选择，或先取消导入并删除不需要的本地快照。未选记录仍保留在原备份文件中。</p>
+          <div className="snapshot-preview-body">
+            {pendingImport.data.snapshots.map(point => <label className="snapshot-choice" key={point.id}>
+              <input type="checkbox" disabled={importBusy} checked={importSelection.has(point.id)} onChange={event => {
+                setImportSelection(previous => { const next = new Set(previous); if (event.target.checked) next.add(point.id); else next.delete(point.id); return next; });
+              }} />{point.label} · {new Date(point.createdAt).toLocaleString('zh-CN')}
+            </label>)}
+          </div>
+          {status.startsWith('备份导入失败') && <p className="snapshot-error" role="alert">{status}</p>}
+          <footer className="snapshot-dialog-foot"><span>已选 {importSelection.size} 份 / 可新增 {pendingImport.capacity} 份</span>
+            <button className="btn-secondary" disabled={importBusy} onClick={() => setPendingImport(null)}>取消</button>
+            <button className="btn-secondary" disabled={importBusy || !importSelection.size || importSelection.size > pendingImport.capacity}
+              onClick={() => void importPoints({ ...pendingImport.data, snapshots: pendingImport.data.snapshots.filter(point => importSelection.has(point.id)) })}>
+              {importBusy ? '导入中…' : '导入所选恢复点'}
+            </button>
+          </footer>
+        </dialog>}
 
         <footer
           style={{

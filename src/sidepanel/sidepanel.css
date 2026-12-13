@@ -301,6 +301,8 @@
 }
 
 .sp-body-row {
+  --dock-width: 240px;
+  --dock-gap: 10px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -473,11 +475,48 @@
   flex-shrink: 0;
 }
 
+.ungrouped-actions,
 .ws-header-right {
   display: flex;
   align-items: center;
   gap: 2px;
   position: relative;
+}
+
+@container (max-width: 300px) {
+  .sp-content {
+    padding-inline: 6px;
+  }
+
+  .ws-header:not(.widget-header),
+  .ungrouped-card .ungrouped-header {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .ws-header:not(.widget-header) .ws-header-left {
+    gap: 2px;
+  }
+
+  /* The expanded tree switch already shows the count. */
+  .ws-collapse-btn ~ .ws-icon,
+  .ws-collapse-btn[aria-expanded="true"] ~ .ws-count {
+    display: none;
+  }
+
+  .ws-title-input {
+    min-width: 0;
+  }
+
+  /* Keep the window badge and name together in cross-window search results. */
+  .ws-header:has(.ws-window-badge) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ws-header:has(.ws-window-badge) .ws-header-right {
+    justify-content: flex-end;
+  }
 }
 
 /* Apple Segmented Control inside Workspace */
@@ -648,7 +687,47 @@
 }
 
 .tab-row.is-drag-source {
-  opacity: 0.55;
+  opacity: 0.38;
+  background: var(--bg-segmented);
+}
+
+.tab-drag-preview {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  width: min(216px, var(--preview-right, 100vw) - 20px);
+  translate: clamp(10px, var(--pointer-x) - 50%, var(--preview-right, 100vw) - 100% - 10px) var(--preview-y);
+  padding: 9px 12px;
+  border-radius: 11px;
+  color: var(--accent-system);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+  font-weight: 500;
+  will-change: translate;
+}
+
+.sp-body-row:has(.quick-drop-dock) .tab-drag-preview:not(.is-detaching) {
+  --preview-right: calc(100cqw - var(--dock-width) - var(--dock-gap));
+}
+
+.tab-drag-preview.is-detaching {
+  box-shadow: var(--shadow-popover), 0 0 0 1.5px var(--accent-system);
+}
+
+.tab-drag-hint {
+  display: none;
+  grid-column: 2;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.is-detaching .tab-drag-hint {
+  display: block;
 }
 
 .tab-row::after {
@@ -2258,7 +2337,9 @@
   position: relative;
   border-radius: var(--radius-card);
   background: var(--bg-surface);
-  border: 1px dashed var(--border-strong);
+  border: 1.5px solid transparent;
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
 }
 
 .ungrouped-header {
@@ -2270,9 +2351,6 @@
 }
 
 .ungrouped-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -2416,11 +2494,11 @@
   opacity: 0.9;
 }
 
-/* Right-side Quick-Drop Workspace Dock (beside .sp-content, never overlapping tabs) */
+/* Keep quick-drop targets on the right at every panel width. */
 .quick-drop-dock {
   flex-shrink: 0;
-  width: clamp(168px, 48%, 240px);
-  margin: 10px 10px 10px 0;
+  width: var(--dock-width);
+  margin: 10px var(--dock-gap) 10px 0;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -2439,8 +2517,9 @@
   gap: 6px;
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 2px;
+  padding: 3px 2px;
 }
 
 .quick-drop-chip {
@@ -2523,7 +2602,7 @@
   border-color: var(--ws-accent);
   background: rgba(var(--ws-rgb), 0.15);
   box-shadow: 0 0 0 2px rgba(var(--ws-rgb), 0.22);
-  transform: translateY(-1px) scale(1.03);
+  transform: translateY(-1px);
 }
 
 .quick-drop-chip.is-over .quick-drop-count {
@@ -2547,12 +2626,47 @@
   border-color: var(--accent-system);
   background: rgba(0, 122, 255, 0.12);
   box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.2);
-  transform: translateY(-1px) scale(1.03);
 }
 
 .quick-drop-chip.is-ungrouped.is-over .quick-drop-chip-icon,
 .quick-drop-chip.is-new.is-over .quick-drop-chip-icon {
   color: var(--accent-system);
+}
+
+/* Float over the right edge when a second column would compress the list. */
+@container (width < 560px) {
+  .sp-body-row {
+    position: relative;
+    --dock-width: clamp(112px, 44cqw, 196px);
+    --dock-gap: 6px;
+  }
+
+  .quick-drop-dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-height: calc(100% - 20px);
+    padding: 6px 4px;
+  }
+
+  .quick-drop-chips {
+    flex: auto;
+  }
+
+  .quick-drop-chip {
+    gap: 4px;
+    padding: 7px 5px;
+  }
+
+  .quick-drop-name {
+    text-wrap: balance;
+  }
+
+  .quick-drop-count {
+    padding-inline: 3px;
+    min-width: 16px;
+    text-align: center;
+  }
 }
 
 /* ==========================================================================

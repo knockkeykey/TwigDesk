@@ -31,7 +31,6 @@ export function tabProtectionError(state: AppState, msg: RuntimeMessage): string
       blocked = msg.item.kind === 'tab' && locked.has(msg.item.tabId);
       break;
     case 'DELETE_WORKSPACE':
-    case 'ARCHIVE_WORKSPACE':
     case 'MOVE_WORKSPACE_TO_WINDOW':
     case 'QUICK_ORGANIZE_WORKSPACE':
     case 'APPLY_AI_ORGANIZE_WORKSPACE':

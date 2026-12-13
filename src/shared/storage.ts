@@ -8,7 +8,7 @@ import {
   ONES_ISSUE_TYPE_DOM_SELECTOR,
   ONES_ISSUE_URL_PATTERN,
 } from './tagEngine';
-import type { AppState, PanelWidget, Settings, SmartGroupRule, TagRule } from './types';
+import type { AppState, PanelWidget, Settings, SmartGroupRule, TagRule, Workspace } from './types';
 import { normalizePanelOrder, sanitizeWidget } from './widgets';
 import { sanitizeDomainTagging } from './domainTagging';
 import { isValidTagEmojiId, MAX_RECENT_TAG_EMOJIS } from './tagEmojis';
@@ -95,6 +95,7 @@ export const STORAGE_KEY = 'tabspace_state_v1';
 export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
+    recentVisitRipples: true,
     autoHideSidePanelOnFullscreen: true,
     smartGroupEnabled: false,
     smartGroupThreshold: 2,
@@ -119,7 +120,6 @@ export function createInitialState(): AppState {
     panelOrder: [],
     tabs: {},
     windows: [],
-    archives: [],
     settings: createDefaultSettings(),
     domainTagging: sanitizeDomainTagging(undefined),
     recentTagEmojis: [],
@@ -157,6 +157,10 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   };
 }
 
+export function migrateWorkspace({ archiveRestore, ...workspace }: Workspace & { archiveRestore?: unknown }): Workspace {
+  return workspace;
+}
+
 export async function loadAppState(): Promise<AppState> {
   const res = await chrome.storage.local.get(STORAGE_KEY);
   if (res[STORAGE_KEY] === undefined) return createInitialState();
@@ -167,7 +171,7 @@ export async function loadAppState(): Promise<AppState> {
 
   const workspaces = Array.isArray(saved.workspaces)
     ? saved.workspaces.map((w) => ({
-        ...w,
+        ...migrateWorkspace(w),
         windowId: typeof w.windowId === 'number' ? w.windowId : null,
         todos: Array.isArray(w.todos) ? w.todos : [],
         dividers: Array.isArray(w.dividers) ? w.dividers : [],
@@ -191,7 +195,8 @@ export async function loadAppState(): Promise<AppState> {
     tabs: saved.tabs && typeof saved.tabs === 'object' ? saved.tabs : {},
     ungroupedRecoveryTabs: Array.isArray(saved.ungroupedRecoveryTabs) ? saved.ungroupedRecoveryTabs : undefined,
     windows: [],
-    archives: Array.isArray(saved.archives) ? saved.archives : [],
+    ...(Array.isArray(saved.archives) && saved.archives.length ? { archives: saved.archives } : {}),
+    snapshotRestores: saved.snapshotRestores && typeof saved.snapshotRestores === 'object' && !Array.isArray(saved.snapshotRestores) ? saved.snapshotRestores : undefined,
     settings: migrateSettings(saved.settings ?? {}),
     domainTagging: sanitizeDomainTagging(saved.domainTagging),
     recentTagEmojis: Array.isArray(saved.recentTagEmojis)
@@ -206,6 +211,7 @@ export function saveAppState(state: AppState): Promise<void> {
   // never finish after a newer close/move and put the old layout back on disk.
   const snapshot = JSON.parse(JSON.stringify(state)) as AppState;
   delete snapshot.persistenceError;
+  delete snapshot.snapshotError;
   const write = pendingSave.then(() => chrome.storage.local.set({ [STORAGE_KEY]: snapshot }));
   pendingSave = write.catch(() => {});
   return write;

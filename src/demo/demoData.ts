@@ -88,7 +88,6 @@ export function createDemoState(
       tabs: Object.fromEntries(
         Object.entries(workspaceDemo.tabs).filter(([, tab]) => tab.workspaceId === workspace.id)
       ),
-      archives: [],
       settings: {
         theme,
         autoHideSidePanelOnFullscreen: true,
@@ -646,7 +645,6 @@ export function createDemoState(
     widgets,
     panelOrder,
     tabs,
-    archives: [],
     settings: {
       theme,
       autoHideSidePanelOnFullscreen: true,

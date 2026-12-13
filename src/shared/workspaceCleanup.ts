@@ -103,7 +103,7 @@ function tabKeepPriority(tab: TabNode, parentIds: Set<number>): number {
  * Protected tabs (active, audible, manualTag, parent with children) are never suggested for closing.
  */
 export function planWorkspaceCleanup(
-  workspaceId: string,
+  workspaceId: string | null,
   workspaceTabs: TabNode[],
   settings: Pick<Settings, 'cleanupStaleDays' | 'dedupNormalizeUrl'>,
   now = Date.now(),
@@ -157,7 +157,7 @@ export function planWorkspaceCleanup(
         url: dup.url,
         favIconUrl: dup.favIconUrl,
         category: 'duplicate',
-        reason: '与工作区内其他标签重复',
+        reason: workspaceId === null ? '与此窗口的其他未分组标签重复' : '与工作区内其他标签重复',
         defaultChecked: true,
         lastAccessed: dup.lastAccessed,
       });

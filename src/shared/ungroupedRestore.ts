@@ -1,26 +1,41 @@
-import type { AppState, TabNode } from './types';
+import type { AppState, TabNode, UngroupedRecoveryTab } from './types';
 
 const urlOf = (tab: chrome.tabs.Tab) => tab.url || tab.pendingUrl || '';
 const ungrouped = (tab: chrome.tabs.Tab) => tab.groupId === undefined || tab.groupId === -1;
 
-export function isOwnExtensionPage(url: string, extensionId: string | undefined): boolean {
-  return typeof extensionId === 'string' && url.startsWith(`chrome-extension://${extensionId}/`);
+export function isPlaceholderUrl(url: string): boolean {
+  return !url || url === 'about:blank' || /^(chrome|edge):\/\/(newtab|new-tab-page)(?:[/?#]|$)/.test(url);
+}
+
+/** Empty startup pages can accumulate on every restart. Keep any with user data or tree links. */
+export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: string): UngroupedRecoveryTab[] {
+  const referenced = new Set<number>();
+  for (const tab of tabs) {
+    if (tab.parentTabId != null) referenced.add(tab.parentTabId);
+    if (tab.createdFrom) referenced.add(tab.createdFrom.tabId);
+  }
+  return tabs.filter(tab => {
+    if (extensionId && tab.url.startsWith(`chrome-extension://${extensionId}/`)) return false;
+    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.tagEmoji ||
+      tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
+  });
 }
 
 /** Preserve unmatched records; URL matches are one-to-one and scoped to a verified window. */
 export function restoreUngroupedTabs(
   state: AppState, liveTabs: chrome.tabs.Tab[], sameBrowserSession: boolean, extensionId?: string
 ): Map<number, TabNode> {
-  const pendingIds = new Set((state.ungroupedRecoveryTabs ?? []).map(tab => tab.tabId));
-  const saved = [...new Map([...(state.ungroupedRecoveryTabs ?? []),
+  const pendingById = new Map((state.ungroupedRecoveryTabs ?? []).map(tab => [tab.tabId, tab]));
+  const saved = recoveryCandidates([...new Map<number, UngroupedRecoveryTab>([...pendingById.values(),
     ...Object.values(state.tabs).filter(tab => tab.workspaceId === null)]
-    .map(tab => [tab.tabId, tab])).values()]
-    .filter(tab => !isOwnExtensionPage(tab.url, extensionId));
+    .map(tab => [tab.tabId, tab])).values()], extensionId);
   const restored = new Map<number, TabNode>();
   if (!saved.length) {
     delete state.ungroupedRecoveryTabs;
     return restored;
   }
+  const nativeUngrouped = liveTabs.filter(tab => tab.id !== undefined && ungrouped(tab) &&
+    (!sameBrowserSession || !state.tabs[tab.id]?.pendingChromeGrouping));
 
   const oldWindows = [...new Set(saved.map(tab => tab.windowId))];
   const newWindows = [...new Set(liveTabs.map(tab => tab.windowId))];
@@ -39,7 +54,9 @@ export function restoreUngroupedTabs(
     }
   }
   for (const oldId of oldWindows) {
-    if (sameBrowserSession && newWindows.includes(oldId)) windowMap.set(oldId, oldId);
+    const unverifiedStartupWindow = saved.some(tab => tab.windowId === oldId &&
+      tab.restoreOnStartup && !tab.startupWindowVerified);
+    if (sameBrowserSession && newWindows.includes(oldId) && !unverifiedStartupWindow) windowMap.set(oldId, oldId);
     else if (anchors.get(oldId)?.size === 1) windowMap.set(oldId, [...anchors.get(oldId)!][0]);
   }
   const mergedWindows = new Set(!sameBrowserSession ? [...windowMap.values()].filter(target =>
@@ -50,7 +67,7 @@ export function restoreUngroupedTabs(
     // Only ungrouped membership may identify an otherwise unanchored window.
     for (const tab of saved.filter(tab => tab.windowId === oldId && tab.url)) counts.set(tab.url, (counts.get(tab.url) ?? 0) + 1);
     let score = 0;
-    for (const tab of liveTabs.filter(tab => tab.windowId === newId && ungrouped(tab))) {
+    for (const tab of nativeUngrouped.filter(tab => tab.windowId === newId)) {
       const url = urlOf(tab), count = counts.get(url) ?? 0;
       if (count) { score++; counts.set(url, count - 1); }
     }
@@ -62,7 +79,7 @@ export function restoreUngroupedTabs(
     // Current-session placeholders are already in state.tabs; their new window
     // ID must not exclude older pending records from that very same window.
     const reserved = [...windowMap].filter(([id]) => !sameBrowserSession ||
-      saved.some(tab => tab.windowId === id && pendingIds.has(tab.tabId))).map(([, id]) => id);
+      saved.some(tab => tab.windowId === id && pendingById.has(tab.tabId))).map(([, id]) => id);
     const available = newWindows.filter(id => !reserved.includes(id) && !mergedWindows.has(id));
     const bestScore = Math.max(0, ...available.map(id => overlap(oldId, id)));
     const best = available.filter(id => overlap(oldId, id) === bestScore);
@@ -71,28 +88,28 @@ export function restoreUngroupedTabs(
     if (rivals.length === 1) windowMap.set(oldId, best[0]);
   }
 
-  const candidates = liveTabs.filter(tab => tab.id !== undefined && ungrouped(tab));
   const matches = new Map<number, chrome.tabs.Tab>();
   const claimed = new Set<number>();
   for (const previous of saved) {
-    const match = candidates.find(tab => !claimed.has(tab.id!) && tab.id === previous.tabId &&
-      tab.windowId === windowMap.get(previous.windowId) &&
-      (sameBrowserSession || urlOf(tab) === previous.url));
+    const windowId = sameBrowserSession && !pendingById.has(previous.tabId)
+      ? previous.windowId : windowMap.get(previous.windowId);
+    const match = nativeUngrouped.find(tab => !claimed.has(tab.id!) && tab.id === previous.tabId &&
+      tab.windowId === windowId && (sameBrowserSession || urlOf(tab) === previous.url));
     if (match) { matches.set(previous.tabId, match); claimed.add(match.id!); }
   }
   for (const previous of [...saved].sort((a, b) => a.order - b.order || a.tabId - b.tabId)) {
-    if (matches.has(previous.tabId) || (sameBrowserSession && !pendingIds.has(previous.tabId))) continue;
-    const match = candidates.filter(tab => !claimed.has(tab.id!) &&
+    if (matches.has(previous.tabId) || (sameBrowserSession && !pendingById.has(previous.tabId))) continue;
+    const match = nativeUngrouped.filter(tab => !claimed.has(tab.id!) &&
       tab.windowId === windowMap.get(previous.windowId) && previous.url && urlOf(tab) === previous.url)
       .sort((a, b) => a.index - b.index || a.id! - b.id!)[0];
     if (match) { matches.set(previous.tabId, match); claimed.add(match.id!); }
   }
   let temporaryId = Math.min(0, ...Object.keys(state.tabs).map(Number), ...saved.map(tab => tab.tabId),
     ...state.workspaces.flatMap(ws => (ws.recoveryTabs ?? []).map(tab => tab.tabId))) - 1;
-  const retained = saved.filter(tab => matches.has(tab.tabId) || !sameBrowserSession || pendingIds.has(tab.tabId));
+  const retained = saved.filter(tab => matches.has(tab.tabId) || !sameBrowserSession || pendingById.has(tab.tabId));
   const ids = new Map(retained.map(tab => [tab.tabId, matches.get(tab.tabId)?.id ?? temporaryId--]));
   const remap = (id: number) => ids.get(id) ?? id;
-  const pending: TabNode[] = [];
+  const pending: UngroupedRecoveryTab[] = [];
   for (const previous of retained) {
     const match = matches.get(previous.tabId);
     const node = { ...previous, tabId: ids.get(previous.tabId)!,
@@ -100,7 +117,11 @@ export function restoreUngroupedTabs(
       parentTabId: previous.parentTabId === null ? null : remap(previous.parentTabId),
       createdFrom: previous.createdFrom ? { ...previous.createdFrom, tabId: remap(previous.createdFrom.tabId) } : undefined };
     if (match) restored.set(match.id!, node);
-    else pending.push(node);
+    else {
+      const restoreOnStartup = previous.restoreOnStartup ?? true;
+      pending.push({ ...node, restoreOnStartup,
+        startupWindowVerified: (restoreOnStartup && windowMap.has(previous.windowId)) || undefined });
+    }
   }
   state.ungroupedRecoveryTabs = pending.length ? pending : undefined;
   return restored;

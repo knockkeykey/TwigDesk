@@ -1,25 +1,25 @@
 # TabSpace 隐私政策 / Privacy Policy
 
-最后更新 / Last updated: 2026-12-11
+最后更新 / Last updated: 2026-12-13
 
 ## 1. 用途 / Purpose
 
-TabSpace 的用途是：**在侧边栏整理浏览工作区**。树形标签、标签分组、归档、快捷链接、待办和休息提醒用于支持该工作区体验。
+TabSpace 的用途是：**在侧边栏整理浏览工作区**。树形标签、标签分组、快捷链接、待办和休息提醒用于支持该工作区体验。
 
-TabSpace helps you **organize browsing workspaces in the side panel**. Tab trees, tab groups, archives, quick links, to-do lists, and break reminders support this workspace experience.
+TabSpace helps you **organize browsing workspaces in the side panel**. Tab trees, tab groups, quick links, to-do lists, and break reminders support this workspace experience.
 
 ## 2. 在本机处理的数据 / Data processed on your device
 
 TabSpace 会通过 Chrome 扩展 API 在本机读取、使用或保存以下数据：
 
-- 标签页的网址、标题、图标信息、窗口与分组关系，用于展示标签树、识别标签、去重和恢复归档。
-- 工作区、归档、标签规则、快捷链接、待办内容、提醒设置和界面偏好，用于保存你的配置。
+- 标签页的网址、标题、图标信息、窗口与分组关系，用于展示标签树、识别标签、去重和恢复标签页。
+- 工作区、快照、标签规则、快捷链接、待办内容、提醒设置和界面偏好，用于保存你的配置。
 - 你主动粘贴、拖入或选择的暂存图片原文件及其名称、格式、大小，用于本机图片暂存、预览、复制和下载。扩展只在你粘贴图片时接收剪贴板内容，不在后台读取剪贴板；暂存图片不参与 AI 整理请求。
 - 匹配已启用网页内容规则的页面文字，用于识别标签。规则包括按需启用的 ONES 类型识别规则，也包括你自行配置的规则。网页文字在内存中匹配；扩展保存匹配后的标签结果，不保存原始网页文字。
 - 页面路由和全屏状态，用于更新标签信息，以及在启用相应设置时自动收起侧边栏。
 - 常用网站标签提醒开启后，仅在本机记录域名、最近 7 天用于判断访问频率的时间和你的标签、暂停或不再提醒选择；不读取已有浏览历史，此提醒功能不向 AI 或服务器发送记录。关闭提醒后停止新增统计，已命名或不再提醒的域名也停止统计。
 
-TabSpace locally reads, uses, or stores tab URLs, titles, favicon information, window/group relationships, workspaces, archives, tagging rules, quick links, to-do content, reminder settings, and preferences. These support tab display, tagging, deduplication, session restoration, and your workspace configuration.
+TabSpace locally reads, uses, or stores tab URLs, titles, favicon information, window/group relationships, workspaces, snapshots, tagging rules, quick links, to-do content, reminder settings, and preferences. These support tab display, tagging, deduplication, session restoration, and your workspace configuration.
 
 Original images you explicitly paste, drop, or select, together with their names, formats, and sizes, are stored locally for image staging, preview, copying, and downloading. Clipboard content is received when you paste; the extension does not read the clipboard in the background. Staged images are not included in AI organization requests.
 
@@ -51,7 +51,7 @@ Page-heading assistance is enabled by default and can be disabled in settings. W
 
 | 权限 / Permission | 用途 / Use |
 | --- | --- |
-| `tabs`, `tabGroups` | 读取标签信息，管理标签、窗口中的标签关系及分组，进行去重与归档恢复。Read and manage tabs and tab groups for workspace organization, deduplication, and restoration. |
+| `tabs`, `tabGroups` | 读取标签信息，管理标签、窗口中的标签关系及分组，进行去重与标签页恢复。Read and manage tabs and tab groups for workspace organization, deduplication, and restoration. |
 | `webNavigation` | 区分主动打开网页与刷新、恢复、前进后退、自动跳转，用于本机常用域名标签提醒。Distinguish deliberate page visits from reloads, restoration, history traversal, and automatic redirects for local frequent-domain tagging reminders. |
 | `sidePanel` | 显示侧边栏工作区。Display the workspace side panel. |
 | `storage` | 保存本机配置、工作区数据和你填写的 DeepSeek API Key。Store local settings, workspace data, and your DeepSeek API key. |
@@ -62,13 +62,13 @@ Page-heading assistance is enabled by default and can be disabled in settings. W
 
 ## 5. 保留、导出与删除 / Retention, export, and deletion
 
-本机数据会保留至被删除、扩展存储被清除或扩展被卸载。你可以在界面中删除相应待办、快捷链接或归档，也可以卸载扩展以清除其本机存储。暂存图片也可在界面中删除；撤回历史、快照或归档仍引用的原图会保留以支持恢复，引用清除后才清理原图。
+本机数据会保留至被删除、扩展存储被清除或扩展被卸载。你可以在界面中删除相应待办、快捷链接或快照，也可以卸载扩展以清除其本机存储。旧版归档数据仍保留在本机，可随完整备份导出。暂存图片可在界面中删除。撤回历史、快照或旧记录仍引用的原图会保留至引用清除。
 
-你主动导出的备份是未加密的 JSON 文件，可能包含网址、标题、待办、暂存原图、你填写的 DeepSeek API Key 和其他工作区数据。备份由你自行保管；卸载扩展不会删除导出的文件，需另行删除。不要把含私人信息的备份上传到公开仓库或公开 Issue。
+你主动导出的备份是未加密的 JSON 文件，可能包含网址、标题、待办、暂存原图、历史快照和其他工作区数据。当前版本导出的完整备份排除 DeepSeek API Key 等凭据；旧版备份可能包含 API Key。备份由你自行保管；卸载扩展不会删除导出的文件，需另行删除。不要把含私人信息的备份上传到公开仓库或公开 Issue。
 
-Local data remains until deleted, extension storage is cleared, or the extension is uninstalled. Individual to-do items, quick links, and archives can be deleted in the interface. Staged images can also be deleted in the interface. Originals referenced by undo history, snapshots, or archives remain available for recovery until those references are removed.
+Local data remains until deleted, extension storage is cleared, or the extension is uninstalled. You can delete individual to-do items, quick links, and snapshots in the interface. Existing archives from earlier versions remain on this device and are included in full backups. Staged images can also be deleted in the interface. Originals referenced by undo history, snapshots, or legacy records remain available until those references are removed.
 
-Backups you explicitly export are unencrypted JSON files that may contain URLs, titles, to-do content, original staged images, your configured DeepSeek API key, and other workspace data. You control these files. Uninstalling the extension does not delete exported backups; delete them separately. Do not post private backups in public repositories or issues.
+Backups you explicitly export are unencrypted JSON files that may contain URLs, titles, to-do content, original staged images, snapshot history, and other workspace data. Complete backups exported by the current version exclude DeepSeek API keys and other credential fields; older backups may contain API keys. You control these files. Uninstalling the extension does not delete exported backups; delete them separately. Do not post private backups in public repositories or issues.
 
 ## 6. 有限使用承诺 / Limited Use
 
