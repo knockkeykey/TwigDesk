@@ -136,7 +136,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(workspace.name);
   const [dragOverCard, setDragOverCard] = useState(false);
-  const [recoveryBusy, setRecoveryBusy] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -596,6 +595,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         <div className="ws-segmented-wrap">
           <div className="ws-segmented" data-active={currentActiveTab}>
             <button
+              aria-pressed={currentActiveTab === 'tree'}
               className={`ws-seg-btn ${currentActiveTab === 'tree' ? 'active' : ''}`}
               onClick={() =>
                 sendMessage({
@@ -609,6 +609,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
               <span className="ws-seg-badge">{countLabel}</span>
             </button>
             <button
+              aria-pressed={currentActiveTab === 'todos'}
               className={`ws-seg-btn ${currentActiveTab === 'todos' ? 'active' : ''}`}
               onClick={() =>
                 sendMessage({
@@ -628,24 +629,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           <div key={currentActiveTab} className={animateViewSwitch ? 'view-panel-enter' : undefined}>
             {currentActiveTab === 'tree' ? (
               <>
-                {(workspace.recoveryTabs?.length || tabs.some(tab => workspace.chromeGroupId === null || tab.pendingChromeGrouping)) ? (
-                  <div className="ws-recovery" role="status">
-                    <span>{workspace.recoveryTabs?.length
-                      ? `已保存 ${workspace.recoveryTabs.length} 个标签页，等待恢复`
-                      : '标签页已保留，等待恢复分组'}</span>
-                    <button disabled={recoveryBusy} onClick={async () => {
-                      setRecoveryBusy(true);
-                      try {
-                        const result = await sendMessage<{ ok: boolean; error?: string }>({
-                          type: 'RECOVER_WORKSPACE_TABS', workspaceId: workspace.id,
-                        });
-                        if (!result.ok) onShowToast(result.error || '恢复未完成，请重试');
-                      } catch {
-                        onShowToast('恢复未完成，已保存的标签页仍然保留');
-                      } finally { setRecoveryBusy(false); }
-                    }}>{recoveryBusy ? '恢复中…' : '立即恢复'}</button>
-                  </div>
-                ) : null}
                 <TabTree
                   positionLocks={positionLocks}
                   rows={rows}

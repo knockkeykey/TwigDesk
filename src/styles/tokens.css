@@ -42,14 +42,11 @@
   --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
 
   /* Theme-dependent alpha weights for workspace colors */
-  --ws-border-alpha: 0.36;
   --ws-tint-alpha: 0.04;
-  --ws-tree-alpha: 0.24;
-  --ws-active-alpha: 0.11;
-  --ws-active-hover-alpha: 0.15;
-  --ws-active-border-alpha: 0.52;
-  --ws-active-glow-alpha: 0.12;
-  --ws-active-ring-alpha: 0.08;
+  --ws-tree-alpha: 0.17;
+  --ws-active-alpha: 0.14;
+  --ws-active-hover-alpha: 0.19;
+  --ws-active-border-alpha: 0.27;
   --ws-tag-deep-alpha: 0.92;
   --ws-tag-medium-alpha: 0.2;
   --ws-tag-soft-alpha: 0.11;
@@ -82,14 +79,11 @@
   --accent-system: #0a84ff;
   --danger-system: #ff453a;
 
-  --ws-border-alpha: 0.46;
   --ws-tint-alpha: 0.075;
-  --ws-tree-alpha: 0.30;
-  --ws-active-alpha: 0.16;
-  --ws-active-hover-alpha: 0.21;
-  --ws-active-border-alpha: 0.62;
-  --ws-active-glow-alpha: 0.22;
-  --ws-active-ring-alpha: 0.14;
+  --ws-tree-alpha: 0.24;
+  --ws-active-alpha: 0.24;
+  --ws-active-hover-alpha: 0.29;
+  --ws-active-border-alpha: 0.38;
   --ws-tag-deep-alpha: 0.88;
   --ws-tag-medium-alpha: 0.28;
   --ws-tag-soft-alpha: 0.16;
@@ -120,14 +114,11 @@
     --accent-system: #0a84ff;
     --danger-system: #ff453a;
 
-    --ws-border-alpha: 0.46;
     --ws-tint-alpha: 0.075;
-    --ws-tree-alpha: 0.30;
-    --ws-active-alpha: 0.16;
-    --ws-active-hover-alpha: 0.21;
-    --ws-active-border-alpha: 0.62;
-    --ws-active-glow-alpha: 0.22;
-    --ws-active-ring-alpha: 0.14;
+    --ws-tree-alpha: 0.24;
+    --ws-active-alpha: 0.24;
+    --ws-active-hover-alpha: 0.29;
+    --ws-active-border-alpha: 0.38;
     --ws-tag-deep-alpha: 0.88;
     --ws-tag-medium-alpha: 0.28;
     --ws-tag-soft-alpha: 0.16;
@@ -168,13 +159,11 @@
 /* Compute derived workspace variables ON [data-ws-color] so each card uses its own --ws-rgb */
 [data-ws-color] {
   --ws-accent: rgb(var(--ws-rgb));
-  --ws-border: rgba(var(--ws-rgb), var(--ws-border-alpha));
   --ws-bg-tint: rgba(var(--ws-rgb), var(--ws-tint-alpha));
   --ws-tree-line: rgba(var(--ws-rgb), var(--ws-tree-alpha));
   --ws-active-bg: rgba(var(--ws-rgb), var(--ws-active-alpha));
   --ws-active-hover-bg: rgba(var(--ws-rgb), var(--ws-active-hover-alpha));
   --ws-active-border: rgba(var(--ws-rgb), var(--ws-active-border-alpha));
-  --ws-active-shadow: 0 1px 3px rgba(var(--ws-rgb), var(--ws-active-glow-alpha)), 0 0 0 1px rgba(var(--ws-rgb), var(--ws-active-ring-alpha));
 
   --ws-tag-deep-bg: rgba(var(--ws-rgb), var(--ws-tag-deep-alpha));
   --ws-tag-deep-fg: #ffffff;

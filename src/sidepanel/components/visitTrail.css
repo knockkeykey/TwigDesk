@@ -27,10 +27,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke: var(--visit-color);
-  stroke-dasharray: 3 4.5;
-  stroke-width: 1.8;
+  stroke-dasharray: 4 4.5;
+  stroke-width: 1.4;
   transition: filter 150ms;
 }
+.visit-link[data-rank="2"] { stroke-dasharray: 0 4; }
 .visit-link.is-hot { filter: drop-shadow(0 0 1.5px var(--visit-color)); }
 @media (prefers-reduced-motion: no-preference) {
   .visit-reveal {

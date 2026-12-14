@@ -42,9 +42,8 @@ try {
         fill: dot.backgroundColor, border: dot.borderTopColor, style: dot.borderTopStyle,
         size: dot.width, aligned: Math.abs(center(point) - center(row)) < 1 };
     }));
-    assert.notEqual(lines[0].dash, 'none');
-    assert.equal(lines[0].dash, lines[1].dash);
-    assert.equal(lines[0].width, lines[1].width);
+    assert.deepEqual(lines.map(l => l.dash), ['4px, 4.5px', '0px, 4px']);
+    assert.deepEqual(lines.map(l => l.width), ['1.4px', '1.4px']);
     assert.deepEqual(lines.map(l => l.size), ['6px', '6px']);
     const current = await panel.run(() => {
       const dot = getComputedStyle(document.querySelector('.visit-point[data-rank="0"] .visit-dot'));
@@ -248,10 +247,39 @@ try {
   const { workspace: second } = await send('CREATE_WORKSPACE', { name: '视频创作', color: 'purple' });
   const { tabId: d } = await send('CREATE_WORKSPACE_TAB', { workspaceId: second.id });
   await panel.run((id, url) => chrome.tabs.update(id, { url }), d, fixture.url('soundtrack'));
+  const checkReturn = async outer => {
+    await until(() => docked.run(rank => {
+      const link = r => document.querySelector(`.visit-link[data-rank="${r}"]`)?.getBoundingClientRect();
+      const long = link(rank), short = link(3 - rank);
+      const middle = document.querySelector(`.visit-point[data-rank="${rank === 1 ? 2 : 0}"] .visit-dot`)?.getBoundingClientRect();
+      return long && short && middle && long.height > short.height &&
+        long.right > short.right && long.right - 0.7 > middle.right + 1 &&
+        long.right + 0.7 <= document.querySelector('.sp-content').clientWidth;
+    }, outer), 'long link clears the middle node and scrollbar, outer rank ' + outer);
+  };
+  // Current above older above previous: the dark line must bypass the older dot.
+  for (const id of [c, d, a]) await activate(id);
+  await onPanel('.visit-point' + marker(a, 0));
+  await onPanel('.visit-point' + marker(c, 2));
+  await checkReturn(1);
+  await capture('return', docked);
+  await docked.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  const resizeDocked = width => docked.cdp('Emulation.setDeviceMetricsOverride',
+    { width, height: 620, deviceScaleFactor: 2, mobile: false });
+  await resizeDocked(360);
+  await checkReturn(1);
+  await capture('return-light', docked);
+  await resizeDocked(260);
+  await checkReturn(1);
+  // Reverse which endpoint is in the middle so the dotted line moves outside.
   for (const id of [a, d, c]) await activate(id);
   await onPanel('.visit-point' + marker(c, 0));
   await onPanel('.visit-point' + marker(d, 1));
   await onPanel('.visit-point' + marker(a, 2));
+  await checkReturn(2);
+  await docked.cdp('Emulation.clearDeviceMetricsOverride');
+  await docked.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await checkReturn(2);
   await capture('docked', docked);
   const pointer = await docked.run(sel => {
     const box = document.querySelector(sel).getBoundingClientRect();
@@ -274,8 +302,13 @@ try {
 
   // Let the expansion's own locate/scroll finish before resizing the viewport.
   await until(() => docked.run(() => !document.querySelector('.locate-pulse')), 'end of expansion pulse');
-  // A short viewport puts the previous visit below the fold.
-  await docked.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 330, deviceScaleFactor: 2, mobile: false });
+  // Place the fold at the previous row even when toolbar or tree density changes.
+  await resizeDocked(360);
+  const fold = await docked.run(id => {
+    const row = document.getElementById('tab-row-' + id);
+    return Math.floor(row.getBoundingClientRect().top + row.closest('.sp-content').scrollTop);
+  }, c);
+  await docked.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: fold, deviceScaleFactor: 2, mobile: false });
   await docked.run(() => { document.querySelector('.sp-content').scrollTop = 0; });
   await onPanel('.visit-arrow' + marker(d, 0));
   await onPanel('.visit-arrow' + marker(c, 1));

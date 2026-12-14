@@ -28,8 +28,8 @@ import { useTreeRemovalMotion } from './useTreeRemovalMotion';
 import '../../shared/domainTagging.css';
 
 // Share the rendered geometry with all drag hit areas and insertion indicators.
-const DEFAULT_INDENT_STEP = 16;
-const MAX_TREE_INDENT = 48;
+const DEFAULT_INDENT_STEP = 12;
+const MAX_TREE_INDENT = 40;
 const TREE_TOGGLE_CENTER = 13.5;
 
 const TabAudioWaveBg: React.FC<{ active: boolean }> = ({ active }) => {

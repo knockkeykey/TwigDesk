@@ -381,3 +381,34 @@ test('R08 窄停靠侧栏保留工作区名称、九层树标题和操作入口'
     await until(() => run(sel => document.querySelector(sel + ' .ws-title')?.textContent === '深层标签与笔记', root), 'rename cancelled');
   }
 });
+
+test('R09 紧凑工具栏和待办月历在窄侧栏内完整显示', async t => {
+  const { panel, run, workspace, click } = await setup(t);
+  const root = '#' + card(await workspace('项目排期'));
+  await click(root + ' .ws-seg-btn:last-child');
+  await until(() => run(sel => !!document.querySelector(sel + ' .todo-view-toggle'), root), 'todos');
+  await click(root + ' .todo-view-toggle-btn:last-child');
+  await until(() => run(sel => !!document.querySelector(sel + ' .todo-cal-grid'), root), 'calendar');
+  for (const width of [220, 260, 320, 360]) {
+    await panel.cdp('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
+    const layout = await run(async sel => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const ws = document.querySelector(sel);
+      const cells = [...ws.querySelectorAll('.todo-cal-cell')];
+      const bounds = ws.getBoundingClientRect();
+      const outOfBounds = [...ws.querySelectorAll('.todo-view-bar, .todo-add-box, .todo-cal-nav, .todo-cal-day-num')]
+        .filter(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.left < bounds.left || rect.right > bounds.right;
+        });
+      return {
+        days: cells.length,
+        clipped: outOfBounds.map(el => el.className),
+        header: document.querySelector('.sp-header-row').offsetHeight,
+      };
+    }, root);
+    assert.ok(layout.days >= 28);
+    assert.deepEqual(layout.clipped, [], JSON.stringify({ width, layout }));
+    assert.ok(layout.header <= (width >= 320 ? 32 : 64), JSON.stringify({ width, layout }));
+  }
+});

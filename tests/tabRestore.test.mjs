@@ -441,6 +441,104 @@ test('changes during native restore postpone missing-page creation until the nex
   assert.equal(env.h.state.tabs[100].parentTabId, 11);
 });
 
+test('a possible redirect is rechecked after worker suspension, then only the missing page opens', async () => {
+  const saved = fixture();
+  const first = setup({ saved, groups: [group], tabs: [
+    live(11, saved.tabs[1].url, 0), live(12, 'https://redirected.test/', 1)] });
+  const alarm = { name: 'tabspace_recover_workspaces' };
+  await first.h.initialize();
+  await first.listeners.onAlarm(alarm);
+  assert.equal(first.createdTabs.length, 0);
+  assert.ok(first.alarms.has(alarm.name));
+
+  const env = setup({ saved: copy(first.storage.tabspace_state_v1), session: copy(first.session),
+    groups: [group], tabs: first.browser.tabs });
+  await env.h.initialize();
+  await env.listeners.onAlarm(alarm);
+  assert.equal(env.createdTabs.length, 0);
+  assert.equal(env.alarms.has(alarm.name), false, 'no endless polling for an unchanged redirect');
+
+  env.browser.tabs[1].url = saved.tabs[2].url;
+  await env.listeners.tabUpdated(12, { url: saved.tabs[2].url }, env.browser.tabs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(env.alarms.has(alarm.name));
+  await env.listeners.onAlarm(alarm);
+  assert.deepEqual(env.createdTabs.map(t => t.url), [saved.tabs[3].url]);
+  assert.equal(env.h.state.tabs[100].parentTabId, 11);
+  assert.equal(env.h.state.tabs[12].manualTag.label, 'tag2');
+  assert.equal(env.h.state.workspaces[0].recoveryTabs, undefined);
+  assert.equal(env.alarms.has(alarm.name), false);
+});
+
+test('a second cold start still treats a possible redirect as unresolved', async () => {
+  const saved = fixture();
+  const first = setup({ saved, groups: [group], tabs: [
+    live(11, saved.tabs[1].url, 0), live(12, 'https://redirected.test/', 1)] });
+  await first.h.initialize();
+  const env = setup({ saved: copy(first.storage.tabspace_state_v1), groups: [group], tabs: first.browser.tabs });
+  await env.h.initialize();
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.equal(env.createdTabs.length, 0);
+  assert.equal(env.h.state.workspaces[0].recoveryTabs.length, 2);
+});
+
+test('a verified tab closed while recovery waits is not reopened when the redirect resolves', async () => {
+  const saved = fixture();
+  const env = setup({ saved, groups: [group], tabs: [
+    live(11, saved.tabs[1].url, 0), live(12, 'https://redirected.test/', 1)] });
+  const alarm = { name: 'tabspace_recover_workspaces' };
+  await env.h.initialize();
+  await env.listeners.onAlarm(alarm);
+  env.browser.tabs.shift();
+  await env.listeners.tabRemoved(11, { windowId: 10, isWindowClosing: false });
+  env.browser.tabs[0].url = saved.tabs[2].url;
+  await env.listeners.tabUpdated(12, { url: saved.tabs[2].url }, env.browser.tabs[0]);
+  await env.listeners.onAlarm(alarm);
+  assert.equal(env.createdTabs.length, 0, 'a change resets the quiet interval');
+  await env.listeners.onAlarm(alarm);
+  assert.deepEqual(env.createdTabs.map(t => t.url), [saved.tabs[3].url]);
+  assert.equal(env.alarms.has(alarm.name), false);
+});
+
+test('a late native group resolves ambiguity without counting it as a failed restore', async () => {
+  const saved = fixture();
+  const env = setup({ saved, groups: [group, { ...group, id: 71 }],
+    tabs: [live(11, saved.tabs[1].url, 0), live(12, saved.tabs[1].url, 1, 71)] });
+  const alarm = { name: 'tabspace_recover_workspaces' };
+  await env.h.initialize();
+  await env.listeners.onAlarm(alarm);
+  await env.listeners.onAlarm(alarm);
+  assert.equal(env.createdTabs.length, 0);
+  assert.equal(env.session.tabspace_startup_recovery_v1.failures, 0);
+  env.browser.groups[1].title = '另一组';
+  await env.listeners.groupUpdated(env.browser.groups[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(env.alarms.has(alarm.name));
+  await env.listeners.onAlarm(alarm);
+  if (env.alarms.has(alarm.name)) await env.listeners.onAlarm(alarm);
+  assert.equal(env.h.state.workspaces.find(ws => ws.id === 'ws').chromeGroupId, 70);
+  assert.equal(env.browser.tabs[1].groupId, 71);
+  assert.deepEqual(env.createdTabs.map(t => t.url), [saved.tabs[3].url, saved.tabs[2].url]);
+  assert.equal(env.alarms.has(alarm.name), false);
+});
+
+test('reopening the last window restores a workspace even when it has no ungrouped tabs', async () => {
+  const saved = fixture();
+  const env = setup({ saved, groups: [group], tabs: Object.values(saved.tabs)
+    .map(t => live(t.tabId + 10, t.url, t.order)) });
+  await env.h.initialize();
+  env.browser.windows = []; env.browser.groups = []; env.browser.tabs = [];
+  await env.listeners.windowRemoved(10);
+  env.browser.windows = [{ id: 20, type: 'normal' }];
+  await env.listeners.windowCreated(env.browser.windows[0]);
+  const alarm = { name: 'tabspace_recover_workspaces' };
+  assert.ok(env.alarms.has(alarm.name));
+  await env.listeners.onAlarm(alarm);
+  assert.equal(env.createdTabs.length, 3);
+  assert.ok(env.createdTabs.every(tab => tab.windowId === 20));
+  assert.equal(env.h.state.workspaces[0].recoveryTabs, undefined);
+});
+
 test('worker suspension keeps the recovery plan; a completed plan never reopens a closed page', async () => {
   const first = setup({ saved: fixture() }); await first.h.initialize();
   const resumed = setup({ saved: copy(first.storage.tabspace_state_v1), session: copy(first.session) });
@@ -1365,6 +1463,25 @@ test('native rename and collapse do not overwrite a finer workspace color with t
   await env.listeners.groupUpdated({ ...group, title: 'Renamed', color: 'purple', collapsed: true });
   assert.equal(ws.name, 'Renamed');
   assert.equal(ws.color, 'indigo');
+});
+
+test('a transient grouping failure during normal use retries in place without opening a page', async () => {
+  const saved = fixture();
+  const env = setup({ saved, groups: [group], tabs: Object.values(saved.tabs)
+    .map(t => live(t.tabId + 10, t.url, t.order)) });
+  await env.h.initialize();
+  env.browser.failGroup = true;
+  const child = { ...live(20, 'https://new.test/', 3, -1), openerTabId: 11 };
+  env.browser.tabs.push(child);
+  await env.listeners.tabCreated(child);
+  assert.equal(env.h.state.tabs[20].pendingChromeGrouping, true);
+  assert.ok(env.alarms.has('tabspace_recover_workspaces'));
+  env.browser.failGroup = false;
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.equal(env.createdTabs.length, 0);
+  assert.equal(child.groupId, 70);
+  assert.equal(env.h.state.tabs[20].parentTabId, 11);
+  assert.equal(env.alarms.has('tabspace_recover_workspaces'), false);
 });
 
 test('recovery retries grouping pages already opened alongside an existing native group', async () => {

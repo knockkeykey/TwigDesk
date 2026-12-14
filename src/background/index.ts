@@ -94,7 +94,8 @@ const ALARM_SEDENTARY_PREFIX = 'tabspace_sedentary_';
 const NOTIF_SEDENTARY_PREFIX = 'sedentary:';
 const TAB_SESSION_KEY = 'tabspace_layout_session';
 const STARTUP_RECOVERY_KEY = 'tabspace_startup_recovery_v1';
-type StartupRecovery = { workspaceIds: string[]; signature: string; failures: number };
+const MAX_QUIET_CHECKS = 2;
+type StartupRecovery = { workspaceIds: string[]; signature: string; failures: number; quietChecks?: number };
 let startupRecovery: StartupRecovery | null = null;
 const uncertainWorkspaceRecovery = new Set<string>();
 const ambiguousWorkspaceGroups = new Set<string>();
@@ -743,6 +744,15 @@ async function persistState(): Promise<void> {
   }
 }
 function persistAndBroadcast(immediate = false): void {
+  // A late native restore can resolve a previously ambiguous workspace.
+  if (startupRecovery?.quietChecks === MAX_QUIET_CHECKS) {
+    const signature = startupRecoverySignature();
+    if (signature !== startupRecovery.signature) {
+      startupRecovery.quietChecks = 0;
+      startupRecovery.signature = signature;
+      void scheduleStartupRecovery().catch(error => console.error(error));
+    }
+  }
   refreshDomainTags(state);
   updateHistoryStatus();
   state.recentReturnTabs = externalTabReturn.recentTargets(state.tabs);
@@ -1271,6 +1281,14 @@ async function syncTabsToChromeGroup(workspace: Workspace, tabIds: number[]): Pr
   }
   for (const id of ownedIds()) {
     state.tabs[id].pendingChromeGrouping = groupedSuccessfully ? undefined : true;
+  }
+  // Chrome can temporarily reject grouping while the tab strip is being dragged.
+  if (!groupedSuccessfully && !recoveringWorkspaceTabs && !historyReplaying && ownedIds().length) {
+    startupRecovery ??= { workspaceIds: [], signature: '', failures: 0 };
+    if (!startupRecovery.workspaceIds.includes(workspace.id)) startupRecovery.workspaceIds.push(workspace.id);
+    startupRecovery.quietChecks = 0;
+    startupRecovery.signature = startupRecoverySignature();
+    await scheduleStartupRecovery().catch(error => console.error(error));
   }
   return groupedSuccessfully;
 }
@@ -1854,7 +1872,7 @@ async function scheduleStartupRecovery(): Promise<void> {
     if ((!startupRecovery.workspaceIds.length && !hasUngrouped) || startupRecovery.failures >= 3) startupRecovery = null;
   }
   await chrome.storage.session?.set({ [STARTUP_RECOVERY_KEY]: startupRecovery });
-  if (startupRecovery) {
+  if (startupRecovery && (startupRecovery.quietChecks ?? 0) < MAX_QUIET_CHECKS) {
     // Alarms survive worker suspension. Wait for a quiet interval before filling
     // gaps in native session restoration, rather than racing its loading tabs.
     if (!(await chrome.alarms.get(ALARM_RECOVER_WORKSPACES))) {
@@ -1867,7 +1885,9 @@ function recoverStartupTabs(): Promise<void> {
   const run = async () => {
     await ensureInitialized();
     await chrome.alarms.clear(ALARM_RECOVER_WORKSPACES);
-    if (!startupRecovery) return;
+    if (!startupRecovery || startupRecovery.quietChecks === MAX_QUIET_CHECKS) return;
+    const quietChecks = startupRecovery.quietChecks ?? 0;
+    startupRecovery.quietChecks = 0;
     try {
       await syncWithBrowser(true);
       const signature = startupRecoverySignature();
@@ -1881,7 +1901,7 @@ function recoverStartupTabs(): Promise<void> {
       try {
         let workspaceError: string | undefined;
         for (const id of startupRecovery.workspaceIds) {
-          if (!findWorkspaceById(id) || uncertainWorkspaceRecovery.has(id)) continue;
+          if (!findWorkspaceById(id) || uncertainWorkspaceRecovery.has(id) || ambiguousWorkspaceGroups.has(id)) continue;
           const result = await recoverWorkspaceTabs(id, true);
           if (!result.ok) {
             workspaceError = result.error;
@@ -1895,7 +1915,11 @@ function recoverStartupTabs(): Promise<void> {
         await flushDeferredCreatedTabs();
       }
       await persistState();
-      startupRecovery = null;
+      // Give Chrome one more quiet interval, then wait for a browser change
+      // instead of polling forever or treating ambiguity as a failed attempt.
+      startupRecovery.quietChecks = quietChecks + 1;
+      startupRecovery.signature = startupRecoverySignature();
+      if (!startupRecovery.workspaceIds.length) startupRecovery = null;
     } catch (error) {
       console.warn('TabSpace: startup recovery will retry', error);
       if (startupRecovery) {
@@ -2738,8 +2762,10 @@ chrome.windows.onCreated.addListener(async (win) => {
   registerTrackedWindow(win.id, Boolean(win.focused));
   persistAndBroadcast();
   // macOS can leave the browser running after the last window closes.
-  if (!startupRecovery && state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup)) {
-    startupRecovery = { workspaceIds: [], signature: startupRecoverySignature(), failures: 0 };
+  if (trackedWindowIds.size === 1) {
+    const workspaceIds = state.workspaces.filter(ws => ws.recoveryTabs?.length).map(ws => ws.id);
+    if (!workspaceIds.length && !state.ungroupedRecoveryTabs?.some(tab => tab.restoreOnStartup)) return;
+    startupRecovery = { workspaceIds, signature: startupRecoverySignature(), failures: 0 };
     await scheduleStartupRecovery();
   }
 });
@@ -2860,7 +2886,8 @@ chrome.tabGroups.onUpdated.addListener(async (group) => {
   if (historyReplaying) return;
   if (internalGroupOps.has(group.id)) return;
   if (!trackedWindowIds.has(group.windowId)) return;
-  if (!recoveringWorkspaceTabs && state.workspaces.some(ws => ws.chromeGroupId === null && ws.recoveryTabs?.length && ws.name === group.title)) {
+  if (!recoveringWorkspaceTabs && state.workspaces.some(ws => ws.chromeGroupId === null && ws.recoveryTabs?.length &&
+      (ws.name === group.title || ambiguousWorkspaceGroups.has(ws.id)))) {
     await syncWithBrowser(true);
   }
   const ws = findWorkspaceByChromeGroup(group.id);

@@ -239,6 +239,8 @@ try {
     assert.equal(nodeAt(pending, url('child')).length, 0, 'browser did not restore the pages itself');
     assert.equal(pending.ungroupedRecoveryTabs.filter(t => t.url === url('loose')).length, 2);
     assert.equal(await panel.run(() => document.querySelector('.storage-notice [role="status"]') !== null), false);
+    await until(() => panel.run(() => Boolean(document.querySelector('.ws-card .ws-body'))), 'workspace tree');
+    assert.equal(await panel.run(() => /等待恢复|立即恢复/.test(document.body.innerText)), false);
     assert.equal(wsById(pending, target.id).recoveryTabs.length, 3);
     assert.equal(wsById(pending, other.id).recoveryTabs.length, 1);
   }

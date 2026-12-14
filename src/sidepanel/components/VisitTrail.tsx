@@ -73,13 +73,21 @@ function edge(y: number, height: number) {
   return y < 8 ? -1 : y > height - 8 ? 1 : 0;
 }
 
-// Separate lanes keep the second segment legible when the route doubles back.
+// When the oldest visit sits between the current and previous rows, the first
+// link must pass outside it. Otherwise keep the second link on the outside.
+function outerRank([current, previous, older]: Geometry['centers']) {
+  if (current == null || previous == null || older == null) return 2;
+  return older > Math.min(current, previous) && older < Math.max(current, previous) ? 1 : 2;
+}
+
 function segment({ x, right, height, centers }: Geometry, rank: number) {
   const from = centers[rank - 1], to = centers[rank];
   if (from == null || to == null || from === to) return null;
   const startEdge = edge(from, height), endEdge = edge(to, height);
   if (startEdge && startEdge === endEdge) return null;
-  const lane = x + (right - x) * (rank === 1 ? 0.35 : 0.79);
+  // Leave room for the current dot and its halo even in the narrow gutter.
+  const gutter = right - x;
+  const lane = x + (rank === outerRank(centers) ? Math.max(6, gutter * 0.79) : gutter * 0.35);
   const radius = Math.min(5, lane - x, Math.abs(to - from) / 2);
   const bend = Math.sign(to - from) * radius;
   const start = startEdge

@@ -126,6 +126,8 @@ export const TodoRow: React.FC<TodoRowProps> = ({
       <button
         type="button"
         className={`todo-check ${todo.completed ? 'checked' : ''}`}
+        aria-label={todo.title}
+        aria-pressed={todo.completed}
         onClick={() => onToggle(todo)}
       >
         {todo.completed && <Check size={11} strokeWidth={3} />}
