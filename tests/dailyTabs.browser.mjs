@@ -7,15 +7,17 @@ import { clickElement, launchExtension, until } from './helpers/chromeExtension.
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const executable = process.argv[2] || process.env.CHROME_BIN;
+const egoDiscard = process.argv.includes('--ego-discard');
 assert.ok(executable, 'Provide a Chrome for Testing executable, or set CHROME_BIN');
-const reportPath = resolve(process.env.TABSPACE_REPORT || 'outputs/daily-tabs/latest.json');
+const reportPath = resolve(process.env.TABSPACE_REPORT ||
+  (egoDiscard ? 'outputs/daily-tabs/ego-discard.json' : 'outputs/daily-tabs/latest.json'));
 await mkdir(dirname(reportPath), { recursive: true });
 await rm(`${reportPath}.png`, { force: true });
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-daily-'));
 const fixture = await dailyPages();
 const report = {
   startedAt: new Date().toISOString(), executable, profile: 'temporary, deleted after run',
-  environment: { platform: process.platform, node: process.version, headless: true, extension: 'dist (real)' },
+  environment: { platform: process.platform, node: process.version, headless: !egoDiscard, extension: 'dist (real)' },
   cases: [],
   pendingNativeUI: ['browser toolbar/omnibox', 'browser tab-strip drag and context menu',
     'OS shortcuts: new/switch/close/reopen/reload/back/forward', 'actual docked side panel'],
@@ -119,6 +121,7 @@ async function check(description, expectation = () => {}) {
 }
 
 async function scenario(id, name, entry, run) {
+  if (egoDiscard && id !== 'D20') return;
   const started = Date.now();
   runningCase = { id, name, entry };
   await run();
@@ -172,8 +175,9 @@ async function viewWindow(windowId) {
 
 try {
   browser = await launchExtension(executable, profile, [
+    ...(egoDiscard ? [`--startup-ego-browser-service=tabspace-discard-${process.pid}`] : []),
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
-  ]);
+  ], { headless: !egoDiscard });
   report.environment.browser = await browser.cdp('Browser.getVersion');
   panel = await browser.page('sidepanel.html');
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 480, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -506,6 +510,44 @@ try {
     await click(panel, '[data-toolbar-key="redo"]');
     await check('toolbar redo subtree', data => assert.deepEqual(data.native.map(tab => tab.id).sort(), survivors));
   });
+  await scenario('D20', 'discard replaces a tab in place without adding a second row', 'chrome.tabs.discard', async () => {
+    const { tabId: parent } = await ok('CREATE_WORKSPACE_TAB', { workspaceId: source.id });
+    await navigate(parent, 'sleep-parent');
+    await ok('SET_TAB_TAG', { tabId: parent, tag: marker });
+    const { tabId: child } = await ok('CREATE_CHILD_TAB', { parentTabId: parent });
+    await navigate(child, 'sleep-child');
+    const before = await check('discard baseline');
+    const sleeping = await native(id => chrome.tabs.discard(id), parent);
+    assert.ok(sleeping?.discarded);
+    runningCase.idChanged = sleeping.id !== parent;
+    if (egoDiscard) assert.ok(runningCase.idChanged, 'Ego did not exercise replacement');
+    await check('discard keeps one native tab, saved node and row', data => {
+      const urls = data.native.filter(tab => tab.url === fixture.url('sleep-parent'));
+      assert.deepEqual(urls.map(tab => tab.id), [sleeping.id]);
+      assert.equal(data.model.tabs[sleeping.id].discarded, true);
+      assert.deepEqual(data.model.tabs[sleeping.id].manualTag, marker);
+      assert.equal(data.model.tabs[child].parentTabId, sleeping.id);
+      assert.deepEqual(workspace(data.model, source.id).rootOrder,
+        workspace(before.model, source.id).rootOrder.map(ref => ref.tabId === parent ? { ...ref, tabId: sleeping.id } : ref));
+      assert.deepEqual(data.rows.filter(row => [parent, sleeping.id].includes(row.id)).map(row => row.id), [sleeping.id]);
+    });
+    if (egoDiscard) {
+      // Simulate loss of session markers in this temporary profile only.
+      // Keep actual native tabs and durable data intact for reconciliation.
+      const worker = (await browser.targets()).find(t => t.url === browser.worker.url);
+      assert.ok(worker);
+      await native(() => chrome.storage.session.remove(['tabspace_layout_session', 'tabspace_startup_recovery_v1']));
+      await panel.cdp('ServiceWorker.enable');
+      await panel.cdp('ServiceWorker.stopAllWorkers');
+      await until(async () => !(await browser.targets()).some(t => t.targetId === worker.targetId), 'worker stopped');
+      await check('no recovery copy scheduled after simulated cold start', data => {
+        assert.equal(workspace(data.model, source.id).recoveryTabs?.length ?? 0, 0);
+        assert.deepEqual(data.model.tabs[sleeping.id].manualTag, marker);
+        assert.equal(data.model.tabs[child].parentTabId, sleeping.id);
+      });
+      assert.equal(await native(async () => Boolean(await chrome.alarms.get('tabspace_recover_workspaces'))), false);
+    }
+  });
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';
@@ -522,12 +564,12 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  try { await browser?.close(); }
+  try { await browser?.close(egoDiscard ? { shutdownTimeout: 5000, terminateGracefully: true } : undefined); }
   catch (error) { report.cleanupError = error.message; process.exitCode = 1; report.status = 'failed'; }
   await fixture.close();
   await rm(profile, { recursive: true, force: true });
   report.finishedAt = new Date().toISOString();
-  report.notRun = Array.from({ length: 19 }, (_, index) => `D${String(index + 1).padStart(2, '0')}`)
+  report.notRun = Array.from({ length: 20 }, (_, index) => `D${String(index + 1).padStart(2, '0')}`)
     .filter(id => !report.cases.some(item => item.id === id));
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   console.log(`Report: ${reportPath}`);

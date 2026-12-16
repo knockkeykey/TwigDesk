@@ -39,7 +39,6 @@ function setupBackground() {
   vm.runInContext(background[0].text, context);
   const h = context.harness;
   const state = h.initial();
-  for (const rule of state.settings.tagRules) if (rule.id.startsWith('rule-ones-')) rule.enabled = true;
   state.tabs = { 1: { tabId: 1, windowId: 1, title: '中台 | 项目管理', url: issueUrl,
     manualTag: null, autoTag: { label: 'ONES', ruleId: 'rule-ones-general', tone: 'soft' } } };
   h.setState(state);
@@ -57,9 +56,9 @@ test('late ONES type upgrades the site fallback after all retries have expired',
   app.respond({ matchedIds: ['rule-ones-bug'], url: issueUrl });
   await app.changed();
   assert.equal(app.state.tabs[1].autoTag.label, 'ones-缺陷');
-  app.respond({ matchedIds: ['rule-ones-subtask'], url: issueUrl });
+  app.respond({ matchedIds: ['rule-ones-req'], url: issueUrl });
   await app.changed();
-  assert.equal(app.state.tabs[1].autoTag.label, 'ones-子任务');
+  assert.equal(app.state.tabs[1].autoTag.label, 'ones-需求');
 });
 
 test('DOM notifications respect manual labels, disabled rules, and rule order', async () => {

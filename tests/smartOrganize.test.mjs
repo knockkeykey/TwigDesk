@@ -25,6 +25,7 @@ function setup({ refuseMove = false, refuseDelete = false } = {}) {
     storage: { local: { get: async () => ({}), set: async () => {} } },
     tabs: { ...api, onCreated: event, onUpdated: event, onRemoved: event,
       onActivated: event, onMoved: event, onAttached: event, onDetached: event,
+      move: async () => {},
       query: async () => Object.values(context.harness.state.tabs).filter(tab => !removed.includes(tab.tabId))
         .map(tab => ({ id: tab.tabId, windowId: tab.windowId })),
       remove: async (ids) => {
@@ -147,38 +148,50 @@ for (const closeTabs of [false, true]) {
 
 test('saving rule switches updates open tabs while preserving manual labels', async () => {
   const { api, state } = setup();
-  state.tabs[3].url = 'https://chatgpt.com/c/abc';
-  state.tabs[4].url = 'https://chatgpt.com/c/manual';
+  state.tabs[3].url = 'https://figma.com/design/abc';
+  state.tabs[4].url = 'https://figma.com/design/manual';
   state.tabs[4].manualTag = { label: '手动标签', tone: 'deep' };
   const settings = state.settings;
-  const ai = settings.tagRules.find((rule) => rule.id === 'rule-ai-chat');
+  const design = settings.tagRules.find((rule) => rule.id === 'rule-figma');
+  design.enabled = false;
   await api.message({ type: 'UPDATE_SETTINGS', settings });
   assert.equal(state.tabs[3].autoTag, null);
-  ai.enabled = true;
+  design.enabled = true;
   await api.message({ type: 'UPDATE_SETTINGS', settings });
-  assert.equal(state.tabs[3].autoTag.label, 'AI 对话');
+  assert.equal(state.tabs[3].autoTag.label, '设计稿');
   assert.equal(state.tabs[4].manualTag.label, '手动标签');
-  ai.enabled = false;
+  design.enabled = false;
   await api.message({ type: 'UPDATE_SETTINGS', settings });
   assert.equal(state.tabs[3].autoTag, null);
   assert.equal(state.tabs[4].manualTag.label, '手动标签');
 });
 
-test('importing legacy settings adds disabled presets and current backups preserve opt-ins', async () => {
+test('importing legacy settings drops disabled extras and preserves opt-ins and deletions', async () => {
   const { api, state } = setup();
-  const legacyIds = new Set(['rule-ones-bug', 'rule-ones-subtask', 'rule-ones-req', 'rule-ones-general', 'rule-figma', 'rule-gitlab', 'rule-bilibili']);
   const legacy = JSON.parse(JSON.stringify(state.settings));
-  delete legacy.tagRuleCatalogVersion;
-  legacy.tagRules = legacy.tagRules.filter((rule) => legacyIds.has(rule.id));
-  legacy.tagRules.forEach((rule) => { rule.enabled = true; });
+  legacy.tagRuleCatalogVersion = 2;
+  legacy.tagRules.push({ id: 'rule-tech-docs', name: '技术文档', enabled: false, tone: 'soft', urlPattern: 'react.dev' });
+  legacy.tagRules.unshift({ id: 'rule-github-pr', name: 'PR', enabled: true, tone: 'soft', urlPattern: '/pull/' });
   await api.message({ type: 'IMPORT_STATE', payload: { settings: legacy } });
-  assert.equal(state.settings.tagRules.length, 41);
-  assert.ok(state.settings.tagRules.filter((rule) => rule.id.startsWith('rule-ones-')).every((rule) => !rule.enabled));
-  assert.ok(state.settings.tagRules.filter((rule) => !legacyIds.has(rule.id)).every((rule) => !rule.enabled));
+  assert.deepEqual(JSON.parse(JSON.stringify(state.settings.tagRules)), legacy.tagRules.slice(0, -1));
   const current = JSON.parse(JSON.stringify(state.settings));
-  current.tagRules.find((rule) => rule.id === 'rule-ai-chat').enabled = true;
-  current.tagRules.find((rule) => rule.id === 'rule-ones-general').enabled = true;
-  current.tagRules = current.tagRules.filter((rule) => rule.id !== 'rule-news');
+  current.tagRules.find((rule) => rule.id === 'rule-github-pr').enabled = false;
+  current.tagRules = current.tagRules.filter((rule) => rule.id !== 'rule-figma');
   await api.message({ type: 'IMPORT_STATE', payload: { settings: current } });
   assert.deepEqual(JSON.parse(JSON.stringify(state.settings.tagRules)), current.tagRules);
+});
+
+test('applying AI sections with an unfinished tag rule keeps site labels and untagged pages', async () => {
+  const { api, state } = setup();
+  const workspaceId = 'ws-ai';
+  state.workspaces.push({ id: workspaceId, name: '整理', windowId: 1, chromeGroupId: null, todos: [], dividers: [], rootOrder: [] });
+  state.tabs[1].workspaceId = state.tabs[3].workspaceId = workspaceId;
+  state.settings.tagRules.unshift({
+    id: 'rule_draft', name: '新标签', tone: 'medium', enabled: true, urlPattern: '', domSelector: '', domTextPattern: '',
+  });
+  await api.message({ type: 'UPDATE_SETTINGS', settings: state.settings });
+  const result = await api.message({ type: 'APPLY_AI_ORGANIZE_WORKSPACE', workspaceId,
+    sections: [{ title: '资料', tabIds: [3] }, { title: '代码仓库', tabIds: [1] }] });
+  assert.equal(result.changed, true, JSON.stringify(result));
+  assert.deepEqual([state.tabs[1].autoTag?.label, state.tabs[3].autoTag], ['代码', null]);
 });

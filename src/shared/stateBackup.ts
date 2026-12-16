@@ -29,7 +29,10 @@ export function isStateBackup(value: unknown): value is Partial<AppState> {
   if (!['workspaces', 'archives', 'widgets', 'panelOrder', 'settings', 'domainTagging', 'recentTagEmojis']
     .some(key => key in value)) return false;
   const { settings } = value;
+  const appearance = isRecord(settings) ? settings.ungroupedAppearance : undefined;
   if (settings !== undefined && (!isRecord(settings) ||
+      (appearance !== undefined && (!isRecord(appearance) ||
+        !['name', 'color'].every(key => appearance[key] === undefined || typeof appearance[key] === 'string'))) ||
       !optionalArrayOf(settings.tagRules, validTagRule) ||
       !optionalArrayOf(settings.smartGroupRules, rule => hasId(rule) &&
         Array.isArray(rule.tagRuleIds) && rule.tagRuleIds.every(id => typeof id === 'string') &&

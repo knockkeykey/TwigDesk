@@ -79,7 +79,8 @@ export function snapshotSummary(snapshot: Snapshot): SnapshotSummary {
   return { ...summary, workspaceCount: data.workspaces.length,
     tabCount: snapshotTabs(data, null).length + data.workspaces.reduce((n, ws) => n + snapshotTabs(data, ws.id).length, 0),
     todoCount: data.workspaces.reduce((n, ws) => n + ws.todos.length, 0),
-    dividerCount: data.workspaces.reduce((n, ws) => n + ws.dividers.length, 0) };
+    dividerCount: data.workspaces.reduce((n, ws) => n + ws.dividers.length, 0) +
+      snapshotTabs(data, null).reduce((n, t) => n + (t.ungroupedDividers?.before.length ?? 0) + (t.ungroupedDividers?.after.length ?? 0), 0) };
 }
 
 // Validate each record independently so one broken point cannot hide healthy history.
@@ -92,7 +93,10 @@ export function parseSnapshot(value: unknown): Snapshot | null {
         !['manual', 'scheduled', 'startup', 'before-change', 'imported'].includes(value.reason)) return null;
     const data = value.data;
     const validTab = (tab: any) => record(tab) && Number.isInteger(tab.tabId) && typeof tab.url === 'string' &&
-      (tab.parentTabId == null || Number.isInteger(tab.parentTabId)) && Number.isFinite(tab.order);
+      (tab.parentTabId == null || Number.isInteger(tab.parentTabId)) && Number.isFinite(tab.order) &&
+      (tab.ungroupedDividers === undefined || (record(tab.ungroupedDividers) &&
+        [tab.ungroupedDividers.before, tab.ungroupedDividers.after].every(list => Array.isArray(list) &&
+          list.every(d => record(d) && typeof d.id === 'string' && (d.label === undefined || typeof d.label === 'string')))));
     if (!record(data) || !isStateBackup(data) || !Array.isArray(data.workspaces) || !record(data.tabs) ||
         !Object.entries(data.tabs).every(([id, tab]) => validTab(tab) && Number(id) === tab.tabId) ||
         !data.workspaces.every((ws: any) => typeof ws.name === 'string' && typeof ws.color === 'string' &&

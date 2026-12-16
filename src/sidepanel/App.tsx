@@ -2,19 +2,17 @@ import { StorageNotice } from '../shared/StorageNotice';
 import { positionLockedTabIds } from '../shared/tabProtection';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  CircleHelp,
   LayoutGrid,
   Link2,
   LocateFixed,
+  MessageSquarePlus,
   PersonStanding,
   Plus,
   Search,
   Settings,
   ShieldAlert,
-  Sparkles,
   Undo2,
   Redo2,
   X,
@@ -26,7 +24,7 @@ import { getEffectiveTag } from '../shared/tagEngine';
 import type { SmartOrganizeGroup } from '../shared/smartOrganize';
 import { SmartOrganizeDialog } from './components/SmartOrganizeDialog';
 import { applyTheme } from '../shared/theme';
-import { buildTabTree } from '../shared/tree';
+import { buildUngroupedRows } from '../shared/ungroupedDividers';
 import type {
   AppState,
   PanelItemRef,
@@ -49,7 +47,7 @@ import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
 import { TabTree } from './components/TabTree';
 import { WorkspaceCard } from './components/WorkspaceCard';
-import { CleanupButton } from './components/WorkspaceCleanupDialog';
+import { UngroupedHeader } from './components/UngroupedHeader';
 import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './components/WidgetCard';
 import { beginTabPointerDrag, tabWindowBounds } from './tabPointerDrag';
 import { recentVisitsForWindow, type RecentVisit } from './recentVisits';
@@ -127,7 +125,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     duration: 200,
     resetOnResize: true,
   });
-  const [smartHelpOpen, setSmartHelpOpen] = useState(false);
+  const [smartPlan, setSmartPlan] = useState<SmartOrganizeGroup[] | null>(null);
   const [smartBusy, setSmartBusy] = useState(false);
   const smartLock = useRef(false);
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
@@ -506,9 +504,12 @@ export const App: React.FC<SidePanelAppProps> = ({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
 
+  const ungroupedName = state?.settings.ungroupedAppearance?.name || '未分组';
+  const ungroupedColor = state?.settings.ungroupedAppearance?.color ?? 'blue';
   const scopedUngroupedTabs = useMemo(() => {
     if (isSearching) {
-      const matched = ungroupedTabs.filter((t) => matchesTabQuery(t, normalizedQuery));
+      const matched = ungroupedName.toLowerCase().includes(normalizedQuery)
+        ? ungroupedTabs : ungroupedTabs.filter((t) => matchesTabQuery(t, normalizedQuery));
       if (currentWindowId !== null && isMultiWindow) {
         return [...matched].sort((a, b) => {
           const aRank = a.windowId === currentWindowId ? 0 : 1;
@@ -522,7 +523,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       return ungroupedTabs.filter((t) => t.windowId === viewedWindowId);
     }
     return ungroupedTabs;
-  }, [ungroupedTabs, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
+  }, [ungroupedTabs, ungroupedName, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
 
   type RenderPanelItem =
     | {
@@ -754,21 +755,38 @@ export const App: React.FC<SidePanelAppProps> = ({
     }
   };
 
-  const handleSmartOrganize = async (targetWindowId?: number) => {
+  const runSmartOrganize = async (action: () => Promise<void>) => {
     if (smartLock.current) return;
     smartLock.current = true;
     setSmartBusy(true);
-    const windowId = targetWindowId ?? effectiveActionWindowId;
     try {
+      await action();
+    } catch {
+      showToast('整理未完成，请检查标签后重试');
+    } finally {
+      smartLock.current = false;
+      setSmartBusy(false);
+    }
+  };
+
+  const previewSmartOrganize = (windowId = effectiveActionWindowId) =>
+    runSmartOrganize(async () => {
       const preview = await sendMessage<{ ok: boolean; plan: SmartOrganizeGroup[] }>({ type: 'PREVIEW_SMART_ORGANIZE', windowId });
       if (!preview?.ok) throw new Error('plan failed');
       if (!preview.plan.length) {
         showToast('未发现可按规则归组的未分组标签');
         return;
       }
+      setSmartPlan(preview.plan);
+    });
+
+  const confirmSmartOrganize = () =>
+    runSmartOrganize(async () => {
+      if (!smartPlan) return;
+      setSmartPlan(null);
       const existingWsIds = new Set((state?.workspaces ?? []).map((w) => w.id));
       const res = await sendMessage<{ ok: boolean; created?: number; stale?: boolean }>({
-        type: 'SMART_ORGANIZE_UNGROUPED', windowId, plan: preview.plan,
+        type: 'SMART_ORGANIZE_UNGROUPED', windowId: smartPlan[0].windowId, plan: smartPlan,
       });
       if (res?.stale) {
         showToast('标签或规则已变化，请再次点击智能整理');
@@ -785,13 +803,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       } else {
         showToast('整理未完成，请检查标签后重试');
       }
-    } catch {
-      showToast('整理未完成，请检查标签后重试');
-    } finally {
-      smartLock.current = false;
-      setSmartBusy(false);
-    }
-  };
+    });
 
   const handleMoveWorkspaceToCurrentWindow = async (ws: Workspace) => {
     if (currentWindowId === null) return;
@@ -881,7 +893,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       targetWindowId: effectiveActionWindowId,
     });
     if (res?.ok) {
-      showToast('已移出到「未分组」');
+      showToast(`已移出到「${ungroupedName}」`);
     }
   };
 
@@ -1058,6 +1070,14 @@ export const App: React.FC<SidePanelAppProps> = ({
         onDropPanelItem={handleDropPanelItem}
         onCreateTab={() => void handleCreateTab(entry.ws.id, entry.ws.windowId ?? undefined)}
         hasDeepSeekKey={Boolean(state?.settings.deepseekApiKey?.trim())}
+        useAiOrganize={Boolean(state?.settings.organizeUseAi)}
+        onToggleUseAiOrganize={(next) => {
+          if (!state?.settings) return;
+          void sendMessage({
+            type: 'UPDATE_SETTINGS',
+            settings: { ...state.settings, organizeUseAi: next },
+          });
+        }}
         onOpenAiSettings={() => openExtensionPage('options.html#ai-organize')}
         onShowToast={showToast}
       />
@@ -1073,7 +1093,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   ) => {
     if (tabs.length === 0) return null;
     const collapsed = isUngroupedCollapsed(winKey);
-    const tree = buildTabTree(tabs);
+    const windowId = targetWindowId ?? (tabs.every(tab => tab.windowId === tabs[0].windowId) ? tabs[0].windowId : undefined);
     const itemRef: PanelItemRef = { kind: 'ungrouped', id: 'ungrouped' };
     const isDraggingSelf = isSamePanelItem(draggedPanelItem, itemRef);
     const dropPosition = panelDropTarget && isSamePanelItem(panelDropTarget.item, itemRef)
@@ -1090,7 +1110,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           dropPosition === 'before' ? 'ws-drop-before' : '',
           dropPosition === 'after' ? 'ws-drop-after' : '',
         ].filter(Boolean).join(' ')}
-        data-ws-color="blue"
+        data-ws-color={ungroupedColor}
         onDragOver={(e) => {
           if (draggedPanelItem) {
             e.preventDefault();
@@ -1138,7 +1158,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           title={!isSearching ? '拖动标题调整未分组位置' : undefined}
           onDragStart={(e) => {
             const target = e.target as HTMLElement;
-            if (isSearching || target.closest('.ungrouped-actions')) {
+            if (isSearching || target.closest('.ungrouped-actions, input')) {
               e.preventDefault();
               return;
             }
@@ -1153,57 +1173,33 @@ export const App: React.FC<SidePanelAppProps> = ({
             setPanelDropTarget(null);
           }}
         >
-          <button
-            className="ungrouped-title"
-            onClick={() => toggleUngroupedCollapsedFor(winKey)}
-          >
-            <span className="disclosure-chevron" data-open={String(isSearching || !collapsed)}>
-              <ChevronRight size={14} />
-            </span>
-            <span>
-              未分组 (
-              {isSearching && tabs.length !== totalUngroupedCount
-                ? `${tabs.length}/${totalUngroupedCount}`
-                : tabs.length}
-              )
-            </span>
-          </button>
-          {!isSearching && (
-            <div className="ungrouped-actions">
-              <button
-                className="icon-btn icon-btn-sm"
-                title="在未分组中新建标签页"
-                onClick={() => void handleCreateTab(null, targetWindowId)}
-              >
-                <Plus size={14} />
-              </button>
-              <button
-                className="icon-btn icon-btn-sm"
-                title="智能整理"
-                aria-label="智能整理未分组标签"
-                disabled={smartBusy}
-                onClick={() => handleSmartOrganize(targetWindowId)}
-              >
-                <Sparkles size={14} />
-              </button>
-              <CleanupButton
-                target={targetWindowId === undefined ? undefined : { workspaceId: null, windowId: targetWindowId }}
-                name={isMultiWindow && targetWindowId !== undefined ? `${windowLabelMap.get(targetWindowId)} · 未分组` : '未分组'}
-                onShowToast={showToast}
-              />
-              <button className="icon-btn icon-btn-sm" title="如何分配工作区" aria-label="如何分配工作区"
-                onClick={() => setSmartHelpOpen(true)}>
-                <CircleHelp size={14} />
-              </button>
-            </div>
-          )}
+          <UngroupedHeader
+            name={ungroupedName}
+            color={ungroupedColor}
+            count={isSearching && tabs.length !== totalUngroupedCount
+              ? `${tabs.length}/${totalUngroupedCount}` : String(tabs.length)}
+            collapsed={!isSearching && collapsed}
+            searching={isSearching}
+            windowId={windowId}
+            windowLabel={isMultiWindow && windowId !== undefined ? windowLabelMap.get(windowId) : undefined}
+            smartBusy={smartBusy}
+            onToggle={() => toggleUngroupedCollapsedFor(winKey)}
+            onExpand={() => setUngroupedCollapsedFor(winKey, false)}
+            onCreate={() => void handleCreateTab(null, targetWindowId)}
+            onSmart={() => previewSmartOrganize(targetWindowId)}
+            onShowToast={showToast}
+          />
         </div>
 
         <Collapsible open={isSearching || !collapsed}>
           <div className="ws-body">
             <TabTree
               positionLocks={positionLocks}
-              items={tree}
+              rows={buildUngroupedRows(tabs, isSearching)}
+              ungroupedWindowId={isSearching ? undefined : windowId}
+              draggedDivider={draggedDivider}
+              onDragStartDivider={(workspaceId, dividerId) => setDraggedDivider({ workspaceId, dividerId })}
+              onDragEndDivider={() => setDraggedDivider(null)}
               workspaceId={null}
               currentWindowId={currentWindowId}
               windowLabelMap={windowLabelMap}
@@ -1318,6 +1314,7 @@ export const App: React.FC<SidePanelAppProps> = ({
               <LocateFixed size={15} />
             </button>
             <RecentTabsButton
+              ungroupedName={ungroupedName}
               recentTabIds={currentWindowId === null ? undefined : state?.recentReturnTabs?.[currentWindowId]}
               tabs={state?.tabs}
               workspaces={state?.workspaces}
@@ -1459,6 +1456,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           <VisitTrail contentRef={contentRef} visits={recentVisits} onReveal={revealVisit} />
         )}
         <QuickDropDock
+          ungroupedName={ungroupedName}
           draggedTab={
             quickDropVisible ? draggedTab :
               demoMode && demoQuickDropTabId ? state?.tabs[demoQuickDropTabId] ?? null : null
@@ -1472,7 +1470,18 @@ export const App: React.FC<SidePanelAppProps> = ({
         />
       </div>
 
-      {smartHelpOpen && <SmartOrganizeDialog onClose={() => setSmartHelpOpen(false)} />}
+      {!demoMode && <button type="button" className="sp-feedback" title="反馈与诊断"
+        onClick={() => openExtensionPage('options.html#feedback')}>
+        <MessageSquarePlus size={14} />反馈与诊断
+      </button>}
+      {smartPlan && (
+        <SmartOrganizeDialog
+          plan={smartPlan}
+          windowLabel={isMultiWindow ? windowLabelMap.get(smartPlan[0].windowId) : undefined}
+          onClose={() => setSmartPlan(null)}
+          onConfirm={confirmSmartOrganize}
+        />
+      )}
       {toastPresence.mounted && (
         <div className="sp-toast" data-presence={toastPresence.state}>
           {toast ?? lastToastRef.current}

@@ -21,7 +21,7 @@ import { TabFavicon } from '../../shared/TabFavicon';
 import { getEffectiveTag } from '../../shared/tagEngine';
 import { getTagEmojiLabel, isValidTagEmojiId } from '../../shared/tagEmojis';
 import type { TreeTabItem, WorkspaceTreeRow } from '../../shared/tree';
-import type { TabNode, TagTone, WorkspaceDivider, WorkspaceRootEntry } from '../../shared/types';
+import type { TabNode, TagTone, WorkspaceDivider, WorkspaceRootEntry, WorkspaceTarget } from '../../shared/types';
 import { TabPopover } from './TabPopover';
 import { TagEmojiIcon, TagEmojiPickerPanel } from './TagEmojiPicker';
 import { useTreeRemovalMotion } from './useTreeRemovalMotion';
@@ -85,6 +85,7 @@ interface TabTreeProps {
   items?: TreeTabItem[];
   rows?: WorkspaceTreeRow[];
   workspaceId: string | null;
+  ungroupedWindowId?: number;
   currentWindowId?: number | null;
   windowLabelMap?: Map<number, string>;
   showWindowBadge?: boolean;
@@ -127,6 +128,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   items,
   rows,
   workspaceId,
+  ungroupedWindowId,
   currentWindowId = null,
   windowLabelMap,
   showWindowBadge = false,
@@ -268,10 +270,13 @@ export const TabTree: React.FC<TabTreeProps> = ({
   const linkedTabs = new Set(originGroups.filter(group => activeOrigins.has(group.sourceId))
     .flatMap(group => [group.sourceId, ...group.targetIds]));
 
+  const dividerTarget: WorkspaceTarget | undefined = workspaceId !== null ? { workspaceId }
+    : ungroupedWindowId === undefined ? undefined : { workspaceId: null, windowId: ungroupedWindowId };
+  const dividerScope = workspaceId ?? `ungrouped:${ungroupedWindowId}`;
   const isSameWorkspaceDividerDrag =
-    workspaceId !== null &&
+    dividerTarget !== undefined &&
     draggedDivider !== null &&
-    draggedDivider.workspaceId === workspaceId;
+    draggedDivider.workspaceId === dividerScope;
 
   const openTagEditor = (
     tabId: number,
@@ -329,10 +334,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
   const commitDividerLabel = async (dividerId: string) => {
     setEditingDividerId(null);
-    if (!workspaceId) return;
+    if (!dividerTarget) return;
     await sendMessage({
       type: 'UPDATE_DIVIDER',
-      workspaceId,
+      ...dividerTarget,
       dividerId,
       label: dividerDraft,
     });
@@ -348,7 +353,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
     if (rawDivider) {
       try {
         const parsed = JSON.parse(rawDivider) as { workspaceId: string; dividerId: string };
-        if (parsed.workspaceId === workspaceId && parsed.dividerId) {
+        if (parsed.workspaceId === dividerScope && parsed.dividerId) {
           return { kind: 'divider', id: parsed.dividerId };
         }
       } catch {
@@ -388,22 +393,22 @@ export const TabTree: React.FC<TabTreeProps> = ({
         ]
           .filter(Boolean)
           .join(' ')}
-        draggable={!isEditing && workspaceId !== null}
+        draggable={!isEditing && !!dividerTarget}
         onDragStart={(e) => {
-          if (!workspaceId) return;
+          if (!dividerTarget) return;
           e.stopPropagation();
           e.dataTransfer.setData(
             'application/x-tabspace-divider',
-            JSON.stringify({ workspaceId, dividerId: divider.id })
+            JSON.stringify({ workspaceId: dividerScope, dividerId: divider.id })
           );
-          onDragStartDivider?.(workspaceId, divider.id);
+          onDragStartDivider?.(dividerScope, divider.id);
         }}
         onDragEnd={() => {
           setDropTarget(null);
           onDragEndDivider?.();
         }}
         onDragOver={(e) => {
-          if (!workspaceId) return;
+          if (!dividerTarget) return;
           const canAcceptTab = draggedTabId !== null;
           const canAcceptDivider =
             isSameWorkspaceDividerDrag && draggedDivider?.dividerId !== divider.id;
@@ -427,7 +432,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
           const rect = e.currentTarget.getBoundingClientRect();
           const position = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
           setDropTarget(null);
-          if (!workspaceId) return;
+          if (!dividerTarget) return;
           const dragged = parseDraggedItem(e);
           if (!dragged) {
             onDragEndTab();
@@ -440,7 +445,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
           }
           sendMessage({
             type: 'REORDER_WORKSPACE_ITEM',
-            workspaceId,
+            ...dividerTarget,
             item: dragged,
             target: { kind: 'divider', id: divider.id },
             position,
@@ -474,7 +479,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
         ) : null}
         {(isEditing || divider.label) && <span className="tree-divider-line" />}
 
-        {!isEditing && workspaceId && (
+        {!isEditing && dividerTarget && (
           <div className="tree-divider-actions" onClick={(e) => e.stopPropagation()}>
             <button
               className="icon-btn icon-btn-xs"
@@ -489,7 +494,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               onClick={() =>
                 sendMessage({
                   type: 'DELETE_DIVIDER',
-                  workspaceId,
+                  ...dividerTarget,
                   dividerId: divider.id,
                 })
               }
@@ -673,7 +678,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
             onDragEndTab();
           }}
           onDragOver={(e) => {
-            if (depth === 0 && workspaceId !== null && isSameWorkspaceDividerDrag) {
+            if (depth === 0 && isSameWorkspaceDividerDrag) {
               e.preventDefault();
               e.stopPropagation();
               const rect = e.currentTarget.getBoundingClientRect();
@@ -721,11 +726,11 @@ export const TabTree: React.FC<TabTreeProps> = ({
             }
 
             if (dragged.kind === 'divider') {
-              if (depth === 0 && workspaceId !== null) {
+              if (depth === 0 && dividerTarget) {
                 const position = ratio < 0.5 ? 'before' : 'after';
                 sendMessage({
                   type: 'REORDER_WORKSPACE_ITEM',
-                  workspaceId,
+                  ...dividerTarget,
                   item: dragged,
                   target: { kind: 'tab', tabId: node.tabId },
                   position,
@@ -742,10 +747,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
             }
 
             if (target.mode === 'before' || target.mode === 'after') {
-              if (target.targetDepth === 0 && workspaceId !== null) {
+              if (target.targetDepth === 0 && dividerTarget && (workspaceId !== null || effectiveRows.some(row => row.kind === 'divider'))) {
                 sendMessage({
                   type: 'REORDER_WORKSPACE_ITEM',
-                  workspaceId,
+                  ...dividerTarget,
                   item: dragged,
                   target: { kind: 'tab', tabId: target.referenceTabId },
                   position: target.mode,
@@ -876,53 +881,55 @@ export const TabTree: React.FC<TabTreeProps> = ({
           ) : null}
 
           <div className="tab-hover-actions" onClick={(e) => e.stopPropagation()} onDragStart={(e) => e.preventDefault()}>
-            {inlineActionsTabId === node.tabId ? <>
-              <button className="icon-btn icon-btn-sm" title="新建同级标签页" aria-label="新建同级标签页"
-                onClick={() => sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId })}>
-                <Plus size={13} />
-              </button>
-              <button className="icon-btn icon-btn-sm" title="复制副本" aria-label="复制副本"
-                onClick={() => sendMessage({ type: 'DUPLICATE_TAB', tabId: node.tabId })}>
-                <Copy size={12} />
-              </button>
-              <button className="icon-btn icon-btn-sm" title="手动打标签" aria-label="手动打标签"
+            <div className="tab-hover-actions-inner">
+              {inlineActionsTabId === node.tabId ? <>
+                <button className="icon-btn icon-btn-sm" title="新建同级标签页" aria-label="新建同级标签页"
+                  onClick={() => sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId })}>
+                  <Plus size={13} />
+                </button>
+                <button className="icon-btn icon-btn-sm" title="复制副本" aria-label="复制副本"
+                  onClick={() => sendMessage({ type: 'DUPLICATE_TAB', tabId: node.tabId })}>
+                  <Copy size={12} />
+                </button>
+                <button className="icon-btn icon-btn-sm" title="手动打标签" aria-label="手动打标签"
+                  onClick={(e) => {
+                    setMenuTabId(null);
+                    setPopoverAnchor(e.currentTarget);
+                    openTagEditor(node.tabId, tag?.label ?? '', tag?.tone ?? 'medium', activeEmoji);
+                  }}>
+                  <Tag size={12} />
+                </button>
+              </> : <button
+                className="icon-btn icon-btn-sm"
+                title="更多操作"
+                aria-label="更多操作"
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
                 onClick={(e) => {
-                  setMenuTabId(null);
                   setPopoverAnchor(e.currentTarget);
-                  openTagEditor(node.tabId, tag?.label ?? '', tag?.tone ?? 'medium', activeEmoji);
-                }}>
-                <Tag size={12} />
+                  setEditingTagTabId(null);
+                  setEmojiPickerTabId(null);
+                  setMenuTabId(current => current === node.tabId ? null : node.tabId);
+                }}
+              >
+                <MoreHorizontal size={14} />
+              </button>}
+              <button
+                className="icon-btn icon-btn-sm tab-quick-close"
+                title={isPositionLocked ? TAB_PINNED_ERROR : "关闭标签（按住 Shift / Alt 点击关闭整棵子树）"}
+                aria-label="关闭标签"
+                disabled={isPositionLocked}
+                onClick={(e) =>
+                  sendMessage({
+                    type: 'CLOSE_TAB',
+                    tabId: node.tabId,
+                    includeSubtree: e.altKey || e.shiftKey,
+                  })
+                }
+              >
+                <X size={13} />
               </button>
-            </> : <button
-              className="icon-btn icon-btn-sm"
-              title="更多操作"
-              aria-label="更多操作"
-              aria-haspopup="menu"
-              aria-expanded={isMenuOpen}
-              onClick={(e) => {
-                setPopoverAnchor(e.currentTarget);
-                setEditingTagTabId(null);
-                setEmojiPickerTabId(null);
-                setMenuTabId(current => current === node.tabId ? null : node.tabId);
-              }}
-            >
-              <MoreHorizontal size={14} />
-            </button>}
-            <button
-              className="icon-btn icon-btn-sm tab-quick-close"
-              title={isPositionLocked ? TAB_PINNED_ERROR : "关闭标签（按住 Shift / Alt 点击关闭整棵子树）"}
-              aria-label="关闭标签"
-              disabled={isPositionLocked}
-              onClick={(e) =>
-                sendMessage({
-                  type: 'CLOSE_TAB',
-                  tabId: node.tabId,
-                  includeSubtree: e.altKey || e.shiftKey,
-                })
-              }
-            >
-              <X size={13} />
-            </button>
+            </div>
           </div>
 
           {isMenuOpen && popoverAnchor && (

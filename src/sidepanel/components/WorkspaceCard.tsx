@@ -1,20 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRightLeft,
   ChevronRight,
-  Clock,
-  Globe,
   LayoutGrid,
-  MoreHorizontal,
-  Pencil,
   Plus,
-  SeparatorHorizontal,
-  Sparkles,
-  Tag,
-  Trash2,
-  Zap,
 } from 'lucide-react';
-import { WORKSPACE_COLORS } from '../../shared/colors';
+import { WorkspaceMoreButton, WorkspaceNameInput } from './WorkspaceMoreButton';
 import { Collapsible } from '../../shared/Collapsible';
 import { usePresence } from '../../shared/motion';
 import { sendMessage } from '../../shared/runtime';
@@ -24,14 +14,13 @@ import type {
   PanelItemRef,
   TabNode,
   Workspace,
-  WorkspaceOrganizeMode,
 } from '../../shared/types';
 import { isSamePanelItem } from '../../shared/widgets';
 import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabTree } from './TabTree';
 import { TodoList } from './TodoList';
 import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './WidgetCard';
-import { CleanupButton } from './WorkspaceCleanupDialog';
+import { OrganizeButton } from './OrganizeButton';
 
 interface WorkspaceCardProps {
   positionLocks?: Set<number>;
@@ -74,6 +63,8 @@ interface WorkspaceCardProps {
   ) => void;
   onCreateTab: () => void;
   hasDeepSeekKey?: boolean;
+  useAiOrganize?: boolean;
+  onToggleUseAiOrganize?: (next: boolean) => void;
   onOpenAiSettings?: () => void;
   onShowToast: (text: string) => void;
 }
@@ -115,44 +106,25 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   onDropPanelItem,
   onCreateTab,
   hasDeepSeekKey = false,
+  useAiOrganize = false,
+  onToggleUseAiOrganize,
   onOpenAiSettings,
   onShowToast,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [organizeMenuOpen, setOrganizeMenuOpen] = useState(false);
   const [aiDialogOpen, setAiDialogOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiApplying, setAiApplying] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSections, setAiSections] = useState<AiOrganizeSection[] | null>(null);
   const [confirmDissolve, setConfirmDissolve] = useState(false);
-  const menuPresence = usePresence(menuOpen || forceMenuOpen, 120);
-  const organizeMenuPresence = usePresence(organizeMenuOpen, 120);
   const dissolvePresence = usePresence(confirmDissolve, 130);
   const [dissolveCloseTabs, setDissolveCloseTabs] = useState(true);
   const [dissolveBusy, setDissolveBusy] = useState(false);
   const [dissolveError, setDissolveError] = useState<string | null>(null);
   const dissolveLock = useRef(false);
   const [renaming, setRenaming] = useState(false);
-  const [nameDraft, setNameDraft] = useState(workspace.name);
   const [dragOverCard, setDragOverCard] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setNameDraft(workspace.name);
-  }, [workspace.name]);
-
-  useEffect(() => {
-    if (!menuOpen && !organizeMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-        setOrganizeMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [menuOpen, organizeMenuOpen]);
 
   const rows = buildWorkspaceRootRows(
     tabs,
@@ -161,8 +133,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   );
   const pendingTodos = workspace.todos.filter((t) => !t.completed).length;
 
-  const handleOrganizeMode = async (mode: WorkspaceOrganizeMode) => {
-    setOrganizeMenuOpen(false);
+  const handleSmartOrganize = async () => {
     const res = await sendMessage<{
       ok: boolean;
       groupCount?: number;
@@ -172,15 +143,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     }>({
       type: 'QUICK_ORGANIZE_WORKSPACE',
       workspaceId: workspace.id,
-      mode,
+      mode: 'smart',
     });
     if (!res?.ok) { onShowToast(res?.error || '整理未完成，请重试'); return; }
-    const modeNameMap: Record<WorkspaceOrganizeMode, string> = {
-      smart: '智能整理',
-      tag: '按标签整理',
-      domain: '按域名整理',
-      recent: '按最近活跃整理',
-    };
     if (!res.changed) {
       if (res.reason === 'too_few') {
         onShowToast('至少需要 2 个根级标签才可整理');
@@ -190,9 +155,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         onShowToast('未发现可归组的标签');
       }
     } else if (res.groupCount && res.groupCount > 0) {
-      onShowToast(`${modeNameMap[mode]}完成，已分为 ${res.groupCount} 组`);
+      onShowToast(`智能整理完成，已分为 ${res.groupCount} 组`);
     } else {
-      onShowToast(`${modeNameMap[mode]}完成`);
+      onShowToast('智能整理完成');
     }
   };
 
@@ -230,7 +195,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   };
 
   const handleTriggerAiOrganize = () => {
-    setOrganizeMenuOpen(false);
     if (!hasDeepSeekKey) {
       onShowToast('请先在设置中配置 DeepSeek API Key');
       onOpenAiSettings?.();
@@ -273,20 +237,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     totalTabCount !== undefined && totalTabCount !== tabs.length
       ? `${tabs.length}/${totalTabCount}`
       : String(tabs.length);
-
-  const commitRename = async () => {
-    setRenaming(false);
-    const trimmed = nameDraft.trim();
-    if (trimmed && trimmed !== workspace.name) {
-      await sendMessage({
-        type: 'UPDATE_WORKSPACE',
-        workspaceId: workspace.id,
-        patch: { name: trimmed },
-      });
-    } else {
-      setNameDraft(workspace.name);
-    }
-  };
 
   const selfRef: PanelItemRef = { kind: 'workspace', id: workspace.id };
   const isHeaderDraggable = canDragWorkspace && !renaming && !menuOpen;
@@ -407,20 +357,12 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             <LayoutGrid size={14} />
           </span>
           {renaming ? (
-            <input
-              className="ws-title-input"
-              autoFocus
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitRename();
-                if (e.key === 'Escape') {
-                  setRenaming(false);
-                  setNameDraft(workspace.name);
-                }
-              }}
-            />
+            <WorkspaceNameInput name={workspace.name} onFinish={name => {
+              setRenaming(false);
+              if (name !== workspace.name) {
+                void sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: workspace.id, patch: { name } });
+              }
+            }} />
           ) : (
             <span
               className="ws-title"
@@ -438,7 +380,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           )}
         </div>
 
-        <div className="ws-header-right" ref={menuRef}>
+        <div className="ws-header-right">
           <button
             className="icon-btn icon-btn-sm"
             title="在工作区中新建标签页"
@@ -446,148 +388,32 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           >
             <Plus size={14} />
           </button>
-          <button
-            className={`icon-btn icon-btn-sm ${organizeMenuOpen ? 'is-active' : ''}`}
-            title="整理工作区"
-            aria-label="整理工作区"
-            onClick={() => {
-              setMenuOpen(false);
-              setOrganizeMenuOpen((v) => !v);
-            }}
-          >
-            <Sparkles size={13} />
-          </button>
-          <CleanupButton
+          <OrganizeButton
             target={{ workspaceId: workspace.id }}
             name={workspace.name}
             onShowToast={onShowToast}
-            onOpen={() => {
-              setMenuOpen(false);
-              setOrganizeMenuOpen(false);
+            onOpen={() => setMenuOpen(false)}
+            onSmart={handleSmartOrganize}
+            onAi={handleTriggerAiOrganize}
+            hasDeepSeekKey={hasDeepSeekKey}
+            useAi={useAiOrganize}
+            onToggleUseAi={onToggleUseAiOrganize}
+            onOpenAiSettings={onOpenAiSettings}
+          />
+          <WorkspaceMoreButton
+            open={menuOpen || forceMenuOpen}
+            setOpen={setMenuOpen}
+            color={workspace.color}
+            onColor={color => sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: workspace.id, patch: { color } })}
+            onRename={() => setRenaming(true)}
+            onAddDivider={() => sendMessage({ type: 'ADD_DIVIDER', workspaceId: workspace.id })}
+            onMoveToCurrentWindow={onMoveToCurrentWindow}
+            onDissolve={() => {
+              setDissolveCloseTabs(true);
+              setDissolveError(null);
+              setConfirmDissolve(true);
             }}
           />
-          <button
-            className="icon-btn icon-btn-sm"
-            title="更多操作"
-            onClick={() => {
-              setOrganizeMenuOpen(false);
-              setMenuOpen((v) => !v);
-            }}
-          >
-            <MoreHorizontal size={14} />
-          </button>
-
-          {organizeMenuPresence.mounted && (
-            <div className="popover-menu ws-organize-menu" data-presence={organizeMenuPresence.state}>
-              <button
-                className="popover-item"
-                onClick={() => handleOrganizeMode('smart')}
-              >
-                <Zap size={13} />
-                <span>一键智能整理</span>
-              </button>
-              <button
-                className="popover-item"
-                onClick={() => handleOrganizeMode('tag')}
-              >
-                <Tag size={13} />
-                <span>按标签整理</span>
-              </button>
-              <button
-                className="popover-item"
-                onClick={() => handleOrganizeMode('domain')}
-              >
-                <Globe size={13} />
-                <span>按域名整理</span>
-              </button>
-              <button
-                className="popover-item"
-                onClick={() => handleOrganizeMode('recent')}
-              >
-                <Clock size={13} />
-                <span>按最近活跃整理</span>
-              </button>
-              <div className="popover-divider" />
-              <button
-                className="popover-item ws-organize-ai-item"
-                onClick={handleTriggerAiOrganize}
-              >
-                <Sparkles size={13} />
-                <span>AI 语义整理</span>
-                <span className="popover-item-badge">
-                  {hasDeepSeekKey ? 'DeepSeek' : '去配置'}
-                </span>
-              </button>
-            </div>
-          )}
-
-          {menuPresence.mounted && (
-            <div className="popover-menu" data-presence={menuPresence.state}>
-              <div className="color-dots-row">
-                {WORKSPACE_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    className={`color-dot-pick ${workspace.color === c.id ? 'selected' : ''}`}
-                    style={{ background: c.hex }}
-                    title={c.label}
-                    onClick={() => {
-                      sendMessage({
-                        type: 'UPDATE_WORKSPACE',
-                        workspaceId: workspace.id,
-                        patch: { color: c.id },
-                      });
-                      setMenuOpen(false);
-                    }}
-                  />
-                ))}
-              </div>
-              <div className="popover-divider" />
-              <button
-                className="popover-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setRenaming(true);
-                }}
-              >
-                <Pencil size={13} />
-                重命名
-              </button>
-              <button
-                className="popover-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  sendMessage({ type: 'ADD_DIVIDER', workspaceId: workspace.id });
-                }}
-              >
-                <SeparatorHorizontal size={13} />
-                添加分隔线
-              </button>
-              {onMoveToCurrentWindow && (
-                <button
-                  className="popover-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onMoveToCurrentWindow();
-                  }}
-                >
-                  <ArrowRightLeft size={13} />
-                  移至当前窗口
-                </button>
-              )}
-              <button
-                className="popover-item danger"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setDissolveCloseTabs(true);
-                  setDissolveError(null);
-                  setConfirmDissolve(true);
-                }}
-              >
-                <Trash2 size={13} />
-                解散工作区
-              </button>
-            </div>
-          )}
         </div>
       </div>
 

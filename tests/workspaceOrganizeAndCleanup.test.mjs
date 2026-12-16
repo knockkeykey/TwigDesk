@@ -8,13 +8,14 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       import { organizeWorkspaceRoots, applyAiSectionsToWorkspace, getSiteContextLabel } from './workspaceOrganize.ts';
-      import { planWorkspaceCleanup } from './workspaceCleanup.ts';
+      import { planWorkspaceCleanup, groupCleanupCandidatesForDisplay } from './workspaceCleanup.ts';
       import { sanitizeUrlForAi, buildSanitizedAiPayload, reconcileAiSections } from './deepseekOrganize.ts';
       globalThis.exports = {
         organizeWorkspaceRoots,
         applyAiSectionsToWorkspace,
         getSiteContextLabel,
         planWorkspaceCleanup,
+        groupCleanupCandidatesForDisplay,
         sanitizeUrlForAi,
         buildSanitizedAiPayload,
         reconcileAiSections,
@@ -37,6 +38,7 @@ const {
   applyAiSectionsToWorkspace,
   getSiteContextLabel,
   planWorkspaceCleanup,
+  groupCleanupCandidatesForDisplay,
   sanitizeUrlForAi,
   buildSanitizedAiPayload,
   reconcileAiSections,
@@ -207,9 +209,15 @@ test('cleanup planner detects duplicates, ephemeral, search, stale and respects 
 
   const plan = planWorkspaceCleanup('ws_1', tabs, { cleanupStaleDays: 7, dedupNormalizeUrl: true }, now);
   assert.equal(plan.protectedCount, 4); // tabs 1, 6, 7, 8
+  const protectedById = new Map((plan.protectedTabs ?? []).map((t) => [t.tabId, t.reasons]));
+  assert.deepEqual(plain(protectedById.get(1)), ['active']);
+  assert.deepEqual(plain(protectedById.get(6)), ['audible']);
+  assert.deepEqual(plain(protectedById.get(7)), ['tagged']);
+  assert.deepEqual(plain(protectedById.get(8)), ['parent']);
   const byId = new Map(plan.candidates.map((c) => [c.tabId, c]));
   assert.equal(byId.get(2)?.category, 'duplicate');
   assert.equal(byId.get(2)?.defaultChecked, true);
+  assert.equal(byId.get(2)?.reason, '保留当前浏览');
   assert.equal(byId.get(3)?.category, 'ephemeral');
   assert.equal(byId.get(3)?.defaultChecked, true);
   assert.equal(byId.get(4)?.category, 'search');
@@ -220,6 +228,63 @@ test('cleanup planner detects duplicates, ephemeral, search, stale and respects 
   for (const protectedId of [1, 6, 7, 8]) {
     assert.equal(byId.has(protectedId), false);
   }
+
+  // Disabling cleanupNormalizeUrl keeps URLs with different tracking params separate even if dedupNormalizeUrl is true
+  const strictPlan = planWorkspaceCleanup(
+    'ws_1',
+    [
+      makeTab(1, { url: 'https://example.com/page?utm_source=x', active: true, lastAccessed: now }),
+      makeTab(2, { url: 'https://example.com/page', lastAccessed: now - 1000 }),
+    ],
+    { cleanupStaleDays: 7, dedupNormalizeUrl: true, cleanupNormalizeUrl: false },
+    now,
+  );
+  assert.equal(strictPlan.candidates.length, 0);
+});
+
+test('cleanup classifies multiple newtab pages as ephemeral and merges repeated rows for display', () => {
+  const now = 1_700_000_000_000;
+  const tabs = [
+    // 3 newtab pages: tab 1 has a child (protected), tabs 2 & 3 are unprotected
+    makeTab(1, { url: 'chrome://newtab/', title: '新标签页', lastAccessed: now }),
+    makeTab(10, { url: 'https://example.com/child', title: 'Child', parentTabId: 1, lastAccessed: now }),
+    makeTab(2, { url: 'chrome://newtab/', title: '新标签页', lastAccessed: now - 1000 }),
+    makeTab(3, { url: 'chrome://newtab/', title: '新标签页', lastAccessed: now - 2000 }),
+    // 3 identical regular pages: tab 4 kept (most recent), tabs 5 & 6 are duplicates
+    makeTab(4, { url: 'https://www.bilibili.com/video/BV1xx', title: '视频 A', lastAccessed: now }),
+    makeTab(5, { url: 'https://www.bilibili.com/video/BV1xx', title: '视频 A', lastAccessed: now - 1000 }),
+    makeTab(6, { url: 'https://www.bilibili.com/video/BV1xx', title: '视频 A', lastAccessed: now - 2000 }),
+  ];
+
+  const plan = planWorkspaceCleanup('ws_1', tabs, { cleanupStaleDays: 7, dedupNormalizeUrl: true }, now);
+  const ephemeral = plan.candidates.filter((c) => c.category === 'ephemeral');
+  const duplicates = plan.candidates.filter((c) => c.category === 'duplicate');
+
+  // Unprotected newtab tabs go to ephemeral, never duplicate
+  assert.deepEqual(plain(ephemeral.map((c) => c.tabId)), [2, 3]);
+  assert.deepEqual(plain(duplicates.map((c) => c.tabId)), [5, 6]);
+
+  // Display grouping merges repeated newtab rows and repeated duplicate rows into 1 row each
+  const ephemeralRows = groupCleanupCandidatesForDisplay(ephemeral);
+  assert.equal(ephemeralRows.length, 1);
+  assert.deepEqual(plain(ephemeralRows[0].tabIds), [2, 3]);
+
+  const duplicateRows = groupCleanupCandidatesForDisplay(duplicates);
+  assert.equal(duplicateRows.length, 1);
+  assert.deepEqual(plain(duplicateRows[0].tabIds), [5, 6]);
+
+  // All-unprotected newtab tabs should also all be ephemeral (never split into duplicate + ephemeral)
+  const allUnprotectedPlan = planWorkspaceCleanup(
+    'ws_1',
+    [
+      makeTab(20, { url: 'chrome://newtab/', title: '新标签页', lastAccessed: now }),
+      makeTab(21, { url: 'chrome://newtab/', title: '新标签页', lastAccessed: now - 1000 }),
+    ],
+    { cleanupStaleDays: 7, dedupNormalizeUrl: true },
+    now,
+  );
+  assert.equal(allUnprotectedPlan.candidates.every((c) => c.category === 'ephemeral'), true);
+  assert.equal(groupCleanupCandidatesForDisplay(allUnprotectedPlan.candidates).length, 1);
 });
 
 test('DeepSeek payload strips query params/tokens, keeps safe SPA routes, headings, and subtree summaries', () => {

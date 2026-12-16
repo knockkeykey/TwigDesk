@@ -22,3 +22,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.local
+
+# Local worker state and secrets
+.wrangler/
+.dev.vars*

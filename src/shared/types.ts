@@ -152,6 +152,7 @@ export interface TabNode {
   tabId: number;
   windowId: number;
   workspaceId: string | null; // null => ungrouped
+  ungroupedDividers?: { before: WorkspaceDivider[]; after: WorkspaceDivider[] };
   pendingChromeGrouping?: boolean;
   workspaceRecoveryUnmatched?: boolean;
   parentTabId: number | null;
@@ -198,6 +199,16 @@ export interface AiOrganizeSection {
 
 export type CleanupCandidateCategory = 'duplicate' | 'ephemeral' | 'search' | 'stale';
 
+export type CleanupProtectReason = 'active' | 'audible' | 'pinned' | 'tagged' | 'parent';
+
+export interface ProtectedTabInfo {
+  tabId: number;
+  title: string;
+  url: string;
+  favIconUrl?: string;
+  reasons: CleanupProtectReason[];
+}
+
 export interface CleanupCandidate {
   tabId: number;
   title: string;
@@ -207,14 +218,18 @@ export interface CleanupCandidate {
   reason: string;
   defaultChecked: boolean;
   lastAccessed?: number;
+  groupKey?: string;
 }
 
-export type CleanupTarget = { workspaceId: string } | { workspaceId: null; windowId: number };
+export type WorkspaceTarget = { workspaceId: string } | { workspaceId: null; windowId: number };
+
+export type CleanupTarget = WorkspaceTarget;
 
 export interface WorkspaceCleanupPlan {
   workspaceId: string | null;
   candidates: CleanupCandidate[];
   protectedCount: number;
+  protectedTabs?: ProtectedTabInfo[];
   staleDays: number;
 }
 
@@ -227,6 +242,7 @@ export interface SmartGroupRule {
 }
 
 export interface Settings {
+  ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
   recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
   autoHideSidePanelOnFullscreen: boolean;
@@ -234,10 +250,12 @@ export interface Settings {
   smartGroupThreshold: number; // default 2, configurable to 1
   dedupEnabled: boolean;
   dedupNormalizeUrl: boolean;
+  cleanupNormalizeUrl: boolean;
   todoReminderEnabled: boolean;
   todoReminderLeadMinutes: number; // default 15
   cleanupStaleDays: number; // default 7 (3 | 7 | 14 | 30)
   deepseekApiKey?: string; // optional BYOK DeepSeek API key for AI workspace organize
+  organizeUseAi?: boolean; // default false: whether workspace organize uses AI semantic grouping
   aiReadPageHeading?: boolean; // default true: read non-discarded root tab h1/meta description (<=80 chars)
   tagRuleCatalogVersion?: number; // one-time built-in preset migration
   tagRules: TagRule[];
@@ -291,6 +309,7 @@ export type RuntimeMessage = (
   | { type: 'UNDO' | 'REDO' }
   | { type: 'CREATE_WORKSPACE_WITH_TAB'; tabId: number; windowId?: number }
   | { type: 'CREATE_WORKSPACE'; name?: string; color?: WorkspaceColorId; windowId?: number }
+  | { type: 'UPDATE_UNGROUPED'; patch: Partial<Pick<Workspace, 'name' | 'color'>> }
   | { type: 'UPDATE_WORKSPACE'; workspaceId: string; patch: Partial<Pick<Workspace, 'name' | 'color' | 'collapsed' | 'activeTab'>> }
   | { type: 'MOVE_WORKSPACE_TO_WINDOW'; workspaceId: string; targetWindowId: number }
   | {
@@ -407,16 +426,15 @@ export type RuntimeMessage = (
       referenceTabId?: number;
       position?: 'before' | 'after';
     }
-  | { type: 'ADD_DIVIDER'; workspaceId: string; label?: string }
-  | { type: 'UPDATE_DIVIDER'; workspaceId: string; dividerId: string; label: string }
-  | { type: 'DELETE_DIVIDER'; workspaceId: string; dividerId: string }
-  | {
+  | ({ type: 'ADD_DIVIDER'; label?: string } & WorkspaceTarget)
+  | ({ type: 'UPDATE_DIVIDER'; dividerId: string; label: string } & WorkspaceTarget)
+  | ({ type: 'DELETE_DIVIDER'; dividerId: string } & WorkspaceTarget)
+  | ({
       type: 'REORDER_WORKSPACE_ITEM';
-      workspaceId: string;
       item: WorkspaceRootEntry;
       target: WorkspaceRootEntry;
       position: 'before' | 'after';
-    }
+    } & WorkspaceTarget)
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
   | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
   | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string> } & CleanupTarget)

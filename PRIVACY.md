@@ -1,6 +1,6 @@
 # TabSpace 隐私政策 / Privacy Policy
 
-最后更新 / Last updated: 2026-12-13
+最后更新 / Last updated: 2026-12-14
 
 ## 1. 用途 / Purpose
 
@@ -29,13 +29,27 @@ When frequent-site tagging reminders are enabled, domain names, visit times need
 
 ## 3. 存储、传输与分享 / Storage, transmission, and sharing
 
-扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TabSpace 没有开发者后端、统计追踪或广告 SDK，开发者不接收这些工作区数据或网页文字，也不出售或用于广告定向。除下述由你主动触发的可选 DeepSeek 功能外，工作区数据和网页文字仅在本机处理。
+扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TabSpace 不含统计追踪或广告 SDK，不出售数据，也不用于广告定向。除你主动提交的反馈和可选的 DeepSeek 功能外，工作区数据和网页文字仅在本机处理。
 
 点击链接、打开或恢复标签页时，Chrome 会按你的操作访问对应网站；网站自身的数据处理受其隐私政策约束。显示站点图标使用 Chrome 提供的 favicon 接口。
 
-Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TabSpace has no developer backend, analytics tracking, or advertising SDK. The developer does not receive workspace data or inspected page text, sell it, or use it for advertising targeting. Apart from the optional, user-initiated DeepSeek features described below, workspace data and inspected page text are processed locally.
+Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TabSpace does not use analytics tracking or advertising SDKs, sell data or use it for ad targeting. Workspace data and inspected page text are processed locally except for feedback you submit and the optional DeepSeek features described below.
 
 Opening links or restoring tabs causes Chrome to visit the corresponding websites at your direction. Those websites have their own privacy practices. Site icons use Chrome's favicon API.
+
+### 反馈与诊断 / Feedback and diagnostics
+
+本地诊断默认开启。扩展使用独立的 IndexedDB 保存操作时间、扩展版本、操作类型和来源、临时批次和请求编号、窗口与标签的临时编号、层级和焦点变化、自动去重开关、恢复数量、处理阶段与耗时、执行结果及脱敏后的异常类别和代码位置。日志不记录网址、网页标题、工作区名称、待办正文或密钥。读取和记录时清理超过 7 天的数据，最多保存 10,000 条、5 MB 的日志内容。在「反馈与诊断 → 诊断日志」可关闭记录、查看、复制、导出或清空。复制和导出会附带当前扩展及浏览器版本、系统类型和记录开关状态，不会自动提交。日志与反馈查询凭证不随工作区备份导出。
+
+只有点击「提交反馈」才会将反馈类型、描述、扩展及浏览器版本、系统类型，以及你自愿添加的联系方式和截图发送到 Cloudflare Workers。表单默认勾选附带最多 80 条脱敏日志，优先选取异常前后的记录和近期操作，提交前可预览或取消勾选。服务使用请求 IP 限流，将文字和截图访问链接写入 GitHub 私有仓库，供开发者排查和跟进。请自行遮挡截图和文字中的隐私信息。截图经压缩后存放在 Cloudflare Durable Objects，持有访问链接的人可在 30 天内查看，到期失效并安排清理。反馈文字和处理记录会保留至开发者删除。
+
+本机保存反馈编号、标题摘要、时间、状态及随机查询凭证。打开「我的反馈」或刷新时，扩展发送凭证查询状态。Cloudflare 保留对应的编号映射。删除本机记录或卸载会失去查询凭证，不会撤回提交。需要删除远端内容时，请通过扩展反馈并提供原编号，切勿公开查询凭证或截图链接。
+
+Local diagnostics are enabled by default. A separate IndexedDB stores timestamps, extension version, action types and sources, temporary run, request, window and tab references, structural and focus changes, the auto-deduplication setting, recovery counts, processing stages and durations, results, sanitized error categories and code positions. It excludes URLs, page titles, workspace names, task text and keys. Reads and writes prune entries older than seven days, with a maximum of 10,000 entries and 5 MB of log content. You can disable, review, copy, export or clear diagnostics. Copies and exports include current extension and browser versions, OS family and logging status. Neither action submits a report. Logs and receipt credentials are excluded from workspace backups.
+
+Only submitting feedback sends the category, description, extension and browser versions, OS family and any contact details and screenshots you add to Cloudflare Workers. The default selection includes up to 80 sanitized entries, prioritizing recent actions and context around failures and warnings. You can preview them or uncheck the option before submitting. The service uses IP addresses for rate limiting. Text and screenshot links are stored in a private GitHub repository for the developer to investigate and follow up. Remove sensitive content first. Compressed images in Cloudflare Durable Objects can be viewed by anyone with their link for 30 days, after which access expires and deletion is scheduled. Feedback text and issue history remain until deleted by the developer.
+
+This browser stores a receipt number, title excerpt, timestamp, status and random credential. Opening or refreshing My Feedback sends that credential to check status. Cloudflare retains the corresponding issue number mapping. Removing a local receipt or uninstalling the extension loses access without retracting the submission. To request remote deletion, submit feedback with the original number. Never share credentials or screenshot links publicly.
 
 ### 可选 DeepSeek AI 整理 / Optional DeepSeek AI organization
 
@@ -72,14 +86,14 @@ Backups you explicitly export are unencrypted JSON files that may contain URLs, 
 
 ## 6. 有限使用承诺 / Limited Use
 
-TabSpace 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能，不用于广告、出售或与用途无关的分析；开发者不接收或人工查看扩展保存在你本机的数据。
+TabSpace 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能，不用于广告、出售或与用途无关的分析；开发者仅可查看你主动提交的反馈内容。
 
-TabSpace's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features described above, not for advertising, sale, or unrelated analysis. The developer does not receive or manually access data stored locally by the extension.
+TabSpace's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features described above, not for advertising, sale, or unrelated analysis. The developer can review only what you submit through feedback.
 
 ## 7. 联系方式 / Contact
 
-隐私问题可通过 GitHub Issues 提交。Issue 是公开的，请勿附上私人网址、待办、页面内容或未经脱敏的备份。
+隐私问题可通过扩展内「反馈与诊断」私下提交，也可通过 GitHub Issues 提交。Issue 是公开的，请勿附上私人网址、待办、页面内容或未经脱敏的备份。
 
-For privacy questions, open a GitHub issue. Issues are public; do not include private URLs, tasks, page content, or backups containing personal information.
+For privacy questions, use in-extension feedback privately or open a GitHub issue. Issues are public; do not include private URLs, tasks, page content, or backups containing personal information.
 
 https://github.com/knockkeykey/tab-workspace-extension/issues

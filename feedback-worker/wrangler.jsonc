@@ -1,0 +1,14 @@
+{
+  "name": "tabspace-feedback",
+  "main": "index.mjs",
+  "compatibility_date": "2026-05-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "ratelimits": [
+    { "name": "SUBMISSIONS", "namespace_id": "72041", "simple": { "limit": 5, "period": 60 } },
+    { "name": "READS", "namespace_id": "72042", "simple": { "limit": 90, "period": 60 } }
+  ],
+  "durable_objects": { "bindings": [{ "name": "REPORTS", "class_name": "Report" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Report"] }]
+}

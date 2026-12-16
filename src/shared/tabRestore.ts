@@ -1,4 +1,85 @@
-import type { AppState, TabNode } from './types';
+import type { AppState, TabNode, Workspace } from './types';
+import { buildTabTree, flattenTreeTabIds } from './tree';
+import { isPlaceholderUrl } from './ungroupedRestore';
+
+// A shared page (even many copies of it) cannot distinguish namesakes.
+// Require a majority of actual members and at least one URL unique to
+// this workspace. Consume each occurrence at most once.
+export function memberOverlap(urls: string[], members: TabNode[], rivals?: Set<string>) {
+  const counts = new Map<string, number>();
+  for (const { url } of members) counts.set(url, (counts.get(url) ?? 0) + 1);
+  let overlap = 0, unique = false;
+  for (const url of urls) {
+    const count = counts.get(url);
+    if (!count || isPlaceholderUrl(url)) continue;
+    counts.set(url, count - 1);
+    overlap++;
+    if (rivals && !rivals.has(url)) unique = true;
+  }
+  return { overlap, matches: unique && overlap * 2 > Math.max(urls.length, members.length) };
+}
+
+/** Narrow overlapping candidates only when every same-name group has a
+ * unique counterpart. Prefer complete URL lists including repeated pages. */
+export function resolveSameNameGroups(
+  candidates: Map<number, Workspace[]>, live: Map<number, chrome.tabs.Tab[]>, saved: Map<string, TabNode[]>
+): void {
+  const byName = new Map<string, number[]>();
+  for (const [id, options] of candidates) {
+    if (!options.length) continue;
+    const name = options[0].name;
+    const ids = byName.get(name) ?? [];
+    ids.push(id);
+    byName.set(name, ids);
+  }
+  const signature = (urls: string[]) => JSON.stringify(urls.sort());
+  for (const ids of byName.values()) {
+    if (ids.length < 2 || !ids.some(id => candidates.get(id)!.length > 1)) continue;
+    const workspaces = new Set(ids.flatMap(id => candidates.get(id)!));
+    if (ids.length !== workspaces.size) continue;
+    const keys = new Map([...workspaces].map(ws => [ws, signature(saved.get(ws.id)!.map(t => t.url))]));
+    const rivals = new Map([...workspaces].map(ws => [ws, new Set([...workspaces]
+      .filter(other => other !== ws).flatMap(other => saved.get(other.id)!.map(t => t.url)))]));
+    const matches = new Map<number, Workspace>();
+    for (const id of ids) {
+      const urls = live.get(id)!.map(t => t.url || t.pendingUrl || '');
+      if (!urls.some(url => !isPlaceholderUrl(url))) break;
+      const key = signature(urls);
+      const options = candidates.get(id)!;
+      const exact = options.filter(ws => keys.get(ws) === key);
+      const plausible = exact.length ? exact : options.filter(ws =>
+        memberOverlap(urls, saved.get(ws.id)!, rivals.get(ws)!).matches);
+      if (plausible.length !== 1) break;
+      matches.set(id, plausible[0]);
+    }
+    if (new Set(matches.values()).size !== ids.length) continue;
+    for (const [id, ws] of matches) candidates.set(id, [ws]);
+  }
+}
+
+function referencesDestination(page: URL, destination: URL): boolean {
+  for (const value of page.searchParams.values()) {
+    if (!/^https?:\/\//i.test(value)) continue;
+    try {
+      const target = new URL(value);
+      if (target.origin === destination.origin && (target.pathname === destination.pathname ||
+          target.pathname.startsWith(destination.pathname + '/'))) return true;
+    } catch { /* Ignore malformed return URLs. */ }
+  }
+  return false;
+}
+
+function redirectFitsSlot(previous: string, current: string): boolean {
+  try {
+    const from = new URL(previous), to = new URL(current);
+    if (!/^https?:$/.test(from.protocol) || !/^https?:$/.test(to.protocol)) return false;
+    // A saved sign-in page can also redirect back to the original document.
+    const signIn = /(?:^|[\/_-])(?:login|sign[-_]?in|oauth2?|auth|redirect)(?:$|[\/._-])/i;
+    if (from.origin === to.origin && (from.pathname === to.pathname ||
+        signIn.test(from.pathname) || signIn.test(to.pathname))) return true;
+    return referencesDestination(to, from) || referencesDestination(from, to);
+  } catch { return false; }
+}
 
 /** Reconnect saved layout metadata to this browser session's tab IDs. */
 export function restoreWorkspaceTabs(
@@ -57,6 +138,23 @@ export function restoreWorkspaceTabs(
       if (sameBrowserSession && !pendingIds.has(previous.tabId)) continue;
       const match = candidates.find(tab => !used.has(tab.id!) && sameUrl(tab, previous));
       if (match) { matches.set(previous.tabId, match); used.add(match.id!); }
+    }
+    // Never guess by index alone. A restored strip must have the same size,
+    // and a majority of exact matches must agree with the saved tree order.
+    if ((!sameBrowserSession || pendingIds.size === saved.length) && ws.chromeGroupId !== null &&
+        candidates.length === saved.length && matches.size < saved.length && matches.size * 2 > saved.length) {
+      const order = flattenTreeTabIds(buildTabTree(saved));
+      const slots = new Map(saved.map(t => [t.tabId, t]));
+      if (order.length === saved.length && order.every((id, i) =>
+        !matches.has(id) || matches.get(id) === candidates[i])) {
+        order.forEach((id, i) => {
+          const tab = candidates[i];
+          if (!matches.has(id) && redirectFitsSlot(slots.get(id)!.url, tab.url || tab.pendingUrl || '')) {
+            matches.set(id, tab);
+            used.add(tab.id!);
+          }
+        });
+      }
     }
     if (sameBrowserSession && ws.chromeGroupId !== null) {
       // Some browser restores keep the native group and window IDs but replace

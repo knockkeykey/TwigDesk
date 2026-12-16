@@ -9,12 +9,13 @@ import { TabPopover } from './TabPopover';
 const LONG_PRESS_MS = 400;
 
 export const RecentTabsButton: React.FC<{
+  ungroupedName: string;
   recentTabIds?: number[];
   tabs?: Record<number, TabNode>;
   workspaces?: Workspace[];
   currentWindowId: number | null;
   onShowToast: (message: string) => void;
-}> = ({ recentTabIds, tabs, workspaces, currentWindowId, onShowToast }) => {
+}> = ({ ungroupedName, recentTabIds, tabs, workspaces, currentWindowId, onShowToast }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [pending, setPending] = useState(false);
   const lockRef = useRef(false);
@@ -145,7 +146,7 @@ export const RecentTabsButton: React.FC<{
             const label = tab.title || tab.url || '新标签页';
             const wsName = tab.workspaceId
               ? workspaceNameMap.get(tab.workspaceId) || '工作区'
-              : '未分组';
+              : ungroupedName;
             return (
               <button
                 key={tab.tabId}

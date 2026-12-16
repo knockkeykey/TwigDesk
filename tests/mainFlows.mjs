@@ -12,6 +12,7 @@ await mkdir(dir, { recursive: true });
 const suites = [
   ['构建与类型检查', 'build'],
   ['逻辑回归', 'test'],
+  ['反馈与诊断（离线）', 'test:browser:feedback'],
   ['历史缺陷与停靠侧栏', 'test:browser:history'],
   ['日常操作', 'test:browser:daily'],
   ['树、跨窗口与解散', 'test:browser:tabs'],

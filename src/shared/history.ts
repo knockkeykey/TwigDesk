@@ -5,7 +5,7 @@ export const HISTORY_STORAGE_KEY = 'tabspace_history_v1';
 
 export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   CREATE_WORKSPACE: '新建工作区', CREATE_WORKSPACE_WITH_TAB: '新建工作区并移入标签',
-  UPDATE_WORKSPACE: '修改工作区', MOVE_WORKSPACE_TO_WINDOW: '移动工作区',
+  UPDATE_UNGROUPED: '修改未分组', UPDATE_WORKSPACE: '修改工作区', MOVE_WORKSPACE_TO_WINDOW: '移动工作区',
   REORDER_WORKSPACE: '工作区排序', REORDER_PANEL_ITEM: '面板排序',
   SET_ALL_WORKSPACES_COLLAPSED: '折叠工作区', DELETE_WORKSPACE: '解散工作区',
   ADD_TODO: '添加待办', UPDATE_TODO: '修改待办', DELETE_TODO: '删除待办',
@@ -32,6 +32,7 @@ export interface HistoryEntry {
   workspaces: EntityChange<Workspace>[];
   tabs: EntityChange<TabNode>[];
   workspaceOrder?: { before: string[]; after: string[] };
+  ungroupedAppearance?: { before?: AppState['settings']['ungroupedAppearance']; after?: AppState['settings']['ungroupedAppearance'] };
   panelOrder?: { before: PanelItemRef[]; after: PanelItemRef[] };
   closedSessions?: Record<number, string>;
   retry?: HistoryEntry;
@@ -82,13 +83,16 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
       'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned',
     ]),
   };
+  if (label === HISTORY_LABELS.UPDATE_UNGROUPED && !equal(before.settings.ungroupedAppearance, after.settings.ungroupedAppearance)) {
+    entry.ungroupedAppearance = clone({ before: before.settings.ungroupedAppearance, after: after.settings.ungroupedAppearance });
+  }
   if (!equal(before.panelOrder, after.panelOrder)) {
     entry.panelOrder = { before: clone(before.panelOrder), after: clone(after.panelOrder) };
   }
   const beforeIds = before.workspaces.map(item => item.id);
   const afterIds = after.workspaces.map(item => item.id);
   if (!equal(beforeIds, afterIds)) entry.workspaceOrder = { before: beforeIds, after: afterIds };
-  return entry.workspaces.length || entry.tabs.length || entry.panelOrder || entry.workspaceOrder ? entry : null;
+  return entry.workspaces.length || entry.tabs.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder ? entry : null;
 }
 
 /** Old close records also captured unrelated asynchronous browser regrouping. */
@@ -100,12 +104,13 @@ export function sanitizeCloseHistory(entry: HistoryEntry): void {
     if (!change.before || !change.after) continue;
     const promoted = closedIds.has(change.before.parentTabId!);
     for (const key of Object.keys({ ...change.before, ...change.after }) as (keyof TabNode)[]) {
+      if (key === 'ungroupedDividers') continue;
       if (promoted && (key === 'parentTabId' || key === 'order')) continue;
       delete change.before[key];
       delete change.after[key];
     }
   }
-  entry.tabs = entry.tabs.filter(change => !change.before || !change.after || Object.keys(change.before).length);
+  entry.tabs = entry.tabs.filter(change => !change.before || !change.after || Object.keys(change.before).length || Object.keys(change.after).length);
   for (const change of entry.workspaces) {
     if (!change.before || !change.after) continue;
     for (const key of Object.keys({ ...change.before, ...change.after }) as (keyof Workspace)[]) {
@@ -168,6 +173,12 @@ export function applyHistoryEntry(state: AppState, entry: HistoryEntry, directio
     return [...ids, ...Object.keys(items).filter((id) => !ids.includes(id))].filter((id) => items[id]).map((id) => items[id]);
   };
   state.workspaces = ordered(workspaces, entry.workspaceOrder);
+  if (entry.ungroupedAppearance) {
+    const { before, after } = entry.ungroupedAppearance;
+    const appearance = direction === 'undo' ? before : after;
+    if (appearance) state.settings.ungroupedAppearance = clone(appearance);
+    else delete state.settings.ungroupedAppearance;
+  }
   if (entry.panelOrder) {
     const source = direction === 'undo' ? entry.panelOrder.after : entry.panelOrder.before;
     const target = direction === 'undo' ? entry.panelOrder.before : entry.panelOrder.after;
@@ -206,13 +217,26 @@ export function remapHistoryTab(entry: HistoryEntry, oldId: number, newId: numbe
   }
 }
 
+export function remapRecentTab(snapshot: { mru: Record<number, number[]>; active?: Record<number, number> } | undefined,
+  oldId: number, newId: number): void {
+  if (!snapshot) return;
+  for (const [windowId, ids] of Object.entries(snapshot.mru ?? {})) {
+    if (!Array.isArray(ids) || !ids.includes(oldId)) continue;
+    snapshot.mru[Number(windowId)] = [...new Set(ids.map(id => id === oldId ? newId : id))];
+  }
+  for (const [windowId, id] of Object.entries(snapshot.active ?? {})) {
+    if (id === oldId) snapshot.active![Number(windowId)] = newId;
+  }
+}
+
 export function remapStateTab(state: AppState, oldId: number, newId: number): void {
   if (state.tabs[oldId]) {
     state.tabs[newId] = state.tabs[oldId];
     state.tabs[newId].tabId = newId;
     delete state.tabs[oldId];
   }
-  for (const node of Object.values(state.tabs)) {
+  const pending = state.workspaces.flatMap(ws => ws.recoveryTabs ?? []);
+  for (const node of [...Object.values(state.tabs), ...pending, ...state.ungroupedRecoveryTabs ?? []]) {
     if (node.parentTabId === oldId) node.parentTabId = newId;
     if (node.createdFrom?.tabId === oldId) node.createdFrom.tabId = newId;
   }

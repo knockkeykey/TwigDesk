@@ -1,5 +1,4 @@
 import {
-  ADDITIONAL_TAG_RULES,
   TAG_RULE_CATALOG_VERSION,
   DEFAULT_SMART_GROUP_RULES,
   DEFAULT_TAG_RULES,
@@ -8,13 +7,25 @@ import {
   ONES_ISSUE_TYPE_DOM_SELECTOR,
   ONES_ISSUE_URL_PATTERN,
 } from './tagEngine';
-import type { AppState, PanelWidget, Settings, SmartGroupRule, TagRule, Workspace } from './types';
+import type { AppState, PanelWidget, Settings, TagRule, Workspace } from './types';
 import { normalizePanelOrder, sanitizeWidget } from './widgets';
 import { sanitizeDomainTagging } from './domainTagging';
 import { isValidTagEmojiId, MAX_RECENT_TAG_EMOJIS } from './tagEmojis';
 
-function migrateTagRules(rules: TagRule[], catalogVersion = 0): { rules: TagRule[]; insertedSubtask: boolean } {
-  const migrated = rules.map((rule) => {
+// Only retire known built-ins. Custom rules and previously enabled presets stay in place.
+const RETIRED_TAG_RULE_IDS = new Set([
+  'rule-ones-subtask', 'rule-github-pr', 'rule-gitlab-mr', 'rule-code-issue', 'rule-code-release',
+  'rule-code-ci', 'rule-figjam', 'rule-tech-docs', 'rule-tech-community', 'rule-deployment',
+  'rule-cloud-services', 'rule-design-tools', 'rule-design-inspiration', 'rule-image-assets',
+  'rule-creator-studio', 'rule-office-sheets', 'rule-office-slides', 'rule-office-calendar',
+  'rule-office-document', 'rule-ai-chat', 'rule-ai-creation', 'rule-model-resources',
+  'rule-online-docs', 'rule-project-management', 'rule-video', 'rule-music-podcasts',
+  'rule-social-community', 'rule-qa-encyclopedia', 'rule-news', 'rule-search',
+  'rule-shopping', 'rule-email', 'rule-learning', 'rule-jobs', 'rule-travel-maps',
+]);
+
+function migrateTagRules(rules: TagRule[]): TagRule[] {
+  return rules.map((rule) => {
     if (
       rule.id === 'rule-ones-bug' ||
       rule.id === 'rule-ones-subtask' ||
@@ -34,60 +45,6 @@ function migrateTagRules(rules: TagRule[], catalogVersion = 0): { rules: TagRule
     }
     return { ...rule };
   });
-
-  // Insert default subtask rule before rule-ones-req for existing installations
-  let insertedSubtask = false;
-  if (catalogVersion < TAG_RULE_CATALOG_VERSION && !migrated.some((r) => r.id === 'rule-ones-subtask')) {
-    const defaultSubtask = DEFAULT_TAG_RULES.find((r) => r.id === 'rule-ones-subtask');
-    const reqIdx = migrated.findIndex((r) => r.id === 'rule-ones-req');
-    if (defaultSubtask && reqIdx !== -1) {
-      migrated.splice(reqIdx, 0, {
-        ...defaultSubtask,
-        enableSmartGroup: true,
-        smartGroupName: 'ONES',
-      });
-      insertedSubtask = true;
-    }
-  }
-
-  if (catalogVersion < TAG_RULE_CATALOG_VERSION) {
-    for (const rule of migrated) {
-      if (['rule-ones-bug', 'rule-ones-subtask', 'rule-ones-req', 'rule-ones-general'].includes(rule.id)) {
-        rule.enabled = false;
-      }
-    }
-    const existingIds = new Set(migrated.map((rule) => rule.id));
-    const additions = ADDITIONAL_TAG_RULES.filter((rule) => !existingIds.has(rule.id));
-    const fallbackIndex = migrated.findIndex((rule) =>
-      ['rule-figma', 'rule-gitlab', 'rule-bilibili'].includes(rule.id)
-    );
-    migrated.splice(fallbackIndex < 0 ? migrated.length : fallbackIndex, 0,
-      ...additions.map((rule) => ({ ...rule })));
-  }
-
-  return { rules: migrated, insertedSubtask };
-}
-
-function migrateSmartGroupRules(
-  savedRules: SmartGroupRule[] | undefined,
-  migratedTagRules: TagRule[],
-  insertedSubtask: boolean
-): SmartGroupRule[] {
-  if (Array.isArray(savedRules)) {
-    if (insertedSubtask) {
-      return savedRules.map((sg) => {
-        if (
-          (sg.name === 'ONES' || sg.tagRuleIds.includes('rule-ones-bug')) &&
-          !sg.tagRuleIds.includes('rule-ones-subtask')
-        ) {
-          return { ...sg, tagRuleIds: [...sg.tagRuleIds, 'rule-ones-subtask'] };
-        }
-        return sg;
-      });
-    }
-    return savedRules;
-  }
-  return deriveSmartGroupRulesFromTagRules(migratedTagRules);
 }
 
 export const STORAGE_KEY = 'tabspace_state_v1';
@@ -95,16 +52,19 @@ export const STORAGE_KEY = 'tabspace_state_v1';
 export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
+    ungroupedAppearance: {},
     recentVisitRipples: true,
     autoHideSidePanelOnFullscreen: true,
     smartGroupEnabled: false,
     smartGroupThreshold: 2,
     dedupEnabled: false,
     dedupNormalizeUrl: true,
+    cleanupNormalizeUrl: true,
     todoReminderEnabled: true,
     todoReminderLeadMinutes: 15,
     cleanupStaleDays: 7,
     deepseekApiKey: '',
+    organizeUseAi: false,
     aiReadPageHeading: true,
     tagRuleCatalogVersion: TAG_RULE_CATALOG_VERSION,
     tagRules: DEFAULT_TAG_RULES.map((rule) => ({ ...rule })),
@@ -128,31 +88,44 @@ export function createInitialState(): AppState {
 
 export function migrateSettings(saved: Partial<Settings>): Settings {
   const defaults = createDefaultSettings();
-  const hasSavedTagRules = Array.isArray(saved.tagRules);
-  const { rules: tagRules, insertedSubtask } = hasSavedTagRules
-    ? migrateTagRules(saved.tagRules!, saved.tagRuleCatalogVersion)
-    : { rules: defaults.tagRules, insertedSubtask: false };
-
-  const smartGroupRules = hasSavedTagRules
-    ? migrateSmartGroupRules(saved.smartGroupRules, tagRules, insertedSubtask)
-    : Array.isArray(saved.smartGroupRules)
-      ? saved.smartGroupRules!
+  const tagRules = Array.isArray(saved.tagRules) ? migrateTagRules(saved.tagRules) : defaults.tagRules;
+  const retired = (saved.tagRuleCatalogVersion ?? 0) < 3
+    ? new Set(tagRules.filter((rule) => !rule.enabled && RETIRED_TAG_RULE_IDS.has(rule.id)).map((rule) => rule.id))
+    : new Set<string>();
+  const keptRules = tagRules.filter((rule) => !retired.has(rule.id));
+  const smartGroupRules = Array.isArray(saved.smartGroupRules)
+    ? saved.smartGroupRules.map((group) => ({
+        ...group,
+        tagRuleIds: group.tagRuleIds.filter((id) => !retired.has(id)),
+      }))
+    : Array.isArray(saved.tagRules)
+      ? deriveSmartGroupRulesFromTagRules(keptRules)
       : defaults.smartGroupRules;
 
   return {
     ...defaults,
     ...saved,
+    cleanupNormalizeUrl:
+      typeof saved.cleanupNormalizeUrl === 'boolean'
+        ? saved.cleanupNormalizeUrl
+        : typeof saved.dedupNormalizeUrl === 'boolean'
+          ? saved.dedupNormalizeUrl
+          : defaults.cleanupNormalizeUrl,
     cleanupStaleDays:
       typeof saved.cleanupStaleDays === 'number' && saved.cleanupStaleDays >= 1
         ? Math.min(90, Math.round(saved.cleanupStaleDays))
         : defaults.cleanupStaleDays,
     deepseekApiKey: typeof saved.deepseekApiKey === 'string' ? saved.deepseekApiKey : '',
+    organizeUseAi:
+      typeof saved.organizeUseAi === 'boolean'
+        ? saved.organizeUseAi
+        : defaults.organizeUseAi,
     aiReadPageHeading:
       typeof saved.aiReadPageHeading === 'boolean'
         ? saved.aiReadPageHeading
         : defaults.aiReadPageHeading,
     tagRuleCatalogVersion: Math.max(saved.tagRuleCatalogVersion ?? 0, TAG_RULE_CATALOG_VERSION),
-    tagRules,
+    tagRules: keptRules,
     smartGroupRules,
   };
 }
@@ -206,13 +179,16 @@ export async function loadAppState(): Promise<AppState> {
 }
 
 let pendingSave: Promise<void> = Promise.resolve();
-export function saveAppState(state: AppState): Promise<void> {
+export function saveAppState(state: AppState, onWrite?: () => void): Promise<void> {
   // Capture now, then write in call order. A delayed older browser event must
   // never finish after a newer close/move and put the old layout back on disk.
   const snapshot = JSON.parse(JSON.stringify(state)) as AppState;
   delete snapshot.persistenceError;
   delete snapshot.snapshotError;
-  const write = pendingSave.then(() => chrome.storage.local.set({ [STORAGE_KEY]: snapshot }));
+  const write = pendingSave.then(() => {
+    onWrite?.();
+    return chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
+  });
   pendingSave = write.catch(() => {});
   return write;
 }

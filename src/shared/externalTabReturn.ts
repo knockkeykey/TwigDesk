@@ -1,3 +1,4 @@
+import { remapRecentTab } from './history';
 import type { TabNode } from './types';
 
 export const EXTERNAL_RETURN_STORAGE_KEY = 'tabspace_recent_tabs_v2';
@@ -91,6 +92,10 @@ export class ExternalTabReturn {
       if (next.length) this.mru[Number(winKey)] = next;
       else delete this.mru[Number(winKey)];
     }
+  }
+
+  replaced(oldId: number, newId: number): void {
+    remapRecentTab({ mru: this.mru }, oldId, newId);
   }
 
   moved(tabId: number): void {

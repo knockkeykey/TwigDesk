@@ -1,3 +1,4 @@
+import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { collectSubtreeIds, removeTabFromTree } from '../shared/tree';
 import { planSmartOrganize } from '../shared/smartOrganize';
 import { applyHistoryEntry, createHistoryEntry, HISTORY_LABELS, historyStatus, recordHistory, type HistoryData } from '../shared/history';
@@ -80,7 +81,21 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
   const executeMessage = async <T = { ok: boolean }>(msg: RuntimeMessage): Promise<T> => {
     const protectionError = tabProtectionError(state, msg);
     if (protectionError) return { ok: false, error: protectionError } as T;
+    if (isUngroupedDividerAction(msg)) {
+      const result = await editUngroupedDividers(state, msg, () => 'div_' + Date.now().toString(36),
+        tabId => executeMessage<{ ok: boolean }>({
+          type: 'MOVE_TAB', tabId, targetWorkspaceId: null, targetParentTabId: null, targetWindowId: msg.windowId,
+        }));
+      if (result.ok) emitState();
+      return result as T;
+    }
+
     switch (msg.type) {
+      case 'UPDATE_UNGROUPED': {
+        state.settings.ungroupedAppearance = { ...state.settings.ungroupedAppearance, ...msg.patch };
+        emitState();
+        return { ok: true } as T;
+      }
       case 'SET_DOMAIN_TAG': {
         const ok = setDomainTag(state, msg.host, msg.tag);
         if (ok) emitState();

@@ -1,5 +1,7 @@
 import type {
   CleanupCandidate,
+  CleanupProtectReason,
+  ProtectedTabInfo,
   Settings,
   TabNode,
   WorkspaceCleanupPlan,
@@ -29,10 +31,10 @@ function isEphemeralTab(tab: TabNode): string | null {
   const url = (tab.url || '').trim();
   const lowerUrl = url.toLowerCase();
   if (!url || EPHEMERAL_URLS.has(lowerUrl)) {
-    return '空白页 / 新标签页';
+    return '空白页';
   }
   if (lowerUrl.startsWith('chrome-error://')) {
-    return '加载失败页面';
+    return '加载失败';
   }
   try {
     const u = new URL(url);
@@ -41,14 +43,14 @@ function isEphemeralTab(tab: TabNode): string | null {
       /\/(oauth|auth|sso|login)\d*\/callback/.test(path) ||
       (path.includes('callback') && (u.searchParams.has('code') || u.searchParams.has('state')))
     ) {
-      return '登录回调残留页';
+      return '登录回调';
     }
   } catch {
     // ignore invalid url
   }
   const title = (tab.title || '').trim();
   if (title && ERROR_TITLE_PATTERNS.some((re) => re.test(title))) {
-    return '404 / 无法访问页面';
+    return '页面异常 (404)';
   }
   return null;
 }
@@ -92,20 +94,41 @@ function isSearchResultTab(tab: TabNode): string | null {
 function tabKeepPriority(tab: TabNode, parentIds: Set<number>): number {
   let score = 0;
   if (tab.active) score += 1000;
+  if (tab.positionPinned) score += 800;
   if (tab.audible) score += 500;
   if (tab.manualTag || tab.domainTag || tab.tagEmoji) score += 200;
   if (parentIds.has(tab.tabId)) score += 100;
   return score;
 }
 
+function getProtectReasons(tab: TabNode, parentIds: Set<number>): CleanupProtectReason[] {
+  const reasons: CleanupProtectReason[] = [];
+  if (tab.active) reasons.push('active');
+  if (tab.audible) reasons.push('audible');
+  if (tab.positionPinned) reasons.push('pinned');
+  if (tab.manualTag || tab.domainTag || tab.tagEmoji) reasons.push('tagged');
+  if (parentIds.has(tab.tabId)) reasons.push('parent');
+  return reasons;
+}
+
+function describeDuplicateReason(kept: TabNode, parentIds: Set<number>): string {
+  if (kept.active) return '保留当前浏览';
+  if (kept.positionPinned) return '保留已固定';
+  if (kept.audible) return '保留播放中';
+  if (kept.manualTag || kept.domainTag || kept.tagEmoji) return '保留已打标';
+  if (parentIds.has(kept.tabId)) return '保留含子标签';
+  return '保留最近访问';
+}
+
 /**
  * Pure planner for independent workspace noise cleanup.
- * Protected tabs (active, audible, manualTag, parent with children) are never suggested for closing.
+ * Protected tabs (active, audible, pinned, tagged, parent with children) are never suggested for closing.
  */
 export function planWorkspaceCleanup(
   workspaceId: string | null,
   workspaceTabs: TabNode[],
-  settings: Pick<Settings, 'cleanupStaleDays' | 'dedupNormalizeUrl'>,
+  settings: Pick<Settings, 'cleanupStaleDays' | 'dedupNormalizeUrl'> &
+    Partial<Pick<Settings, 'cleanupNormalizeUrl'>>,
   now = Date.now(),
 ): WorkspaceCleanupPlan {
   const staleDays = Math.max(1, settings.cleanupStaleDays || 7);
@@ -119,26 +142,61 @@ export function planWorkspaceCleanup(
   }
 
   const protectedIds = new Set<number>();
+  const protectedTabs: ProtectedTabInfo[] = [];
   for (const tab of workspaceTabs) {
-    if (tab.positionPinned || tab.active || tab.audible || Boolean(tab.manualTag || tab.domainTag || tab.tagEmoji) || parentIds.has(tab.tabId)) {
+    const reasons = getProtectReasons(tab, parentIds);
+    if (reasons.length > 0) {
       protectedIds.add(tab.tabId);
+      protectedTabs.push({
+        tabId: tab.tabId,
+        title: tab.title || tab.url,
+        url: tab.url,
+        favIconUrl: tab.favIconUrl,
+        reasons,
+      });
     }
   }
 
   const candidates: CleanupCandidate[] = [];
   const claimedIds = new Set<number>();
 
-  // 1. Duplicate URLs (defaultChecked: true)
+  // 1. Ephemeral / blank / error / OAuth callback pages (defaultChecked: true)
+  // Run before duplicate detection so throwaway pages like chrome://newtab/ never get split
+  // between "duplicate (keep 1)" and "ephemeral (close all)".
+  const ephemeralIds = new Set<number>();
+  for (const tab of workspaceTabs) {
+    const ephemeralReason = isEphemeralTab(tab);
+    if (!ephemeralReason) continue;
+    ephemeralIds.add(tab.tabId);
+    if (protectedIds.has(tab.tabId) || claimedIds.has(tab.tabId)) continue;
+    claimedIds.add(tab.tabId);
+    const ephemeralKey = getCanonicalUrlKey(tab.url, true) || tab.url.trim().toLowerCase() || 'blank';
+    candidates.push({
+      tabId: tab.tabId,
+      title: tab.title || tab.url,
+      url: tab.url,
+      favIconUrl: tab.favIconUrl,
+      category: 'ephemeral',
+      reason: ephemeralReason,
+      defaultChecked: true,
+      lastAccessed: tab.lastAccessed,
+      groupKey: `ephemeral:${ephemeralKey}:${ephemeralReason}`,
+    });
+  }
+
+  // 2. Duplicate URLs (defaultChecked: true)
+  const ignoreTrackingParams = settings.cleanupNormalizeUrl ?? settings.dedupNormalizeUrl ?? true;
   const byCanonical = new Map<string, TabNode[]>();
   for (const tab of workspaceTabs) {
-    const key = getCanonicalUrlKey(tab.url, settings.dedupNormalizeUrl ?? true);
+    if (ephemeralIds.has(tab.tabId)) continue;
+    const key = getCanonicalUrlKey(tab.url, ignoreTrackingParams);
     if (!key) continue;
     const list = byCanonical.get(key) ?? [];
     list.push(tab);
     byCanonical.set(key, list);
   }
 
-  for (const group of byCanonical.values()) {
+  for (const [canonicalKey, group] of byCanonical.entries()) {
     if (group.length < 2) continue;
     const sorted = [...group].sort((a, b) => {
       const scoreDiff = tabKeepPriority(b, parentIds) - tabKeepPriority(a, parentIds);
@@ -147,6 +205,8 @@ export function planWorkspaceCleanup(
       if (accessDiff !== 0) return accessDiff;
       return a.order - b.order;
     });
+    const kept = sorted[0];
+    const reason = describeDuplicateReason(kept, parentIds);
     // Keep sorted[0], suggest closing unprotected duplicates
     for (const dup of sorted.slice(1)) {
       if (protectedIds.has(dup.tabId) || claimedIds.has(dup.tabId)) continue;
@@ -157,28 +217,10 @@ export function planWorkspaceCleanup(
         url: dup.url,
         favIconUrl: dup.favIconUrl,
         category: 'duplicate',
-        reason: workspaceId === null ? '与此窗口的其他未分组标签重复' : '与工作区内其他标签重复',
+        reason,
         defaultChecked: true,
         lastAccessed: dup.lastAccessed,
-      });
-    }
-  }
-
-  // 2. Ephemeral / blank / error / OAuth callback pages (defaultChecked: true)
-  for (const tab of workspaceTabs) {
-    if (protectedIds.has(tab.tabId) || claimedIds.has(tab.tabId)) continue;
-    const ephemeralReason = isEphemeralTab(tab);
-    if (ephemeralReason) {
-      claimedIds.add(tab.tabId);
-      candidates.push({
-        tabId: tab.tabId,
-        title: tab.title || tab.url,
-        url: tab.url,
-        favIconUrl: tab.favIconUrl,
-        category: 'ephemeral',
-        reason: ephemeralReason,
-        defaultChecked: true,
-        lastAccessed: tab.lastAccessed,
+        groupKey: `duplicate:${canonicalKey}`,
       });
     }
   }
@@ -214,7 +256,7 @@ export function planWorkspaceCleanup(
         url: tab.url,
         favIconUrl: tab.favIconUrl,
         category: 'stale',
-        reason: `已 ${daysAgo} 天未访问`,
+        reason: `${daysAgo} 天未访问`,
         defaultChecked: false,
         lastAccessed: tab.lastAccessed,
       });
@@ -225,6 +267,68 @@ export function planWorkspaceCleanup(
     workspaceId,
     candidates,
     protectedCount: protectedIds.size,
+    protectedTabs,
     staleDays,
   };
+}
+
+export interface CleanupDisplayRow {
+  key: string;
+  category: CleanupCandidate['category'];
+  title: string;
+  url: string;
+  favIconUrl?: string;
+  reason: string;
+  tabIds: number[];
+  candidates: CleanupCandidate[];
+}
+
+/**
+ * Merge cleanup candidates that share the same groupKey (e.g. multiple duplicate copies
+ * of the same URL or multiple blank/newtab pages) into a single display row so the dialog
+ * never renders identical-looking repeated rows.
+ */
+export function groupCleanupCandidatesForDisplay(
+  candidates: CleanupCandidate[],
+): CleanupDisplayRow[] {
+  const rows: CleanupDisplayRow[] = [];
+  const byGroup = new Map<string, CleanupDisplayRow>();
+
+  for (const candidate of candidates) {
+    const mergeKey = candidate.groupKey ? `${candidate.category}|${candidate.groupKey}` : null;
+    if (mergeKey) {
+      const existing = byGroup.get(mergeKey);
+      if (existing) {
+        existing.tabIds.push(candidate.tabId);
+        existing.candidates.push(candidate);
+        continue;
+      }
+      const row: CleanupDisplayRow = {
+        key: mergeKey,
+        category: candidate.category,
+        title: candidate.title,
+        url: candidate.url,
+        favIconUrl: candidate.favIconUrl,
+        reason: candidate.reason,
+        tabIds: [candidate.tabId],
+        candidates: [candidate],
+      };
+      byGroup.set(mergeKey, row);
+      rows.push(row);
+      continue;
+    }
+
+    rows.push({
+      key: String(candidate.tabId),
+      category: candidate.category,
+      title: candidate.title,
+      url: candidate.url,
+      favIconUrl: candidate.favIconUrl,
+      reason: candidate.reason,
+      tabIds: [candidate.tabId],
+      candidates: [candidate],
+    });
+  }
+
+  return rows;
 }

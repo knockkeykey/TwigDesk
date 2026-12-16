@@ -46,7 +46,7 @@ function setup({ saved, tabs = [], groups = [], windows = [{ id: 10, type: 'norm
       } },
       session: { get: async () => copy(session), set: async values => Object.assign(session, copy(values)) },
     },
-    tabs: { ...inert, sendMessage: async () => undefined, ...Object.fromEntries(['Created', 'Updated', 'Removed', 'Activated', 'Moved', 'Attached']
+    tabs: { ...inert, sendMessage: async () => undefined, ...Object.fromEntries(['Created', 'Updated', 'Removed', 'Activated', 'Moved', 'Attached', 'Replaced']
       .map(name => [`on${name}`, event(`tab${name}`)])), query: async filter => {
         if (filter.groupId !== undefined && browser.waitForGroupMembers) await browser.waitForGroupMembers;
         return copy(browser.tabs);
@@ -172,6 +172,51 @@ test('same-session restore maps newly assigned IDs of discarded tabs back into t
   await next.h.initialize();
   assert.deepEqual(rows(next.h), [11, 'line', 12]);
 });
+
+for (const timing of ['awake', 'wake', 'update-first', 'batch', 'replace-only']) {
+  test(`discard replacement keeps one saved slot and never auto-opens a copy (${timing})`, async () => {
+    const saved = fixture();
+    saved.tabs[1].positionPinned = true;
+    saved.tabs[3].createdFrom = { tabId: 1, title: 'source' };
+    // A deliberate same-URL copy must survive, with its own identity.
+    saved.tabs[2].url = saved.tabs[1].url;
+    const tabs = [1, 3, 2].map((id, index) => live(id, saved.tabs[id].url, index, 7, 1));
+    const env = setup({ saved, session: { tabspace_layout_session: true,
+      tabspace_recent_tabs_v2: { mru: { 1: [1, 2] } }, tabspace_close_focus_v1: { mru: { 1: [1, 2] }, active: {} } },
+      windows: [{ id: 1, type: 'normal' }], groups: [{ ...group, id: 7, windowId: 1 }], tabs });
+    if (timing !== 'wake') await env.h.initialize();
+    const replace = async oldId => {
+      const tab = tabs.find(t => t.id === oldId);
+      tab.id += 10;
+      tab.discarded = true;
+      const update = () => env.listeners.tabUpdated(tab.id, { discarded: true }, copy(tab));
+      if (timing === 'update-first') await update();
+      const replaced = env.listeners.tabReplaced(tab.id, oldId);
+      if (timing !== 'update-first' && timing !== 'replace-only') await update();
+      await replaced;
+    };
+    await Promise.all((timing === 'batch' ? [1, 3] : [1]).map(replace));
+    await env.flush();
+    assert.deepEqual(env.session.tabspace_recent_tabs_v2.mru[1], [11, 2]);
+    assert.deepEqual(env.session.tabspace_close_focus_v1.mru[1], [11, 2]);
+    const childId = timing === 'batch' ? 13 : 3;
+    for (const state of [env.h.state, env.storage.tabspace_state_v1]) {
+      assert.deepEqual(Object.keys(state.tabs).map(Number), [2, childId, 11].sort((a, b) => a - b));
+      assert.equal(state.tabs[11].discarded, true);
+      assert.equal(state.tabs[11].positionPinned, true);
+      assert.equal(state.tabs[11].manualTag.label, 'tag1');
+      assert.equal(state.tabs[2].manualTag.label, 'tag2');
+      assert.equal(state.tabs[childId].parentTabId, 11);
+      assert.equal(state.tabs[childId].createdFrom.tabId, 11);
+    }
+    assert.deepEqual(rows(env.h), [11, 'line', 2]);
+    const next = setup({ saved: copy(env.storage.tabspace_state_v1), ...env.browser });
+    await next.h.initialize();
+    await next.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+    assert.equal(next.createdTabs.length, 0);
+    assert.deepEqual(rows(next.h), [11, 'line', 2]);
+  });
+}
 
 test('ordinary same-session closes and revisits do not transfer a workspace layout to new tabs', async () => {
   const saved = fixture();
@@ -356,6 +401,140 @@ test('updates to a recovered duplicate URL do not consume a different pending ta
   await env.listeners.tabCreated(second);
   assert.deepEqual(rows(env.h), [11, 'line', 12]);
   assert.equal(env.h.state.tabs[12].manualTag.label, 'tag2');
+});
+
+test('extension reload keeps both same-name native groups with shared URLs and the original loose tab', async () => {
+  const saved = fixture();
+  saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', chromeGroupId: 8,
+    dividers: [], rootOrder: [{ kind: 'tab', tabId: 4 }] });
+  saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: 'other', manualTag: { label: 'other', tone: 'soft' } };
+  saved.tabs[5] = { ...copy(saved.tabs[1]), tabId: 5, workspaceId: null };
+  const env = setup({ saved, windows: [{ id: 1, type: 'normal' }],
+    groups: [8, 7].map(id => ({ ...group, id, windowId: 1 })),
+    tabs: [4, 1, 3, 2, 5].map((id, index) => live(id, saved.tabs[id].url, index, id === 4 ? 8 : id === 5 ? -1 : 7, 1)) });
+  await env.h.initialize();
+  assert.deepEqual(copy(env.h.state.workspaces.map(ws => ws.chromeGroupId)), [7, 8]);
+  assert.deepEqual(rows(env.h), [1, 'line', 2]);
+  assert.equal(env.h.state.tabs[3].parentTabId, 1);
+  assert.equal(env.h.state.tabs[4].manualTag.label, 'other');
+  assert.equal(env.h.state.tabs[5].workspaceId, null);
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.equal(env.createdTabs.length, 0);
+  assert.equal(env.alarms.has('tabspace_recover_workspaces'), false);
+  for (const t of Object.values(saved.tabs)) {
+    assert.equal(env.storage.tabspace_state_v1.tabs[t.tabId].workspaceId, t.workspaceId);
+  }
+});
+
+for (const alreadyDetached of [false, true]) {
+  test(`same-name groups with new IDs match complete URL counts without creating loose copies (detached=${alreadyDetached})`, async () => {
+    const saved = fixture();
+    saved.tabs[3].url = saved.tabs[1].url;
+    saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', chromeGroupId: 8,
+      dividers: [], rootOrder: [{ kind: 'tab', tabId: 4 }, { kind: 'tab', tabId: 5 }] });
+    saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: 'other' };
+    saved.tabs[5] = { ...copy(saved.tabs[2]), tabId: 5, workspaceId: 'other' };
+    const tabs = [4, 5, 1, 3, 2].map((id, index) => live(id + 10, saved.tabs[id].url, index, id > 3 ? 80 : 70));
+    if (alreadyDetached) {
+      // A previous version left the same native pages both pending and displayed as loose.
+      for (const ws of saved.workspaces) {
+        ws.chromeGroupId = null;
+        ws.recoveryTabs = Object.values(saved.tabs).filter(t => t.workspaceId === ws.id);
+      }
+      saved.tabs = Object.fromEntries(tabs.map(t => [t.id, { ...saved.tabs[t.id - 10],
+        tabId: t.id, windowId: 10, workspaceId: null, parentTabId: null }]));
+    }
+    const env = setup({ saved, groups: [{ ...group, id: 80 }, group], tabs });
+    await env.h.initialize();
+    assert.deepEqual(copy(env.h.state.workspaces.map(ws => ws.chromeGroupId)), [70, 80]);
+    assert.equal(env.h.state.tabs[13].parentTabId, 11);
+    assert.equal(env.h.state.tabs[14].workspaceId, 'other');
+    assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
+    await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+    assert.equal(env.createdTabs.length, 0);
+  });
+}
+
+for (const detached of [false, true]) {
+  test(`restart reconnects overlapping same-name groups despite redirects (detached=${detached})`, async () => {
+    const saved = fixture();
+    saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', chromeGroupId: 8,
+      dividers: [], rootOrder: [{ kind: 'tab', tabId: 4 }, { kind: 'tab', tabId: 5 }] });
+    saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: 'other' };
+    saved.tabs[5] = { ...copy(saved.tabs[2]), tabId: 5, url: 'https://other.test/', workspaceId: 'other' };
+    const tabs = [live(14, saved.tabs[4].url, 0, 80), live(15, saved.tabs[5].url, 1, 80),
+      live(11, saved.tabs[1].url, 2), live(13, 'https://child.test/?ref=restart', 3), live(12, saved.tabs[2].url, 4)];
+    if (detached) {
+      for (const ws of saved.workspaces) {
+        ws.chromeGroupId = null;
+        ws.recoveryTabs = Object.values(saved.tabs).filter(t => t.workspaceId === ws.id);
+      }
+      saved.tabs = Object.fromEntries(tabs.map(t => [t.id, { ...saved.tabs[t.id - 10], url: t.url,
+        tabId: t.id, windowId: 10, workspaceId: null, parentTabId: null }]));
+    }
+    const env = setup({ saved, groups: [{ ...group, id: 80 }, group], tabs });
+    await env.h.initialize();
+    assert.deepEqual(copy(env.h.state.workspaces.map(ws => ws.chromeGroupId)), [70, 80]);
+    for (let i = 0; i < 3; i++) await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+    assert.equal(env.createdTabs.length, 0);
+    const disk = env.storage.tabspace_state_v1;
+    assert.equal(disk.ungroupedRecoveryTabs, undefined);
+    assert.ok(disk.workspaces.every(ws => !ws.recoveryTabs));
+    assert.deepEqual(rows(env.h), [11, 'line', 12]);
+    assert.equal(disk.tabs[13].parentTabId, 11);
+    assert.equal(disk.tabs[13].manualTag.label, 'tag3');
+    assert.equal(disk.tabs[13].url, tabs[3].url);
+    assert.equal(disk.tabs[14].workspaceId, 'other');
+  });
+}
+
+for (const [before, after, expected] of [
+  ['https://docs.test/item', 'https://account.test/login?next=https%3A%2F%2Fdocs.test%2Fitem%2Fedit', true],
+  ['https://account.test/login?next=https%3A%2F%2Fdocs.test%2Fitem', 'https://docs.test/item', true],
+  ['https://docs.test/item', 'https://docs.test/user/login', true],
+  ['https://docs.test/item', 'https://docs.test/unrelated', false],
+  ['https://docs.test/item', 'https://account.test/login?next=https%3A%2F%2Fdocs.test%2Fitem2', false],
+]) {
+  test(`restart checks the redirect destination before transferring a saved slot: ${before} → ${after}`, async () => {
+    const saved = fixture();
+    saved.tabs[3].url = before;
+    const env = setup({ saved, groups: [group], tabs: [
+      live(11, saved.tabs[1].url, 0), live(13, after, 1), live(12, saved.tabs[2].url, 2)] });
+    await env.h.initialize();
+    await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+    assert.equal(env.createdTabs.length, 0);
+    assert.equal(env.h.state.tabs[13].parentTabId, expected ? 11 : null);
+    assert.equal(env.h.state.tabs[13].manualTag?.label, expected ? 'tag3' : undefined);
+    assert.equal(env.h.state.workspaces[0].recoveryTabs?.length ?? 0, expected ? 0 : 1);
+  });
+}
+
+test('two partially redirected groups need independent evidence, not just a shared majority', async () => {
+  const saved = fixture();
+  saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', chromeGroupId: 8 });
+  for (const id of [1, 2, 3]) saved.tabs[id + 3] = { ...copy(saved.tabs[id]), tabId: id + 3, workspaceId: 'other' };
+  saved.tabs[6].url = 'https://other.test/';
+  const tabs = [70, 80].flatMap(g => [live(g + 1, saved.tabs[1].url, 0, g),
+    live(g + 2, saved.tabs[2].url, 1, g), live(g + 3, 'https://redirect.test/', 2, g)]);
+  const env = setup({ saved, groups: [group, { ...group, id: 80 }], tabs });
+  await env.h.initialize();
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.deepEqual(copy(env.h.state.workspaces.map(ws => ws.chromeGroupId)), [null, null]);
+  assert.equal(env.createdTabs.length, 0);
+});
+
+test('reused group and window IDs alone never resolve identical competing layouts', async () => {
+  const saved = fixture();
+  delete saved.tabs[2]; delete saved.tabs[3];
+  saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', chromeGroupId: 8 });
+  saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: 'other' };
+  const env = setup({ saved, windows: [{ id: 1, type: 'normal' }],
+    groups: [8, 7].map(id => ({ ...group, id, windowId: 1 })),
+    tabs: [live(14, saved.tabs[1].url, 0, 8, 1), live(11, saved.tabs[1].url, 1, 7, 1)] });
+  await env.h.initialize();
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.deepEqual(copy(env.h.state.workspaces.map(ws => ws.chromeGroupId)), [null, null]);
+  assert.equal(env.createdTabs.length, 0);
 });
 
 test('same-name workspaces in different windows reconnect using their saved tabs', async () => {
@@ -816,7 +995,9 @@ test('an important operation is stopped before mutation if its safety snapshot c
 
 test('snapshot selection can include ungrouped tabs and reset widget timers without changing live settings', async () => {
   const saved = fixture();
-  saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: null, url: 'https://ungrouped.test/' };
+  saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: null, url: 'https://ungrouped.test/',
+    ungroupedDividers: { before: [], after: [{ id: 'loose-line', label: '保留' }] } };
+  saved.settings.ungroupedAppearance = { name: '收件箱', color: 'teal' };
   saved.workspaces[0].todos = [{ id: 'todo-source', title: '验收', completed: false, createdAt: 1 }];
   saved.widgets = [{ id: 'quick', type: 'quickLinks', name: '入口', color: 'blue', config: { visibleRows: 2, showLabels: true },
     links: [{ id: 'q1', title: '文档', url: 'https://doc.test/', createdAt: 1 }], createdAt: 1, updatedAt: 1 }];
@@ -833,6 +1014,11 @@ test('snapshot selection can include ungrouped tabs and reset widget timers with
   assert.notEqual(env.h.state.widgets[0].id, env.h.state.widgets[1].id);
   assert.equal(env.h.state.settings.deepseekApiKey, 'current-key');
   const copyWs = env.h.state.workspaces.find(w => w.id === result.workspaceIds[0]);
+  const looseCopy = env.h.state.workspaces.find(w => w.id === result.workspaceIds[1]);
+  assert.equal(looseCopy.name, '收件箱（恢复副本）');
+  assert.equal(looseCopy.color, 'teal');
+  assert.equal(looseCopy.dividers[0].label, '保留');
+  assert.equal(looseCopy.rootOrder[1].id, 'loose-line');
   assert.equal(copyWs.todos[0].title, '验收');
   assert.notEqual(copyWs.todos[0].id, 'todo-source');
 });

@@ -87,6 +87,25 @@ export function collectSubtreeIds(tabs: Record<number, TabNode>, rootTabId: numb
   return result;
 }
 
+/** When an ungrouped root leaves, keep its dividers in the same window and visual slot. */
+export function releaseUngroupedDividers(tabs: Record<number, TabNode>, root: TabNode, promoted: TabNode[] = []) {
+  const lines = root.ungroupedDividers;
+  if (!lines || root.workspaceId !== null || root.parentTabId !== null) return;
+  delete root.ungroupedDividers;
+  if (promoted.length) {
+    if (lines.before.length) (promoted[0].ungroupedDividers ??= { before: [], after: [] }).before.unshift(...lines.before);
+    if (lines.after.length) (promoted[promoted.length - 1].ungroupedDividers ??= { before: [], after: [] }).after.push(...lines.after);
+    return;
+  }
+  const roots = Object.values(tabs).filter(t => t.workspaceId === null && t.windowId === root.windowId && t.parentTabId === null)
+    .sort((a, b) => a.order - b.order || a.tabId - b.tabId);
+  const index = roots.indexOf(root);
+  const previous = roots[index - 1];
+  const next = roots[index + 1];
+  if (previous) (previous.ungroupedDividers ??= { before: [], after: [] }).after.push(...lines.before, ...lines.after);
+  else if (next) (next.ungroupedDividers ??= { before: [], after: [] }).before.unshift(...lines.before, ...lines.after);
+}
+
 /** Close one row while keeping its surviving children in its visual slot. */
 export function removeTabFromTree(
   tabs: Record<number, TabNode>,
@@ -101,6 +120,8 @@ export function removeTabFromTree(
       tab.workspaceId === removed.workspaceId && tab.windowId === removed.windowId)
       .sort((a, b) => a.order - b.order || a.tabId - b.tabId)
     : [];
+
+  releaseUngroupedDividers(tabs, removed, children);
 
   // Complete partial/legacy ordering before the parent disappears from the tree.
   if (workspace) {

@@ -775,3 +775,36 @@ test('partial dissolve with closure retains the surviving tabs and supports undo
   assert.equal(h.state.tabs[2].parentTabId, parent.tabId);
   assert.equal(live.size, 3);
 });
+
+test('ungrouped menu preferences and separators undo independently without changing Chrome groups', async () => {
+  const { h, live } = setup();
+  const scope = { workspaceId: null, windowId: 1 };
+  const appearance = { name: '稍后再读', color: 'teal' };
+  await h.message({ type: 'UPDATE_UNGROUPED', patch: appearance });
+  await h.message({ type: 'UNDO' });
+  assert.deepEqual(plain(h.state.settings.ungroupedAppearance), {});
+  await h.message({ type: 'REDO' });
+  assert.deepEqual(plain(h.state.settings.ungroupedAppearance), appearance);
+  const { divider } = await h.message({ type: 'ADD_DIVIDER', ...scope, label: '保留' });
+  assert.equal((await h.message({ type: 'DELETE_DIVIDER', ...scope, windowId: 2, dividerId: divider.id })).ok, false);
+  assert.equal(h.state.tabs[3].ungroupedDividers.after[0].id, divider.id);
+  await h.message({ type: 'REORDER_WORKSPACE_ITEM', ...scope, item: { kind: 'divider', id: divider.id },
+    target: { kind: 'tab', tabId: 3 }, position: 'before' });
+  assert.equal(h.state.tabs[3].ungroupedDividers.before[0].id, divider.id);
+  await h.message({ type: 'UNDO' });
+  assert.equal(h.state.tabs[3].ungroupedDividers.after[0].id, divider.id);
+  assert.equal(live.get(3).groupId, -1);
+  assert.equal(live.get(1).groupId, 7);
+});
+
+test('closing and undoing an ungrouped root preserves a single copy of its divider after promoted children', async () => {
+  const { h } = setup();
+  await h.message({ type: 'MOVE_TAB', tabId: 1, targetWorkspaceId: null, targetParentTabId: 3 });
+  const { divider } = await h.message({ type: 'ADD_DIVIDER', workspaceId: null, windowId: 1, label: '保留' });
+  await h.message({ type: 'CLOSE_TAB', tabId: 3 });
+  assert.equal(h.state.tabs[1].ungroupedDividers.after[0].id, divider.id);
+  await h.message({ type: 'UNDO' });
+  const root = h.state.tabs[h.state.tabs[1].parentTabId];
+  assert.equal(root.ungroupedDividers.after[0].id, divider.id);
+  assert.equal(h.state.tabs[1].ungroupedDividers, undefined);
+});

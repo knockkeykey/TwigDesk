@@ -14,6 +14,7 @@ type HoveredTarget =
   | null;
 
 interface QuickDropDockProps {
+  ungroupedName: string;
   draggedTab: TabNode | null;
   targets: QuickDropTarget[];
   tabCountsByWorkspace: Map<string, number>;
@@ -24,6 +25,7 @@ interface QuickDropDockProps {
 }
 
 export const QuickDropDock: React.FC<QuickDropDockProps> = ({
+  ungroupedName,
   draggedTab,
   targets,
   tabCountsByWorkspace,
@@ -97,7 +99,7 @@ export const QuickDropDock: React.FC<QuickDropDockProps> = ({
         }}
       >
         <Inbox size={12} className="quick-drop-chip-icon" />
-        <span className="quick-drop-name">未分组</span>
+        <span className="quick-drop-name">{ungroupedName}</span>
       </div>
     );
   };

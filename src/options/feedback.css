@@ -1,0 +1,50 @@
+.fb-panel { --ink: color-mix(in srgb, var(--accent-system) 78%, var(--text-primary)); font-size: 14px; }
+.fb-panel button, .fb-panel input, .fb-panel textarea { font-family: inherit; }
+.fb-panel button { cursor: pointer; }
+.fb-panel button:disabled { opacity: .5; cursor: default; }
+.fb-panel label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.fb-panel input[type=checkbox] { accent-color: var(--accent-system); width: 15px; height: 15px; }
+.fb-nav, .fb-types, .fb-row, .fb-images, .fb-record { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.fb-nav { width: fit-content; padding: 3px; border-radius: 10px; gap: 2px; margin-bottom: 16px; background: var(--bg-segmented); }
+.fb-nav button, .fb-types button { padding: 7px 14px; background: transparent; border-radius: 8px; font-size: 13px; color: var(--text-secondary); }
+.fb-nav button[aria-pressed=true] { color: var(--text-primary); background: var(--bg-segmented-active); box-shadow: var(--shadow-segmented); }
+.fb-card { background: var(--bg-surface); border-radius: 16px; padding: clamp(16px, 4vw, 28px); box-shadow: var(--shadow-sm); }
+.fb-card, .fb-card fieldset { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.fb-card fieldset { padding: 0; border: 0; margin: 0; }
+.fb-card h2 { font-size: 18px; letter-spacing: -.02em; }
+.fb-card p, .fb-card small, .fb-card time { color: var(--text-secondary); line-height: 1.65; font-size: 12px; }
+.fb-row { justify-content: space-between; }
+.fb-types button { border: 1px solid var(--border-strong); }
+.fb-types button[aria-pressed=true], .fb-badge { background: color-mix(in srgb, var(--accent-system) 8%, transparent); border-color: var(--accent-system); color: var(--ink); }
+.fb-panel .fb-field { flex-direction: column; align-items: stretch; font-weight: 500; }
+.fb-input { font-size: 14px; line-height: 1.6; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--bg-canvas); color: var(--text-primary); resize: vertical; outline: none; min-width: 0; }
+.fb-input:focus, .fb-upload:focus-within { border-color: var(--accent-system); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-system) 14%, transparent); }
+.fb-row .fb-input { flex: 1 1 190px; }
+.fb-images > div, .fb-upload { position: relative; }
+.fb-upload { overflow: hidden; }
+.fb-drop-hint { margin-right: auto; }
+.fb-card[data-dragging=true] { outline: 2px dashed var(--accent-system); outline-offset: -3px; }
+.fb-card[data-dragging=true] .fb-drop-hint { color: var(--ink); }
+.fb-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.fb-images img { width: 114px; height: 78px; border-radius: 9px; object-fit: contain; background: var(--bg-canvas); }
+.fb-images button { position: absolute; right: -4px; top: -4px; color: white; background: #38383b; display: flex; border-radius: 50%; padding: 3px; }
+.fb-link { display: inline-flex; align-items: center; padding: 5px 0; gap: 5px; font-size: 13px; background: transparent; color: var(--ink); }
+.fb-link:hover { text-decoration: underline; }
+.fb-card [role=alert], .fb-log-row[data-error=true] { color: var(--danger-system); }
+.fb-submit { border-top: 1px solid var(--border-hairline); padding-top: 16px; justify-content: flex-end; }
+.fb-submit .btn-primary { padding: 10px 19px; font-size: 14px; }
+.fb-record, .fb-log-row { border-top: 1px solid var(--border-hairline); padding: 12px 0; overflow-wrap: anywhere; }
+.fb-record > div { flex: 1; min-width: 110px; }
+.fb-badge { font-size: 12px; padding: 5px 9px; border-radius: 20px; }
+.fb-success { align-items: center; padding: 56px 16px; text-align: center; }
+.fb-success > svg { color: #218858; }
+.fb-empty { text-align: center; color: var(--text-secondary); padding: 50px 0; }
+.fb-log-row { display: grid; grid-template-columns: 158px 165px 1fr; gap: 8px; font-size: 13px; }
+.fb-card summary { cursor: pointer; }
+.fb-card pre { font-size: 12px; line-height: 1.6; padding: 12px; background: var(--bg-canvas); overflow: auto; white-space: pre-wrap; max-height: 165px; margin-top: 10px; }
+@media (max-width: 520px) {
+  .opt-tabs { gap: 12px; justify-content: space-between; }
+  .opt-tabs button { gap: 4px; font-size: 13px; }
+  .fb-nav button, .fb-types button { padding: 7px 9px; }
+  .fb-log-row { grid-template-columns: 1fr; }
+}

@@ -16,7 +16,7 @@ export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: s
   }
   return tabs.filter(tab => {
     if (extensionId && tab.url.startsWith(`chrome-extension://${extensionId}/`)) return false;
-    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.tagEmoji ||
+    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.tagEmoji || tab.ungroupedDividers ||
       tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
   });
 }
@@ -26,8 +26,22 @@ export function restoreUngroupedTabs(
   state: AppState, liveTabs: chrome.tabs.Tab[], sameBrowserSession: boolean, extensionId?: string
 ): Map<number, TabNode> {
   const pendingById = new Map((state.ungroupedRecoveryTabs ?? []).map(tab => [tab.tabId, tab]));
+  // Older builds also listed unresolved native group members as loose.
+  // A matching live ID in the recovered group is not a second missing page.
+  const grouped = new Set<number>();
+  if (!sameBrowserSession) {
+    // The current URL may already be a redirect. Check the previous loose
+    // record against the live member, not against the pre-redirect snapshot.
+    const pendingGroups = new Set(state.workspaces.filter(ws => ws.chromeGroupId !== null && ws.recoveryTabs?.length)
+      .map(ws => ws.chromeGroupId));
+    for (const tab of liveTabs) {
+      if (tab.id === undefined || tab.groupId === undefined || !pendingGroups.has(tab.groupId)) continue;
+      const previous = state.tabs[tab.id];
+      if (previous?.windowId === tab.windowId && previous.url === urlOf(tab)) grouped.add(tab.id);
+    }
+  }
   const saved = recoveryCandidates([...new Map<number, UngroupedRecoveryTab>([...pendingById.values(),
-    ...Object.values(state.tabs).filter(tab => tab.workspaceId === null)]
+    ...Object.values(state.tabs).filter(tab => tab.workspaceId === null && !grouped.has(tab.tabId))]
     .map(tab => [tab.tabId, tab])).values()], extensionId);
   const restored = new Map<number, TabNode>();
   if (!saved.length) {

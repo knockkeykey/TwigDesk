@@ -1,3 +1,4 @@
+import { remapRecentTab } from './history';
 import type { TabNode } from './types';
 
 export const CLOSE_FOCUS_STORAGE_KEY = 'tabspace_close_focus_v1';
@@ -51,6 +52,13 @@ export class TabCloseFocus {
 
   activeTab(windowId: number): number | undefined {
     return this.history.active[windowId];
+  }
+
+  replaced(oldId: number, newId: number): void {
+    remapRecentTab(this.history, oldId, newId);
+    for (const operation of this.pending.values()) {
+      if (operation.target === oldId) operation.target = newId;
+    }
   }
 
   private visit(tabId: number, windowId: number): void {

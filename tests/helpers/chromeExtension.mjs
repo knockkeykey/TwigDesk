@@ -142,8 +142,10 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
 
 export async function clickElement(page, selector, { button = 'left', modifiers = 0 } = {}) {
   const locate = hitTest => page.run((sel, hitTest) => {
-    const element = document.querySelector(sel);
-    if (!element || element.disabled) return null;
+    const target = document.querySelector(sel);
+    if (!target || target.disabled) return null;
+    // Hidden row actions have no usable hit area until the row is hovered.
+    const element = (!hitTest && target.closest('.tab-hover-actions') && target.closest('.tab-row')) || target;
     element.scrollIntoView({ block: 'center' });
     const { x, y, width, height } = element.getBoundingClientRect();
     const center = { x: x + width / 2, y: y + height / 2 };

@@ -29,7 +29,7 @@ test('edits publish immediately, persist without save, and undo/redo restore all
   const next = structuredClone(initial);
   next.theme = 'dark';
   next.dedupEnabled = true;
-  next.tagRules.find((rule) => rule.id === 'rule-ai-chat').enabled = true;
+  next.tagRules.find((rule) => rule.id === 'rule-figma').enabled = false;
   next.tagRules.reverse();
   next.smartGroupRules = [];
   editor.update(next);

@@ -481,10 +481,16 @@
 }
 
 .promo-reveal-row-actions #tab-row-1001 .tab-hover-actions {
-  display: flex !important;
-  visibility: visible;
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  margin-left: 0 !important;
+  visibility: visible !important;
   opacity: 1 !important;
   pointer-events: auto !important;
+}
+
+.promo-reveal-row-actions #tab-row-1001 .tab-hover-actions-inner {
+  transform: none !important;
 }
 
 .promo-reveal-row-actions #tab-row-1001 .tab-quick-close {
