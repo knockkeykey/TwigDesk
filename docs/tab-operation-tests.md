@@ -11,7 +11,7 @@ export CHROME_BIN="/absolute/path/to/Google Chrome for Testing"
 npm run test:main
 ```
 
-构建（含类型检查）通过后，按顺序执行逻辑测试、离线反馈与诊断、历史缺陷、日常操作、树与跨窗口、拖出新窗口、快照、原生会话恢复、无原生会话时的扩展补回。每轮写入独立的 `outputs/main-flows/<UTC 时间>/report.md` 和各项日志，终端会打印路径。构建失败时跳过后续步骤，避免误测旧产物。任一测试失败时继续运行其他独立专项，最终退出码非零。需要单独复跑新增项时使用 `npm run build && npm run test:browser:history`。
+构建（含类型检查）通过后，按顺序执行逻辑测试、AI 标题和恢复、标签配色、树卡片浓度、窄栏可读性、访问轨迹、离线反馈与诊断、历史缺陷、日常操作、树与跨窗口、拖出新窗口、快照、原生会话恢复、无原生会话时的扩展补回。每轮写入独立的 `outputs/main-flows/<UTC 时间>/report.md` 和各项日志，终端会打印路径。构建失败时跳过后续步骤，避免误测旧产物。任一测试失败时继续运行其他独立专项，最终退出码非零。需要单独复跑新增项时使用 `npm run build && npm run test:browser:history`。
 
 ## 从历史缺陷选主流程
 

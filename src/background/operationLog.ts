@@ -98,9 +98,11 @@ function counts(res: Result) {
 }
 
 let requestNumber = 0;
+export const nextTrace = () => ++requestNumber;
+export const tabAlias = (id: number) => alias('T', id);
 export function traceAction(msg: RuntimeMessage, current: () => AppState, source: LogSource) {
   const action = actionName(msg.type);
-  const trace = ++requestNumber;
+  const trace = nextTrace();
   const started = Date.now();
   const quiet = ['GET_STATE', 'LIST_SNAPSHOTS', 'GET_SNAPSHOT', 'CHECK_SNAPSHOT_IMAGES'].includes(msg.type);
   let before = '';

@@ -58,7 +58,6 @@ export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
     ungroupedAppearance: {},
-    simplifyTabTitles: true,
     recentVisitRipples: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
@@ -107,6 +106,8 @@ function isDefaultBilibiliRule(rule: TagRule): boolean {
 
 export function migrateSettings(saved: Partial<Settings>): Settings {
   const defaults = createDefaultSettings();
+  // The old local-only display switch never authorizes remote title requests.
+  const { simplifyTabTitles: _legacy, ...current } = saved as Partial<Settings> & { simplifyTabTitles?: boolean };
   const savedVersion = saved.tagRuleCatalogVersion ?? 0;
   const tagRules = Array.isArray(saved.tagRules) ? migrateTagRules(saved.tagRules) : defaults.tagRules;
   const retired = new Set<string>();
@@ -134,7 +135,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
 
   return {
     ...defaults,
-    ...saved,
+    ...current,
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
     cleanupNormalizeUrl:

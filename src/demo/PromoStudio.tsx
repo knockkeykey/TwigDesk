@@ -195,7 +195,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
         width: 360,
         rotate: -1,
         align: 'left',
-        targetSelector: '#tab-row-1001 .tab-hover-actions',
+        targetSelector: '#tab-row-1001 .tab-hover-actions-inner',
         targetEdge: 'right',
         targetOffset: [6, 0],
         fallbackTip: [870, 208],
@@ -1079,6 +1079,12 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp embedded demoMode staticState={todosLightState} />
+                  </div>
+                  {/* Show the countdown presets normally opened in a body-level portal. */}
+                  <div className="todo-quick-times promo-countdown">
+                    倒计时
+                    {['10分钟后', '半小时后', '自定义'].map(label =>
+                      <button type="button" key={label} className="time-chip" tabIndex={-1}>{label}</button>)}
                   </div>
                 </div>
 

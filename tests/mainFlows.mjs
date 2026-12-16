@@ -12,6 +12,11 @@ await mkdir(dir, { recursive: true });
 const suites = [
   ['构建与类型检查', 'build'],
   ['逻辑回归', 'test'],
+  ['AI 标题与缓存（模拟响应）', 'test:browser:titles'],
+  ['标签颜色', 'test:browser:tag-tone'],
+  ['树卡片颜色与浓度', 'test:browser:tree-colors'],
+  ['窄侧栏可读性', 'test:browser:readability'],
+  ['最近访问轨迹', 'test:browser:visits'],
   ['反馈与诊断（离线）', 'test:browser:feedback'],
   ['历史缺陷与停靠侧栏', 'test:browser:history'],
   ['日常操作', 'test:browser:daily'],

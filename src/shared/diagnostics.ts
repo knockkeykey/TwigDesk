@@ -164,6 +164,10 @@ export function failureCode(error: unknown) {
   if (/过于频繁|HTTP 429/.test(message)) return '请求限流';
   if (/^DeepSeek 接口返回|^连接失败（HTTP/.test(message)) return 'AI 接口异常';
   if (/AI 返回格式|未返回有效内容/.test(message)) return 'AI 响应无效';
+  if (/标题备份格式错误|标题快照损坏|标题缓存无效/.test(message)) return '标题数据无效';
+  if (/页面已变化或被排除/.test(message)) return '页面变化或被排除';
+  if (/请先配置密钥并确认启用/.test(message)) return '未授权或未配置密钥';
+  if (/标题缓存无法读取/.test(message)) return '标题缓存读取失败';
   if (/保存失败/.test(message)) return '保存失败';
   if (/快照/.test(message)) return '快照异常';
   if (!(error instanceof Error)) return '操作未完成';

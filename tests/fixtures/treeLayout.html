@@ -25,7 +25,7 @@
       import { setMockRuntime } from '/src/shared/runtime';
 
       let nodes = [];
-      let redraw;
+      let redraw, lift;
       const messages = [];
       function reset(depth = 8) {
         nodes = Array.from({ length: depth + 1 }, (_, index) => ({
@@ -61,7 +61,9 @@
           items: buildTabTree(nodes), workspaceId: 'review', currentWindowId: 1,
           showWindowBadge: true, windowLabelMap: new Map([[2, '窗口 2']]),
           locatedTabId: null, draggedTab: nodes.find(node => node.tabId === draggedTabId) ?? null,
-          onDragStartTab: setDraggedTabId, onDragEndTab: () => setDraggedTabId(null),
+          // Native HTML drag needs a rendered source until the browser captures it.
+          onDragStartTab: id => { lift = requestAnimationFrame(() => setDraggedTabId(id)); },
+          onDragEndTab: () => { cancelAnimationFrame(lift); setDraggedTabId(null); },
         });
         return React.createElement(TreeColorContext.Provider, {
           value: { settings: DEFAULT_TREE_COLORS, titles: displayTitles(nodes) },

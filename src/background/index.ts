@@ -1,8 +1,10 @@
+import { TITLE_CHANNEL, TITLE_REFRESH } from '../shared/tabTitles';
+import { TitleService } from './titles/service';
 import { repairGroups } from './repairGroups';
 import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { buildUngroupedRows, editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { diagnostics, failureCode, logEvent, watchErrors, type LogSource } from '../shared/diagnostics';
-import { locationOf, logGroupMatch, traceAction } from './operationLog';
+import { nextTrace, locationOf, logGroupMatch, traceAction } from './operationLog';
 import {
   chromeColorToWorkspaceColor,
   getColorSpec,
@@ -130,6 +132,7 @@ function sedentaryNotificationId(widgetId: string): string {
 }
 
 let state: AppState = createInitialState();
+const titleService = new TitleService(() => state);
 watchErrors('后台');
 logEvent('后台启动');
 if (typeof indexedDB !== 'undefined') void diagnostics('prune').catch(() => {});
@@ -836,6 +839,7 @@ function publishState(immediate = false, trigger: SaveTrigger = '立即保存'):
   state.panelOrder = normalizePanelOrder(state.panelOrder, state.workspaces, state.widgets);
   rebuildStateWindows();
   broadcast({ type: 'STATE_UPDATED', state });
+  titleService.changed();
   if (immediate) {
     if (persistTimer) clearTimeout(persistTimer);
     persistTimer = null;
@@ -2526,6 +2530,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
   if (alarm.name === ALARM_TODO_CHECK || alarm.name.startsWith(ALARM_SEDENTARY_PREFIX)) {
     ensureInitialized()
+      .then(() => titleService.changed())
       .then(() => checkSedentaryTimers())
       .catch(() => {});
   }
@@ -3200,9 +3205,15 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       await snapshotStore.delete(msg.snapshotId);
       return { ok: true };
 
-    case 'EXPORT_SNAPSHOT_BACKUP':
+    case 'EXPORT_SNAPSHOT_BACKUP': {
+      const aiTitles = typeof indexedDB !== 'undefined' ? await titleService.backup().catch(error => {
+        logEvent('AI 标题导出失败', '', true, { trace: trace.id, reason: failureCode(error) });
+        return null;
+      }) : undefined;
       return { ok: true, data: { format: 'tabspace-full-backup', version: 1,
-        exportedAt: Date.now(), current: backupData(state), history: await snapshotStore.exportRaw() } };
+        exportedAt: Date.now(), current: backupData(state), history: await snapshotStore.exportRaw(),
+        ...(aiTitles ? { aiTitles } : {}) }, titlesUnavailable: aiTitles === null };
+    }
 
     case 'IMPORT_SNAPSHOT_BACKUP': {
       if (!Array.isArray(msg.snapshots) || !msg.snapshots.every(s => parseSnapshot(s))) throw new Error('导入快照结构无效');
@@ -3210,7 +3221,11 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       const missing = new Set(await inspectStashedImages(msg.snapshots));
       await commitImageBlobs([...collectStashedImages(msg.snapshots).values()].filter(image => !missing.has(image.id)));
       const added = await snapshotStore.merge(msg.snapshots, msg.invalid);
-      return { ok: true, added, missingImages: [...missing] };
+      const titlesUnavailable = msg.aiTitles && !await titleService.restore(msg.aiTitles).then(() => true, error => {
+        logEvent('AI 标题导入失败', '', true, { trace: trace.id, reason: failureCode(error) });
+        return false;
+      });
+      return { ok: true, added, missingImages: [...missing], titlesUnavailable };
     }
 
     case 'CHECK_SNAPSHOT_IMAGES': {
@@ -4746,6 +4761,31 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const page = sender.url?.split(/[?#]/)[0];
+  const source = page?.endsWith('/sidepanel.html') ? '侧栏' : page?.endsWith('/options.html') ? '设置页' : '扩展页';
+  if (message?.type === TITLE_REFRESH) return false;
+  if (message?.type === TITLE_CHANNEL) {
+    if (!sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
+    const kind = message.action?.kind;
+    const action = typeof kind === 'string' && ['view', 'priority', 'settings', 'decline', 'pause', 'resume',
+      'cancel', 'batch', 'clear', 'clean', 'edit', 'generate', 'original', 'snapshot', 'recover', 'forgetPoints'].includes(kind)
+      ? kind : '未知';
+    const quiet = action === 'view' || action === 'priority';
+    const trace = nextTrace(), start = Date.now();
+    if (!quiet) logEvent('AI 标题操作', action, false, { source, trace, phase: '收到' });
+    ensureInitialized().then(() => titleService.command(message.action))
+      .then(view => {
+        if (!quiet) logEvent('AI 标题操作', action + ' · 记录 ' + view?.cached + ' · 快照 ' + view?.points.length,
+          false, { source, trace, phase: '完成', durationMs: Date.now() - start });
+        sendResponse({ ok: true, view });
+      })
+      .catch(error => {
+        const reason = failureCode(error);
+        logEvent('AI 标题操作', action, true, { source, trace, reason, phase: '执行', durationMs: Date.now() - start });
+        sendResponse({ ok: false, error: '标题操作未完成，请检查密钥、页面状态和本地存储后重试' });
+      });
+    return true;
+  }
   if (message?.type === 'CONTENT_DOM_RULES_CHANGED' && sender.tab?.id) {
     ensureInitialized()
       .then(async () => {
@@ -4790,8 +4830,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'REPAIR_GROUPS' && !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
-  const page = sender.url?.split(/[?#]/)[0];
-  const source = page?.endsWith('/sidepanel.html') ? '侧栏' : page?.endsWith('/options.html') ? '设置页' : '扩展页';
   handleMessage(message as RuntimeMessage, source)
     .then((res) => sendResponse(res))
     .catch((err) => sendResponse({ ok: false, error: String(err) }));

@@ -73,10 +73,12 @@ async function scenario(id, name, action) {
   running = null;
 }
 async function address(name) {
-  const focused = await key('CmdOrCtrl+L');
-  const tree = focused.snapshot?.treeText || '';
-  assert.match(tree, /The focused UI element is \d+ text field.*(?:地址和搜索栏|Address and search bar)/i,
-    'address field focus must be observable before typing');
+  // macOS may return an accessibility snapshot before Chrome reports the focus change.
+  await until(async () => {
+    const focused = await key('CmdOrCtrl+L');
+    return /The focused UI element is \d+ text field.*(?:地址和搜索栏|Address and search bar)/i
+      .test(focused.snapshot?.treeText || '');
+  }, 'address field focus must be observable before typing', 5000);
   await gui('type-text', ['--text', fixture.url(name)]);
   await gui('press-key', ['--key', 'Return']);
 }

@@ -926,6 +926,16 @@
   zoom: 0.85;
 }
 
+.promo-real-todos .promo-countdown {
+  flex: none;
+  justify-content: center;
+  padding: 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .promo-real-todos .todo-quick-times button,
 .promo-real-todos .time-chip-bound {
   flex-shrink: 0;

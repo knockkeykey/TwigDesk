@@ -66,7 +66,7 @@ export function UngroupedHeader({
             />
           </>
         )}
-        <WorkspaceMoreButton
+        <WorkspaceMoreButton titleTarget={target}
           open={menuOpen}
           setOpen={setMenuOpen}
           color={color}

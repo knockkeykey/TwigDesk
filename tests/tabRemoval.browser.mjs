@@ -51,6 +51,9 @@ const settle = async () => {
 const ids = () => page.evaluate(() => [...document.querySelectorAll('[data-tree-motion^="tab:"]')]
   .map(element => Number(element.dataset.treeMotion.slice(4))));
 const checks = [];
+// Capture layout after the workspace entrance scale has settled.
+await page.evaluate(() => Promise.allSettled(document.getAnimations()
+  .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished)));
 const before = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-tree-motion]')]
   .map(row => [row.dataset.treeMotion, { x: row.getBoundingClientRect().x, y: row.getBoundingClientRect().y }])));
 console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-removal-before.png',

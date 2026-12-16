@@ -150,7 +150,15 @@ try {
   const setting = selector => clickElement(options, '#tree-colors ' + selector);
   await until(() => options.run(() => !!document.querySelector('#tree-colors')), 'color settings');
   assert.equal(await options.run(() => !!document.querySelector('#tree-colors [aria-label="显示左侧彩色竖线"]')), false);
-  await setting('[aria-label="背景颜色浓度"] button:nth-child(2)');
+  const opacity = value => until(() => panel.run(expected =>
+    document.querySelector('.tree-list')?.style.getPropertyValue('--tree-card-opacity') === expected, value), value);
+  await opacity('33%');
+  await setting('input[aria-label="树卡片底色浓度"]');
+  await opacity('50%');
+  await setting('[aria-label="恢复树卡片底色浓度默认值"]');
+  await opacity('33%');
+  await setting('input[aria-label="树卡片底色浓度"]');
+  await opacity('50%');
   await setting('[aria-label="色块间距"] button:nth-child(3)');
   await until(() => panel.run(() => !!document.querySelector('[data-tree-spacing=loose][data-tree-intensity=soft]')), 'appearance');
   await setting('[aria-label="自动分配颜色"]');
@@ -171,6 +179,7 @@ try {
       root('reading')?.autoTreeColor === 'green' && await color(root('mail').tabId) === 'blue' &&
       await color(root('trending').tabId) === 'purple';
   }, 'colors after Chrome restart', 20000);
+  await opacity('50%');
   console.log('PASS automatic and manual colors after browser restart');
 } finally {
   await browser?.close({ graceful: false });

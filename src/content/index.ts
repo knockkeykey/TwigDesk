@@ -1,3 +1,4 @@
+import { readTitleContext } from './titleContext';
 import { showTabDragPreview } from './tabDragPreview';
 
 interface DomRuleInput {
@@ -74,6 +75,10 @@ if (!window.__tabspaceContentLoaded) {
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'READ_TITLE_CONTEXT') {
+      sendResponse({ url: location.href, fields: readTitleContext(message.sources) });
+      return false;
+    }
     if (message?.type === 'EVAL_DOM_RULES' && Array.isArray(message.rules)) {
       watchedRules = message.rules as DomRuleInput[];
       domObserver.disconnect();

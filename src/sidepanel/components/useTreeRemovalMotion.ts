@@ -6,7 +6,6 @@ type RowSnapshot = {
   element: HTMLElement;
   x: number;
   y: number;
-  width: number;
   height: number;
   opacity: string;
   backgroundLeft: string;
@@ -48,6 +47,21 @@ export function treeLayoutKey(rows: WorkspaceTreeRow[], forceExpanded: boolean, 
     rows
       .map((row) => (row.kind === 'tab' ? tabKey(row.item) : `divider:${row.divider.id}`))
       .join('|');
+}
+
+// A workspace enters with a scale animation. CSS transforms and ghost coordinates
+// are in local pixels, while getBoundingClientRect includes the ancestor scale.
+function treeGeometry(tree: HTMLElement) {
+  const bounds = tree.getBoundingClientRect();
+  const scale = bounds.width && tree.offsetWidth ? bounds.width / tree.offsetWidth : 1;
+  return {
+    height: bounds.height / scale,
+    row(element: HTMLElement) {
+      const rect = element.getBoundingClientRect();
+      return { x: (rect.left - bounds.left) / scale, y: (rect.top - bounds.top) / scale,
+        height: rect.height / scale };
+    },
+  };
 }
 
 export function useTreeRemovalMotion(
@@ -93,19 +107,15 @@ export function useTreeRemovalMotion(
     heightAnimRef.current = null;
     for (const snapshot of previous.current.values()) snapshot.motion?.animation.cancel();
 
-    const bounds = tree.getBoundingClientRect();
-    const nextHeight = bounds.height;
+    const geometry = treeGeometry(tree);
+    const nextHeight = geometry.height;
     const current = new Map<string, RowSnapshot>();
     for (const element of tree.querySelectorAll<HTMLElement>('[data-tree-motion]')) {
       if (dragLayout && element.closest('.is-lifted')) continue;
-      const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       current.set(element.dataset.treeMotion!, {
         element,
-        x: rect.left - bounds.left,
-        y: rect.top - bounds.top,
-        width: rect.width,
-        height: rect.height,
+        ...geometry.row(element),
         opacity: style.opacity,
         backgroundLeft: style.getPropertyValue('--row-bg-left'),
       });
@@ -212,7 +222,7 @@ export function useTreeRemovalMotion(
         Object.assign(ghost.style, {
           left: `${start.x}px`,
           top: `${start.y}px`,
-          width: `${snapshot.width}px`,
+          width: `calc(100% - ${snapshot.x}px)`,
           height: `${snapshot.height}px`,
           opacity: snapshot.opacity,
         });
@@ -375,16 +385,10 @@ export function useTreeRemovalMotion(
     if (!tree) return;
     const observer = new ResizeObserver(() => {
       if (running.current.size) return;
-      const bounds = tree.getBoundingClientRect();
-      prevHeightRef.current = bounds.height;
+      const geometry = treeGeometry(tree);
+      prevHeightRef.current = geometry.height;
       for (const snapshot of previous.current.values()) {
-        const rect = snapshot.element.getBoundingClientRect();
-        Object.assign(snapshot, {
-          x: rect.left - bounds.left,
-          y: rect.top - bounds.top,
-          width: rect.width,
-          height: rect.height,
-        });
+        Object.assign(snapshot, geometry.row(snapshot.element));
       }
     });
     observer.observe(tree);

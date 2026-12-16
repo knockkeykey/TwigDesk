@@ -1,6 +1,6 @@
 # TabSpace 隐私政策 / Privacy Policy
 
-最后更新 / Last updated: 2026-12-14
+最后更新 / Last updated: 2026-12-17
 
 ## 1. 用途 / Purpose
 
@@ -61,6 +61,16 @@ AI organization requires your own DeepSeek API key and sends organization reques
 
 Page-heading assistance is enabled by default and can be disabled in settings. When enabled, it reads a suitable `h1` or description/title metadata from non-discarded root tabs (up to 80 characters) and includes it in the request; it does not send full page bodies. “Test connection” authenticates with your API key to request DeepSeek's model list without sending workspace content. The key is stored in local settings and used to authenticate directly to DeepSeek. DeepSeek handles received data under its own terms and privacy policy.
 
+### 可选 AI 标题精简 / Optional AI tab titles
+
+确认启用后，扩展使用你的 API Key 直接连接 DeepSeek，按实际调用计费。默认自动处理当前和新打开的网页，也可仅手动处理。默认开启的 10 项来源包括网页原标题、域名与部分路径、搜索词、主副标题、摘要与分享信息、网站专属信息、正文片段、工作区名称、父级网页标题和已有标签。可分别关闭或排除域名。所选内容可能涉及邮件、对话或内部文档。每页最多发送 600 字符的网页信息，另附命名偏好和生成指令，不发送完整网页。无痕窗口及浏览器内部页面不参与。
+
+标题设置、页面指纹、短标题、锁定状态、处理队列和使用统计保存在独立的本机 IndexedDB。闲置 AI 缓存最多保留 5,000 条，超过 90 天自动清理。清空缓存保留手动标题与锁定。本机另存最近 5 份标题快照，含标题、页面指纹、偏好、排除名单及锁定状态。清理或清空缓存不会删除这些副本，可在「标题快照」中删除全部快照。完整备份包含当前标题记录及偏好，不包含历史标题快照、队列、调用授权或 API Key。
+
+After you confirm activation, TabSpace sends requests directly to DeepSeek using your API key. Usage charges may apply. Processing covers existing and new pages automatically by default, with a manual mode available. You can exclude domains or switch off any of ten default sources: original title, domain and partial path, search terms, headings, metadata, site-specific details, text excerpts, workspace name, parent title and labels. These may include email, chat or internal document content. Each page contributes up to 600 characters, plus shared instructions and naming preferences. Full pages, incognito windows and internal browser pages are excluded.
+
+A separate local IndexedDB holds preferences, page fingerprints, titles, locks, queued jobs and usage counts. Automatic cleanup retains up to 5,000 idle AI records for up to 90 days. Clearing the cache preserves manual titles and locks. The five most recent local title snapshots retain titles, page fingerprints, preferences, exclusions and locks. Clearing the cache leaves these copies intact. You can delete them in Title snapshots. Full backups include current title records and preferences, excluding title snapshot history, jobs, authorization and API keys.
+
 ## 4. 权限用途 / Permissions
 
 | 权限 / Permission | 用途 / Use |
@@ -72,7 +82,7 @@ Page-heading assistance is enabled by default and can be disabled in settings. W
 | `sessions` | 识别和恢复最近关闭的标签页，衔接工作区树形关系与分类。Identify and restore recently closed tabs and reconnect workspace hierarchy and categories. |
 | `alarms`, `notifications` | 调度并显示待办、倒计时和休息提醒。Schedule and display task, countdown, and break reminders. |
 | `favicon` | 通过 Chrome 接口显示站点图标。Display site icons through Chrome's API. |
-| `scripting`, `http://*/*`, `https://*/*` | 在允许访问的 HTTP/HTTPS 页面运行随扩展打包的内容脚本，用于网页文字规则、路由变化和全屏事件检测。内容脚本默认匹配 HTTP/HTTPS 页面；仅在存在匹配的已启用 DOM 规则时读取页面文字。Run bundled content scripts on permitted HTTP/HTTPS pages for DOM tagging, route changes, and fullscreen events. Scripts match HTTP/HTTPS pages by default; page text is inspected for applicable enabled DOM rules, or headings/descriptions for user-initiated AI organization when heading assistance is enabled. |
+| `scripting`, `http://*/*`, `https://*/*` | 在允许访问的 HTTP/HTTPS 页面运行随扩展打包的内容脚本，用于网页文字规则、路由变化和全屏事件检测。还可按启用的 DOM 规则、AI 整理和 AI 标题设置读取指定网页信息。Run bundled scripts on permitted HTTP/HTTPS pages for route and fullscreen changes, DOM rules and selected page context for enabled AI features. |
 
 ## 5. 保留、导出与删除 / Retention, export, and deletion
 

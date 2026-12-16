@@ -43,7 +43,7 @@ try {
         size: dot.width, aligned: Math.abs(center(point) - center(row)) < 1 };
     }));
     assert.deepEqual(lines.map(l => l.dash), ['4px, 4.5px', '0px, 4px']);
-    assert.deepEqual(lines.map(l => l.width), ['1.4px', '1.4px']);
+    assert.deepEqual(lines.map(l => l.width), ['1.2px', '1.2px']);
     assert.deepEqual(lines.map(l => l.size), ['6px', '6px']);
     const current = await panel.run(() => {
       const dot = getComputedStyle(document.querySelector('.visit-point[data-rank="0"] .visit-dot'));

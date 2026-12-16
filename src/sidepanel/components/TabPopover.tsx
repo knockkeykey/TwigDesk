@@ -29,7 +29,12 @@ export const TabPopover: React.FC<{
       }
       popup.style.left = `${Math.max(8, Math.min(rect.right - popup.offsetWidth, window.innerWidth - popup.offsetWidth - 8))}px`;
       const below = rect.bottom + 4;
-      const fitsBelow = below + popup.offsetHeight <= window.innerHeight - 8;
+      const lowerRoom = window.innerHeight - below - 8;
+      const upperRoom = rect.top - 12;
+      const naturalHeight = popup.scrollHeight + popup.offsetHeight - popup.clientHeight;
+      const fitsBelow = lowerRoom >= naturalHeight || (actionMenu && lowerRoom >= upperRoom);
+      // A long menu should scroll instead of covering the trigger on short panels.
+      if (actionMenu) popup.style.maxHeight = Math.max(0, fitsBelow ? lowerRoom : upperRoom) + 'px';
       popup.dataset.placement = fitsBelow ? 'bottom' : 'top';
       popup.style.top = `${Math.max(8, Math.min(
         fitsBelow ? below : rect.top - popup.offsetHeight - 4,
@@ -49,7 +54,7 @@ export const TabPopover: React.FC<{
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };
-  }, [anchor, autoFocus]);
+  }, [anchor, autoFocus, actionMenu]);
 
   useEffect(() => {
     const popup = ref.current;

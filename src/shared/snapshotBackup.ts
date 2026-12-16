@@ -1,3 +1,4 @@
+import type { TitleBackup } from './tabTitles';
 import { createInitialState } from './storage';
 import { isStateBackup } from './stateBackup';
 import { parseSnapshot, redactBackup, backupData, type Snapshot, type SnapshotData } from './snapshots';
@@ -8,6 +9,7 @@ export interface FullSnapshotBackup {
   exportedAt: number;
   current: SnapshotData;
   history: unknown;
+  aiTitles?: TitleBackup;
   stashedImageData?: Record<string, string>;
   missingImages?: string[];
 }
@@ -26,7 +28,7 @@ async function identity(value: unknown): Promise<string> {
 
 // Run before remapping image IDs so repeated imports retain a stable identity.
 export async function normalizeSnapshotBackup(payload: unknown): Promise<{
-  snapshots: Snapshot[]; invalid: unknown[]; stashedImageData?: Record<string, string>;
+  snapshots: Snapshot[]; invalid: unknown[]; aiTitles?: TitleBackup; stashedImageData?: Record<string, string>;
 }> {
   const safe = redactBackup(payload);
   if (safe && typeof safe === 'object' && 'format' in safe && !isFullSnapshotBackup(safe)) throw new Error('不支持的备份格式或版本');
@@ -55,5 +57,5 @@ export async function normalizeSnapshotBackup(payload: unknown): Promise<{
     await add({ id: `ss_import_${key}`, importKey: key, createdAt: Date.now(), reason: 'imported', label: '旧版备份中的数据', data });
     if (!snapshots.length) throw new Error('旧版备份结构无效');
   }
-  return { snapshots, invalid, stashedImageData: (safe as any).stashedImageData };
+  return { snapshots, invalid, ...(isFullSnapshotBackup(safe) && safe.aiTitles ? { aiTitles: safe.aiTitles } : {}), stashedImageData: (safe as any).stashedImageData };
 }

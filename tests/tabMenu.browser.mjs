@@ -26,6 +26,8 @@ await page.evaluate(() => {
   document.body.append(input);
   input.focus();
 });
+await page.evaluate(() => window.treeReview.reset(12));
+await page.waitForSelector('#tab-row-112');
 await page.hover('#tab-row-100');
 await page.hover('#tab-row-100 button[aria-label="更多操作"]');
 await page.waitForTimeout(300);
@@ -43,8 +45,9 @@ assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role=
 await page.mouse.move(410, 590);
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => document.querySelectorAll('.tab-popover').length), 1, 'Pointer leave keeps the clicked menu open');
-await page.hover('#tab-row-108');
-await page.hover('#tab-row-108 button[aria-label="更多操作"]');
+// The expanded menu covers row 108. Exercise a visible trigger below it.
+await page.hover('#tab-row-200');
+await page.hover('#tab-row-200 button[aria-label="更多操作"]');
 assert.equal(await page.evaluate(() => document.querySelector('#tab-row-100 button[aria-label="更多操作"]').getAttribute('aria-expanded')), 'true', 'Hovering another trigger does not switch menus');
 await page.click('#tab-row-100 button[aria-label="更多操作"]');
 await noMenu();
@@ -53,6 +56,8 @@ await page.keyboard.press('Escape');
 await noMenu();
 console.log('PASS: hover does not open or switch menus; click opens, focuses and toggles; pointer leave keeps it open');
 
+await page.evaluate(() => window.treeReview.reset());
+await page.waitForFunction(() => !document.querySelector('.tree-list.is-removing'));
 for (const [key, expected] of [
   ['s', { type: 'CREATE_SIBLING_TAB', sourceTabId: 100 }],
   ['c', { type: 'CREATE_CHILD_TAB', parentTabId: 100 }],

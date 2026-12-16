@@ -120,7 +120,7 @@ await page.fill('.tag-input', '已保存');
 await page.keyboard.press('Enter');
 assert.equal(await page.evaluate(() => document.querySelector('iframe').contentWindow.treeReview.getNodes().find(node => node.tabId === 108).manualTag.label), '已保存');
 await openMenu(108);
-await page.click('#tab-row-100 .tab-title');
+await page.click('#tab-row-200 .tab-title');
 assert.equal(await page.evaluate(() => document.querySelector('iframe').contentDocument.querySelector('.tab-popover')), null, 'Outside click dismisses');
 checks.push('keyboard + outside dismissal + live tag preview/cancel/save + viewport clamping');
 
@@ -178,7 +178,7 @@ await page.dragAndDrop('#tab-row-100 .tab-title', '#tab-row-108', {
 assert.equal(await page.evaluate(() => document.querySelector('iframe').contentWindow.treeReview.messages.length), 0,
   'An ancestor cannot be nested into its own subtree');
 await page.dragAndDrop('#tab-row-108 .tab-title', '#tab-row-108', {
-  sourcePosition: { x: 10, y: 5 }, targetPosition: { x: -46, y: 29 }, force: true,
+  sourcePosition: { x: 10, y: 5 }, targetPosition: { x: -36, y: 29 }, force: true,
 });
 dragMessage = await page.evaluate(() => document.querySelector('iframe').contentWindow.treeReview.messages.at(-1));
 assert.equal(dragMessage.type, 'REORDER_WORKSPACE_ITEM');
@@ -190,13 +190,15 @@ await page.evaluate(() => {
   frame.style.height = '320px';
 });
 await openMenu(108);
+await page.evaluate(() => Promise.allSettled(document.querySelector('iframe').contentDocument
+  .querySelector('.tab-popover').getAnimations().map(a => a.finished)));
 const flip = await page.evaluate(() => {
   const w = document.querySelector('iframe').contentWindow;
   const popup = w.document.querySelector('.tab-popover').getBoundingClientRect();
   const anchor = w.document.querySelector('#tab-row-108 button[aria-label="更多操作"]').getBoundingClientRect();
-  return { fits: popup.top >= 0 && popup.bottom <= w.innerHeight, above: popup.bottom <= anchor.top };
+  return { top:popup.top, bottom:popup.bottom, anchor:anchor.top, fits: popup.top >= 0 && popup.bottom <= w.innerHeight, above: popup.bottom <= anchor.top };
 });
-assert(flip.fits && flip.above, 'Bottom-row menu flips above its anchor');
+assert(flip.fits && flip.above, JSON.stringify(flip));
 await page.keyboard.press('Escape');
 await page.evaluate(() => {
   const frame = document.querySelector('iframe');
@@ -234,7 +236,7 @@ for (const width of [220, 320, 420]) {
     const link = doc.querySelector('.tab-origin-links g');
     return { aligned: source.getBoundingClientRect().left === sibling.getBoundingClientRect().left,
       linked: link.dataset.sourceTab === '100' && link.dataset.targetTab === '200',
-      compact: sibling.offsetHeight === 30 && source.offsetHeight === 32,
+      compact: sibling.offsetHeight === 33 && source.offsetHeight === 35,
       noCaption: !sibling.textContent.includes('来自'),
       titleWidth: sibling.querySelector('.tab-title').clientWidth };
   });

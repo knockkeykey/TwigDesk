@@ -73,7 +73,8 @@ for (const width of [220, 320, 420]) {
     const sample = async ids => {
       window.playingReview.setPlaying(ids);
       const frames = [];
-      for (let i = 0; i < 30; i++) { await frame(); frames.push(positions()); }
+      const start = performance.now();
+      do { await frame(); frames.push(positions()); } while (performance.now() - start < 600);
       return frames;
     };
     return { idle, enter: await sample([10]), exit: await sample([]) };

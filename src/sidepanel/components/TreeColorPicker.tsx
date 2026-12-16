@@ -8,6 +8,8 @@ import { TabPopover } from './TabPopover';
 export const TreeColorContext = React.createContext<{
   settings: typeof DEFAULT_TREE_COLORS;
   titles?: Map<number, string>;
+  titleView?: import('../../shared/tabTitles').TitleView;
+  runTitle?: (action: import('../../shared/tabTitles').TitleAction) => Promise<boolean>;
   search?: ReturnType<typeof indexTreeRoots>;
 }>({ settings: DEFAULT_TREE_COLORS });
 

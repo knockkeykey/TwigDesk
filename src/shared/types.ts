@@ -245,7 +245,6 @@ export interface SmartGroupRule {
 }
 
 export interface Settings {
-  simplifyTabTitles?: boolean;
   treeColors?: TreeColorSettings;
   ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
@@ -466,7 +465,7 @@ export type RuntimeMessage = (
   | { type: 'IMPORT_STATE'; payload: unknown }
   | { type: 'EXPORT_STATE' }
   | { type: 'EXPORT_SNAPSHOT_BACKUP' }
-  | { type: 'IMPORT_SNAPSHOT_BACKUP'; snapshots: import('./snapshots').Snapshot[]; invalid?: unknown[] }
+  | { type: 'IMPORT_SNAPSHOT_BACKUP'; aiTitles?: import('./tabTitles').TitleBackup; snapshots: import('./snapshots').Snapshot[]; invalid?: unknown[] }
   | { type: 'RENAME_SNAPSHOT'; snapshotId: string; label: string }
   | { type: 'DELETE_SNAPSHOT'; snapshotId: string }
   | { type: 'CHECK_SNAPSHOT_IMAGES'; snapshotId: string; workspaceIds: string[] }

@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { getDomainLabel } from '../../shared/url';
 import { TabPopover } from './TabPopover';
 
-export function TabDetails({ anchor, title, url, path, notes, onClose }: {
+export function TabDetails({ anchor, title, url, path, notes, onClose, display, custom }: {
   anchor: HTMLElement;
   title: string;
+  display?: string;
+  custom?: boolean;
   url: string;
   path: string;
   notes: string[];
@@ -31,7 +33,7 @@ export function TabDetails({ anchor, title, url, path, notes, onClose }: {
   return (
     <TabPopover anchor={anchor} role="tooltip" label={title} autoFocus={false}
       className="tab-details" onClose={onClose}>
-      <strong>{title}</strong>
+      {display ? <><strong>{display}</strong><span>{custom ? '自定义标题' : 'AI 精简'} · 原始标题</span><span>{title}</span></> : <strong>{title}</strong>}
       {domain && <bdi>{domain}</bdi>}
       {url && url !== title && <span className="tab-details-url"><bdi>{url}</bdi></span>}
       {notes.map(note => <span key={note}>{note}</span>)}

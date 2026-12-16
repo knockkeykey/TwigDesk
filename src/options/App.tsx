@@ -1,3 +1,4 @@
+import { AiTitleSettings } from './AiTitleSettings';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
 import {
   clampPercent,
@@ -56,6 +57,7 @@ function categoryFromHash(hash: string): SettingsCategory | null {
     case 'organize-rules':
     case 'smart-groups':
       return 'organize';
+    case 'ai-titles':
     case 'ai-organize':
       return 'ai';
     case 'snapshots':
@@ -311,7 +313,7 @@ export const App: React.FC = () => {
   const handleExport = async () => {
     try {
       await editor.current?.flush();
-      const res = await sendMessage<{ ok: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
+      const res = await sendMessage<{ ok: boolean; titlesUnavailable?: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
       if (!res?.ok) throw new Error('无法读取工作区数据');
       const backup = await exportImageBackup(res.data, true);
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -321,7 +323,7 @@ export const App: React.FC = () => {
       a.download = `tabspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      flashStatus(backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
+      flashStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
     } catch (error) { flashStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`, 0); }
   };
 
@@ -333,17 +335,17 @@ export const App: React.FC = () => {
       const prepared = await prepareImageBackup<typeof normalized>(normalized, true);
       stagedIds = prepared.stagedIds;
       await editor.current?.flush();
-      const res = await sendMessage<{ ok: boolean; error?: string; added?: number; missingImages?: string[] }>({
-        type: 'IMPORT_SNAPSHOT_BACKUP', snapshots: prepared.payload.snapshots, invalid: prepared.payload.invalid,
+      const res = await sendMessage<{ ok: boolean; error?: string; added?: number; titlesUnavailable?: boolean; missingImages?: string[] }>({
+        type: 'IMPORT_SNAPSHOT_BACKUP', aiTitles: prepared.payload.aiTitles, snapshots: prepared.payload.snapshots, invalid: prepared.payload.invalid,
       });
       if (!res?.ok) throw new Error(res?.error || '备份导入失败');
       setPendingImport(null);
-      flashStatus(`备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
+      flashStatus(res.titlesUnavailable ? '工作区备份导入成功，但 AI 标题未能导入' : `备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
     } catch (error) {
       flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`, 0);
     } finally {
       if (stagedIds.length) try {
-        const res = await sendMessage<{ ok: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
+        const res = await sendMessage<{ ok: boolean; titlesUnavailable?: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
         if (res.ok) {
           const retained = collectStashedImages(res.data);
           await deleteImageBlobs(stagedIds.filter(id => !retained.has(id)));
@@ -402,7 +404,7 @@ export const App: React.FC = () => {
     { id: 'general', label: '常规与外观', Icon: SlidersHorizontal },
     { id: 'tags', label: '自动标签', Icon: Tag, badge: settings ? `${enabledTagCount}` : undefined },
     { id: 'organize', label: '整理与分组', Icon: FolderKanban, badge: settings ? `${enabledGroupCount}` : undefined },
-    { id: 'ai', label: 'AI 整理', Icon: Sparkles },
+    { id: 'ai', label: 'AI 整理与标题', Icon: Sparkles },
     { id: 'backup', label: '快照与备份', Icon: HardDrive },
   ];
 
@@ -530,18 +532,6 @@ export const App: React.FC = () => {
                             </button>
                           ))}
                         </div>
-                      </div>
-
-                      <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">智能精简网页标题</div>
-                          <div className="opt-row-desc">在侧栏隐藏常见网站标题中的重复信息，悬停可查看完整标题。搜索仍使用原标题。</div>
-                        </div>
-                        <button type="button" role="switch" aria-label="智能精简网页标题"
-                          aria-checked={settings.simplifyTabTitles !== false}
-                          className={`apple-switch ${settings.simplifyTabTitles !== false ? 'on' : ''}`}
-                          onClick={() => changeSettings({ ...settings, simplifyTabTitles: settings.simplifyTabTitles === false })}
-                        />
                       </div>
 
                       <div className="opt-row opt-side-panel-position">
@@ -868,10 +858,12 @@ export const App: React.FC = () => {
 
                       <div className="opt-privacy-note">
                         <strong>隐私说明：</strong>
-                        仅发送当前工作区根标签的标题、精简站点与路由、已有标签、子树摘要及待办锚点；绝不读取网页正文，自动剔除 URL 参数与 Token。
+                        此处的工作区整理仅发送当前工作区根标签的标题、精简站点与路由、已有标签、子树摘要及待办锚点；绝不读取网页正文，自动剔除 URL 参数与 Token。
                       </div>
                     </div>
                   </section>
+                  <AiTitleSettings hasKey={Boolean(settings.deepseekApiKey?.trim())}
+                    flush={async () => { await editor.current?.flush(); }} />
                 </div>
 
                 {/* Category 5: Snapshots & Local Backup */}

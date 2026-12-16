@@ -319,7 +319,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             onToggleUseAi={onToggleUseAiOrganize}
             onOpenAiSettings={onOpenAiSettings}
           />
-          <WorkspaceMoreButton
+          <WorkspaceMoreButton titleTarget={{ workspaceId: workspace.id }}
             open={menuOpen || forceMenuOpen}
             setOpen={setMenuOpen}
             color={workspace.color}

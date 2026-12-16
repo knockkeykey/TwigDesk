@@ -45,7 +45,9 @@ import { QuickDropDock, type QuickDropTarget } from './components/QuickDropDock'
 import { PlayingTabsButton } from './components/PlayingTabsButton';
 import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
-import { displayTitles } from '../shared/tabTitles';
+import { displayTitles, pageIdentity, type TitleView } from '../shared/tabTitles';
+import { useAiTitles, titleCommand } from '../shared/useAiTitles';
+import { TitleProgress } from './components/TitleProgress';
 import {
   clampPercent,
   DEFAULT_ORIGIN_RAIL_OPACITY,
@@ -76,7 +78,9 @@ function toChineseNumeral(n: number): string {
   return String(n);
 }
 
-function matchesTabQuery(node: TabNode, q: string): boolean {
+function matchesTabQuery(node: TabNode, q: string, view?: TitleView): boolean {
+  const row = view?.rows[node.tabId];
+  if (row && pageIdentity(node) === row.identity && [row.ai, row.custom].some(t => t?.toLowerCase().includes(q))) return true;
   if (node.title.toLowerCase().includes(q)) return true;
   if (node.url.toLowerCase().includes(q)) return true;
   const tag = getEffectiveTag(node);
@@ -536,20 +540,41 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
-  const titles = useMemo(() => state && state.settings.simplifyTabTitles !== false
-    ? displayTitles(Object.values(state.tabs)) : undefined, [state]);
+  const { view: titleView, run: runTitle, error: titleError } = useAiTitles(
+    Boolean(state) && !staticState && !demoMode && !isMockRuntimeActive());
+  const titles = useMemo(() => state ? displayTitles(Object.values(state.tabs), titleView) : undefined, [state, titleView]);
   const treeColors = useMemo(() => ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
-    titles,
+    titles, titleView, runTitle,
     search: isSearching && state ? indexTreeRoots(state.tabs) : undefined,
-  }), [isSearching, state, titles]);
+  }), [isSearching, state, titles, titleView, runTitle]);
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el || !titleView?.config.enabled || titleView.progress.done === titleView.progress.total) return;
+    let timer: number;
+    const report = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const bounds = el.getBoundingClientRect();
+        const ids = [...el.querySelectorAll<HTMLElement>('.tab-row[id]')].filter(row => {
+          const r = row.getBoundingClientRect();
+          return r.bottom > bounds.top && r.top < bounds.bottom && r.height;
+        }).map(row => Number(row.id.slice('tab-row-'.length)));
+        void titleCommand({ kind: 'priority', ids }).catch(() => {});
+      }, 90);
+    };
+    report();
+    el.addEventListener('scroll', report);
+    return () => { clearTimeout(timer); el.removeEventListener('scroll', report); };
+  }, [titleView?.config.enabled, titleView?.progress.total, titleView?.progress.done, viewedWindowId, normalizedQuery]);
 
   const ungroupedName = state?.settings.ungroupedAppearance?.name || '未分组';
   const ungroupedColor = state?.settings.ungroupedAppearance?.color ?? 'blue';
   const scopedUngroupedTabs = useMemo(() => {
     if (isSearching) {
       const matched = ungroupedName.toLowerCase().includes(normalizedQuery)
-        ? ungroupedTabs : ungroupedTabs.filter((t) => matchesTabQuery(t, normalizedQuery));
+        ? ungroupedTabs : ungroupedTabs.filter((t) => matchesTabQuery(t, normalizedQuery, titleView));
       if (currentWindowId !== null && isMultiWindow) {
         return [...matched].sort((a, b) => {
           const aRank = a.windowId === currentWindowId ? 0 : 1;
@@ -563,7 +588,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       return ungroupedTabs.filter((t) => t.windowId === viewedWindowId);
     }
     return ungroupedTabs;
-  }, [ungroupedTabs, ungroupedName, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
+  }, [titleView, ungroupedTabs, ungroupedName, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
 
   type RenderPanelItem =
     | {
@@ -605,7 +630,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           const nameMatched = ws.name.toLowerCase().includes(normalizedQuery);
           const matchedTabs = nameMatched
             ? allWsTabs
-            : allWsTabs.filter((t) => matchesTabQuery(t, normalizedQuery));
+            : allWsTabs.filter((t) => matchesTabQuery(t, normalizedQuery, titleView));
           const todoMatched = ws.todos.some((td) =>
             td.title.toLowerCase().includes(normalizedQuery)
           );
@@ -658,7 +683,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     }
 
     return result;
-  }, [state, tabsByWorkspace, scopedUngroupedTabs.length, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
+  }, [titleView, state, tabsByWorkspace, scopedUngroupedTabs.length, isSearching, normalizedQuery, viewedWindowId, currentWindowId, isMultiWindow]);
 
   const visibleWorkspaces = useMemo(() => {
     const allWs = state?.workspaces ?? [];
@@ -1445,6 +1470,8 @@ export const App: React.FC<SidePanelAppProps> = ({
         />
       </div>
 
+      <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={Boolean(state?.settings.deepseekApiKey?.trim())}
+        settings={() => openExtensionPage('options.html#ai-titles')} />
       {!demoMode && <button type="button" className="sp-feedback" title="反馈与诊断"
         onClick={() => openExtensionPage('options.html#feedback')}>
         <MessageSquarePlus size={14} />反馈与诊断

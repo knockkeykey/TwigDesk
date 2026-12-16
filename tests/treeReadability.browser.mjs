@@ -14,13 +14,9 @@ try {
   await vite.listen();
   browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile);
   const options = await browser.page('options.html');
-  const toggle = '[aria-label="智能精简网页标题"]';
-  await until(() => options.run(sel => document.querySelector(sel)?.ariaChecked === 'true', toggle), 'default enabled');
-  for (const enabled of [false, true]) {
-    await clickElement(options, toggle);
-    await until(() => options.run(async value => (await chrome.storage.local.get('tabspace_state_v1'))
-      .tabspace_state_v1?.settings.simplifyTabTitles === value, enabled), 'setting persistence');
-  }
+  await until(() => options.run(() => !!document.querySelector('#ai-titles input[type=checkbox]')), 'title settings ready');
+  assert.equal(await options.run(() => document.querySelectorAll('#ai-titles .title-source-group [aria-checked=true]').length), 10);
+  assert.equal(await options.run(() => document.querySelector('[aria-label="智能精简网页标题"]')), null);
   const url = vite.resolvedUrls.local[0] + 'tests/fixtures/treeLayout.html';
   const { targetId } = await browser.cdp('Target.createTarget', { url });
   const page = await browser.attach(targetId);
@@ -65,7 +61,7 @@ try {
       const rect = title.getBoundingClientRect();
       return [rect.x + 6, rect.y + 6];
     });
-    assert.equal(await run(() => document.querySelector('#tab-row-108 .tab-title').textContent), 'ArcMD · Proof that native apps can be fast');
+    assert.equal(await run(() => document.querySelector('#tab-row-108 .tab-title').textContent), 'Ciao1019/ArcMD: Proof that native apps can be fast · GitHub');
     await move(x, y);
     await delay(220);
     assert.equal(await run(() => !!document.querySelector('[role=tooltip]')), false);
@@ -98,7 +94,11 @@ try {
       bubbles: true, cancelable: true, dataTransfer, clientX, clientY,
     }));
     drag(row, 'dragstart');
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    const deadline = performance.now() + 2000;
+    while (!row.parentElement.querySelector('.tab-row-drag-gutter')) {
+      if (performance.now() > deadline) throw new Error('Outdent gutter did not mount');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
     const gutter = row.parentElement.querySelector('.tab-row-drag-gutter');
     drag(gutter, 'dragover');
     drag(gutter, 'drop');
@@ -122,7 +122,7 @@ try {
     treeReview.updateNode(200, { title: '镜头运动标注分镜提示词 - Google 搜索', url: 'https://www.google.com/search?q=storyboard' });
   });
   await until(() => run(() => !document.querySelector('#tab-row-108, .tree-list.is-removing')), 'short tree');
-  assert.equal(await run(() => document.querySelector('#tab-row-200 .tab-title').textContent), '镜头运动标注分镜提示词');
+  assert.equal(await run(() => document.querySelector('#tab-row-200 .tab-title').textContent), '镜头运动标注分镜提示词 - Google 搜索');
   await move(108, 86);
   await until(() => run(() => document.querySelector('[role=tooltip] strong')?.textContent.startsWith('Ciao1019')), 'repository title');
   await delay(180);
