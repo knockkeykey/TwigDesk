@@ -10,6 +10,7 @@
   --bg-header: rgba(245, 245, 247, 0.84);
   --bg-segmented: rgba(118, 118, 128, 0.12);
   --bg-segmented-active: #ffffff;
+  --tree-color-scheme: light;
 
   --text-primary: #1d1d1f;
   --text-secondary: #6e6e73;
@@ -64,6 +65,7 @@
   --bg-header: rgba(22, 22, 24, 0.84);
   --bg-segmented: rgba(118, 118, 128, 0.24);
   --bg-segmented-active: #3a3a3c;
+  --tree-color-scheme: dark;
 
   --text-primary: #f5f5f7;
   --text-secondary: #a1a1a6;
@@ -99,6 +101,7 @@
     --bg-header: rgba(22, 22, 24, 0.84);
     --bg-segmented: rgba(118, 118, 128, 0.24);
     --bg-segmented-active: #3a3a3c;
+    --tree-color-scheme: dark;
 
     --text-primary: #f5f5f7;
     --text-secondary: #a1a1a6;

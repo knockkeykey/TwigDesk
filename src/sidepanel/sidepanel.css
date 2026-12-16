@@ -386,35 +386,28 @@
   box-shadow: 0 0 0 2px rgba(var(--ws-rgb), 0.2);
 }
 
-.ungrouped-card.is-dragging-ws,
-.ws-card.is-dragging-ws {
-  opacity: 0.45;
+.sp-shell.is-grabbing, .sp-shell.is-grabbing * {
+  cursor: grabbing !important;
 }
 
-.ungrouped-card.ws-drop-before::before,
-.ws-card.ws-drop-before::before,
-.ungrouped-card.ws-drop-after::after,
-.ws-card.ws-drop-after::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  height: 2.5px;
-  border-radius: 99px;
-  background: var(--accent-system);
-  box-shadow: 0 0 0 2px var(--bg-canvas);
-  pointer-events: none;
-  z-index: 10;
+.sp-content:has(> .is-dragging-ws) {
+  overflow-anchor: none;
 }
 
-.ungrouped-card.ws-drop-before::before,
-.ws-card.ws-drop-before::before {
-  top: -6px;
+.sp-content > .is-dragging-ws {
+  display: none;
 }
 
-.ungrouped-card.ws-drop-after::after,
-.ws-card.ws-drop-after::after {
-  bottom: -6px;
+.panel-drop-indicator {
+  flex: none;
+  border: 1.5px dashed rgba(var(--ws-rgb), 0.8);
+  border-radius: var(--radius-card);
+  background: rgba(var(--ws-rgb), 0.06);
+  transition: opacity var(--motion-fast) var(--ease-out);
+}
+
+@starting-style {
+  .panel-drop-indicator { opacity: 0.2; }
 }
 
 .ws-header {
@@ -448,7 +441,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  gap: 6px;
   height: 20px;
   border-radius: 5px;
   color: var(--ws-ink);
@@ -459,6 +452,11 @@
   background: rgba(var(--ws-rgb), 0.12);
 }
 
+.ws-folder {
+  color: var(--ws-accent);
+  flex-shrink: 0;
+}
+
 .ws-icon {
   display: inline-flex;
   align-items: center;
@@ -467,18 +465,35 @@
   flex-shrink: 0;
 }
 
-.ws-collapse-btn + .ws-icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--ws-accent);
-  color: white;
+.ws-folder-back {
+  fill: color-mix(in srgb, var(--ws-accent) 68%, #17213c);
 }
 
-.ws-collapse-btn + .ws-icon svg {
-  width: 12px;
-  height: 12px;
-  stroke-width: 2.3;
+.ws-folder-paper {
+  fill: color-mix(in srgb, var(--ws-accent) 24%, white);
+}
+
+.ws-folder-back,
+.ws-folder-cover {
+  transform-origin: 24px 216px;
+}
+
+[aria-expanded="true"] > .ws-folder .ws-folder-back {
+  transform: scaleX(0.88);
+}
+
+[aria-expanded="true"] > .ws-folder .ws-folder-paper {
+  transform: translateY(-16px);
+}
+
+[aria-expanded="true"] > .ws-folder .ws-folder-cover {
+  transform: skewX(-28deg) scale(0.9, 0.67);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ws-folder > * {
+    transition: transform var(--motion-spatial) var(--ease-standard);
+  }
 }
 
 .ws-collapse-btn[aria-expanded="true"] ~ .ws-count {
@@ -486,7 +501,7 @@
 }
 
 .ws-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text-primary);
@@ -543,7 +558,9 @@
     padding-inline: 6px;
   }
 
-  .ws-header .ws-header-left {
+  .ws-header .ws-header-left,
+  .ws-header .ws-collapse-btn,
+  .ungrouped-header .ungrouped-title {
     gap: 2px;
   }
 
@@ -567,13 +584,9 @@
 }
 
 @container (max-width: 250px) {
-  .ws-collapse-btn ~ .ws-icon {
+  .ws-collapse-btn .disclosure-chevron,
+  .ungrouped-title .disclosure-chevron {
     display: none;
-  }
-
-  .ws-collapse-btn {
-    background: rgba(var(--ws-rgb), 0.12);
-    margin-right: 3px;
   }
 }
 
@@ -652,10 +665,14 @@
 /* Tree Structure */
 .tree-list {
   position: relative;
-  --tree-row-height: 28px;
+  color-scheme: var(--tree-color-scheme);
+  --tree-row-height: 30px;
+  --tree-path: color-mix(in srgb, var(--ws-accent) 70%, transparent);
   --tree-row-padding: 6px;
   --tree-chevron-size: 15px;
   --tree-toggle-center: calc(var(--tree-row-padding) + var(--tree-chevron-size) / 2);
+  --tree-color-gap: 8px;
+  --tree-color-strength: 0%;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -670,8 +687,6 @@
 }
 
 .tree-removal-ghost .tab-hover-actions {
-  grid-template-columns: 0fr;
-  margin-left: calc(var(--tab-row-gap) * -1);
   opacity: 0;
   visibility: hidden;
 }
@@ -685,26 +700,88 @@
   container: tab-branch / inline-size;
 }
 
-.tree-children {
-  position: relative;
-  margin-left: var(--tree-indent, 16px);
+/* A single background per root, with no changes to indentation or drag coordinates. */
+.tree-list[data-tree-spacing="compact"] { --tree-color-gap: 2px; }
+.tree-list[data-tree-spacing="loose"] { --tree-color-gap: 10px; }
+.tree-list[data-tree-intensity="soft"] { --tree-color-strength: 10%; }
+.tree-list[data-tree-intensity="strong"] { --tree-color-strength: 23%; }
+
+.tree-list > .tree-branch + [data-tree-root],
+.tree-list > [data-tree-root] + .tree-branch,
+.tree-list > .tree-branch + [data-tree-color],
+.tree-list > [data-tree-color] + .tree-branch {
+  margin-top: calc(var(--tree-color-gap) - 1px);
 }
 
-.tree-children::before {
+.tree-branch[data-tree-color] {
+  --tree-base: light-dark(color-mix(in srgb, var(--tree-tint) 60%, var(--bg-surface)),
+    color-mix(in srgb, var(--tree-accent) 6%, var(--bg-surface)));
+  --ws-tree-line: color-mix(in srgb, var(--tree-accent) 55%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tree-accent) var(--tree-color-strength), var(--tree-base));
+}
+
+/* A filtered-out parent can leave several consecutive matches from one tree. */
+.tree-list > .tree-branch[data-tree-continued] {
+  margin-top: -1px;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.tree-branch:has(+ [data-tree-continued]) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.tree-color-label { padding: 5px 8px; color: var(--text-secondary); font-size: 11px; }
+
+.tree-branch[data-tree-root] > :is(.tab-row, .tab-drop-area) {
+  height: 32px;
+}
+
+.tree-branch[data-tree-root] > .tab-row .tab-title {
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.tree-children {
+  --tree-child-inset: calc(var(--tree-toggle-center) - var(--tree-indent) + 4.5px);
+  --guide-x: calc(var(--tree-toggle-center) - var(--tree-indent) - 0.5px);
+  position: relative;
+  margin-left: var(--tree-indent);
+}
+
+.tree-children > .tree-branch {
+  --branch-gap: 0px;
+  --guide-color: var(--ws-tree-line);
+}
+
+/* Padding keeps the parent guide continuous across branch boundaries. */
+.tree-children > .tree-branch:has(> .tree-children) + .tree-branch,
+.tree-children > .tree-branch + .tree-branch:has(> .tree-children) {
+  --branch-gap: 4px;
+  padding-top: var(--branch-gap);
+}
+
+.tree-children > .tree-branch:not(:last-child)::before {
   content: "";
   position: absolute;
-  /* The guide belongs to the parent's toggle, including its row padding. */
-  left: calc(var(--tree-toggle-center) - var(--tree-indent, 16px) - 0.5px);
-  top: 2px;
+  left: var(--guide-x);
+  top: 0;
   bottom: 0;
   width: 1px;
-  border-radius: 1px;
-  background: var(--ws-tree-line);
+  background: var(--guide-color);
   pointer-events: none;
 }
 
-.tree-children:not(:has(> .tree-branch:last-child > .tree-children))::before {
-  bottom: calc(var(--tree-row-height) / 2);
+.tree-children > .tree-branch:has(~ .tree-branch .tab-row:is(:hover, :focus-visible)) {
+  --guide-color: var(--tree-path);
+}
+
+.tree-children > .tree-branch:has(.tab-row:is(:hover, :focus-visible)) > .tab-row::before {
+  border-color: var(--tree-path);
+}
+
+.tree-branch:has(> .tree-children .tab-row:is(:hover, :focus-visible)) > .tab-row:not(.is-active)::after {
+  background: rgba(var(--ws-rgb), .045);
 }
 
 .tab-row {
@@ -724,32 +801,65 @@
 }
 
 .tree-children > .tree-branch > .tab-row {
-  --row-bg-left: max(0px, calc(var(--tree-toggle-center) - var(--tree-indent, 16px) + 4.5px));
+  --row-bg-left: var(--tree-child-inset);
 }
 
-.tab-row.is-drag-source {
-  opacity: 0.38;
-  background: var(--bg-segmented);
+/* Keep the drag source mounted for dragend, but take its whole branch out of flow. */
+.tree-branch.is-lifted {
+  position: absolute;
+  width: 100%;
+  visibility: hidden;
+  pointer-events: none;
 }
 
+.tree-branch.is-lifted .tab-hover-actions,
+.tree-branch.is-lifted > .tree-children {
+  display: none;
+}
+
+.tab-drop-area {
+  position: absolute;
+  inset: var(--branch-gap, 0px) 0 auto;
+  height: var(--tree-row-height);
+  z-index: 3;
+}
+
+/* Pulling left from the original position still promotes a nested tab. */
+.is-lifted > .tab-drop-area > .tab-row-drag-gutter {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.panel-drag-preview,
 .tab-drag-preview {
   position: fixed;
   inset: 0 auto auto 0;
   z-index: 2147483647;
   pointer-events: none;
+  transform-origin: var(--grab-x) var(--grab-y);
+  translate:
+    clamp(6px, var(--pointer-x) - var(--grab-x), var(--preview-right, 100vw) - 100% - 6px)
+    clamp(4px, var(--pointer-y) - var(--grab-y), 100vh - 100% - 4px);
+  will-change: translate;
+  box-shadow: var(--shadow-popover);
+}
+
+.panel-drag-preview {
+  border-radius: var(--radius-card);
+  background: linear-gradient(var(--ws-bg-tint), transparent), var(--bg-surface);
+}
+
+.tab-drag-preview {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
   width: min(216px, var(--preview-right, 100vw) - 20px);
-  translate: clamp(10px, var(--pointer-x) - 50%, var(--preview-right, 100vw) - 100% - 10px) var(--preview-y);
   padding: 9px 12px;
   border-radius: 11px;
   color: var(--accent-system);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-popover);
   font-weight: 500;
-  will-change: translate;
 }
 
 .sp-body-row:has(.quick-drop-dock) .tab-drag-preview:not(.is-detaching) {
@@ -954,19 +1064,24 @@
 .tree-children > .tree-branch > .tab-row::before {
   content: "";
   position: absolute;
-  left: calc(var(--tree-toggle-center) - var(--tree-indent, 16px));
-  top: calc(50% - 0.5px);
-  /* Stop at the child's toggle edge; compressed levels must not cross the icon. */
-  width: max(0px, calc(var(--tree-indent, 16px) - var(--tree-chevron-size) / 2));
-  height: 1px;
-  border-radius: 0 1px 1px 0;
-  background: var(--ws-tree-line);
+  left: var(--guide-x);
+  top: calc(-1 * var(--branch-gap));
+  width: max(1px, calc(var(--tree-indent) - 7px));
+  height: calc(50% + var(--branch-gap) + 0.5px);
+  border-left: 1px solid var(--ws-tree-line);
+  border-bottom: 1px solid var(--ws-tree-line);
+  border-bottom-left-radius: 4px;
   pointer-events: none;
 }
 
-.tree-children > .tree-branch > .tab-row.is-active::before {
-  width: max(0px, calc(var(--row-bg-left) - (var(--tree-toggle-center) - var(--tree-indent, 16px)) - 1px));
-  opacity: 0.65;
+/* Keep the last bend visible on leaves, even at compressed depths. */
+.tree-children > .tree-branch > .tab-row:has(.tab-chevron-spacer)::before {
+  width: calc(var(--tree-indent) + 4px);
+}
+
+.tree-children > .tree-branch > .tab-row:has(.tab-chevron)::before {
+  height: min(calc(50% + var(--branch-gap) + .5px),
+    calc(50% + var(--branch-gap) + var(--tree-indent) - 7px));
 }
 
 .tab-row:hover::after {
@@ -975,16 +1090,15 @@
 
 .tab-row.is-active::after {
   background: var(--ws-active-bg);
-  box-shadow: inset 0 0 0 1px var(--ws-active-border);
 }
 
 .tab-row.is-active:hover::after {
   background: var(--ws-active-hover-bg);
 }
 
-.tab-row.is-active .tab-title {
+.tree-branch > .tab-row.is-active .tab-title {
   font-weight: 600;
-  color: var(--text-primary);
+  color: color-mix(in srgb, var(--ws-accent) 45%, var(--text-primary));
 }
 
 .tab-row.is-active .tab-favicon-fallback {
@@ -1006,13 +1120,12 @@
   background: var(--bg-surface-hover);
 }
 
-/* Sleeping/discarded tab: semi-transparent only, no icon */
-.tab-row.is-discarded {
-  opacity: 0.46;
+.tree-branch > .tab-row.is-discarded:not(:hover, :focus-within, .is-active) .tab-title {
+  color: light-dark(#71717a, #aaaab4);
 }
 
-.tab-row.is-discarded:hover {
-  opacity: 0.78;
+.tab-row.is-discarded:not(:hover, :focus-within, .is-active) :is(.tab-favicon, .tab-favicon-fallback) {
+  filter: grayscale(.85);
 }
 
 .tab-row.drag-over-tab::after {
@@ -1028,63 +1141,46 @@
   z-index: 2;
 }
 
-/* Depth-aware drop insertion line with leading dot (●━━━━━━━━) */
+/* A running tree height animation must not squeeze the new slot. */
+.tree-list:has(.tab-drop-indicator) {
+  min-height: max-content;
+}
+
 .tab-drop-indicator {
-  position: absolute;
-  right: 6px;
-  height: 2px;
-  border-radius: 99px;
-  background: var(--ws-accent);
-  pointer-events: none;
-  z-index: 8;
-  transition: left 0.1s ease;
+  position: relative;
+  z-index: 4;
+  height: var(--tree-row-height);
+  border: 1.5px dashed rgba(var(--ws-rgb), 0.8);
+  border-radius: var(--radius-row);
+  background: rgba(var(--ws-rgb), 0.06);
+  transition: opacity var(--motion-fast) var(--ease-out);
 }
 
-.tab-drop-indicator.is-before {
-  top: -1px;
+@starting-style {
+  .tab-drop-indicator { opacity: 0.2; }
 }
 
-.tab-drop-indicator.is-after {
-  bottom: -1px;
-}
-
-.tab-drop-indicator::before {
+/* Include the one-pixel gaps between root rows in the drop area. */
+.tree-list > .tab-drop-indicator::after {
   content: "";
   position: absolute;
-  left: -3px;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ws-accent);
-  box-shadow: 0 0 0 1.5px var(--bg-surface);
-  transform: translateY(-50%);
+  inset: -2.5px 0;
 }
 
-.tree-divider-row.drop-before::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  top: -1px;
-  height: 2px;
-  border-radius: 99px;
-  background: var(--ws-accent);
-  pointer-events: none;
-  z-index: 5;
+.tree-children > .tab-drop-indicator {
+  margin-left: var(--tree-child-inset);
 }
 
-.tree-divider-row.drop-after::before {
+/* Connect the preview to the same guide as a real child row. */
+.tree-children > .tab-drop-indicator::before {
   content: "";
   position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 99px;
-  background: var(--ws-accent);
+  right: 100%;
+  top: calc(50% - 0.5px);
+  width: 5.5px;
+  height: 1px;
+  background: var(--ws-tree-line);
   pointer-events: none;
-  z-index: 5;
 }
 
 /* Markdown-style Workspace Divider */
@@ -1187,6 +1283,10 @@
   flex-shrink: 0;
 }
 
+.tab-row:not(:hover, :focus-within) .tab-chevron {
+  opacity: .7;
+}
+
 .tab-chevron:hover {
   background: rgba(var(--ws-rgb), 0.14);
 }
@@ -1199,16 +1299,16 @@
 }
 
 .tab-favicon {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 4px;
   flex-shrink: 0;
   object-fit: contain;
 }
 
 .tab-favicon-fallback {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 4px;
   flex-shrink: 0;
   display: inline-flex;
@@ -1224,108 +1324,63 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-primary);
 }
 
+.tab-row .tab-title {
+  color: light-dark(#303136, #e5e5ea);
+}
+
 .tab-status-icon {
+  width: 16px;
+  height: 16px;
+  justify-content: center;
   color: var(--ws-accent);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
 }
 
+/* Zero-width anchor immediately after the title. Keep badges and tags outside the overlay. */
+.tab-row > :is(.tab-position-pin, .tab-window-badge) {
+  order: 1;
+}
+
 .tab-hover-actions {
-  display: grid;
-  grid-template-columns: 0fr;
-  align-items: center;
+  position: relative;
+  width: 0;
   flex-shrink: 0;
   margin-left: calc(var(--tab-row-gap) * -1);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition:
-    grid-template-columns var(--motion-normal) var(--ease-out),
-    margin-left var(--motion-normal) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out),
-    visibility 0s linear var(--motion-normal);
+  transition: opacity var(--motion-fast) ease-out, visibility 0s linear var(--motion-fast);
 }
 
 .tab-hover-actions-inner {
+  position: absolute;
+  right: 0;
+  top: -11px;
   display: flex;
-  align-items: center;
   gap: 1px;
-  min-width: 0;
-  overflow: hidden;
-  transform: translateX(6px) scale(0.94);
-  transform-origin: right center;
-  transition: transform var(--motion-normal) var(--ease-out);
+  width: max-content;
 }
 
-.tab-row:focus-within .tab-hover-actions,
-.tab-row.has-popover .tab-hover-actions {
-  grid-template-columns: 1fr;
-  margin-left: 0;
+.tab-row:is(:hover, :focus-within, .has-popover) .tab-hover-actions {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition:
-    grid-template-columns var(--motion-normal) var(--ease-out),
-    margin-left var(--motion-normal) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out),
-    visibility 0s linear 0s;
+  transition-delay: 0s;
 }
 
-.tab-row:focus-within .tab-hover-actions-inner,
-.tab-row.has-popover .tab-hover-actions-inner {
-  transform: translateX(0) scale(1);
+.tab-row:is(:hover, :focus-within, .has-popover) .tab-title {
+  --action-space: 45px;
+  mask-image: linear-gradient(to left, transparent var(--action-space), black calc(var(--action-space) + 14px));
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .tab-row:hover .tab-hover-actions {
-    grid-template-columns: 1fr;
-    margin-left: 0;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition:
-      grid-template-columns var(--motion-normal) var(--ease-out),
-      margin-left var(--motion-normal) var(--ease-out),
-      opacity var(--motion-fast) var(--ease-out),
-      visibility 0s linear 0s;
-  }
-
-  .tab-row:hover .tab-hover-actions-inner {
-    transform: translateX(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tab-hover-actions {
-    transition:
-      opacity var(--motion-fast) ease-out,
-      visibility 0s linear var(--motion-fast);
-  }
-
-  .tab-row:focus-within .tab-hover-actions,
-  .tab-row.has-popover .tab-hover-actions {
-    transition:
-      opacity var(--motion-fast) ease-out,
-      visibility 0s linear 0s;
-  }
-
-  .tab-hover-actions-inner {
-    transform: none;
-    transition: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) and (hover: hover) and (pointer: fine) {
-  .tab-row:hover .tab-hover-actions {
-    transition:
-      opacity var(--motion-fast) ease-out,
-      visibility 0s linear 0s;
-  }
+.tab-row:has(.tab-hover-actions-inner > :nth-child(4)) .tab-title {
+  --action-space: 91px;
 }
 
 .tab-row:focus-visible,
@@ -1439,6 +1494,7 @@
 
 @container tab-branch (max-width: 190px) {
   .tab-quick-close { display: none; }
+  .tree-branch .tab-row:is(:hover, :focus-within, .has-popover) .tab-title { --action-space: 22px; }
   .tab-row { --tab-row-gap: 4px; }
 }
 
@@ -1496,6 +1552,33 @@
   max-height: calc(100vh - 16px);
   overflow-y: auto;
   right: auto;
+}
+
+.tab-popover.tab-details {
+  width: min(316px, calc(100vw - 16px));
+  gap: 4px;
+  padding: 12px;
+  pointer-events: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.tab-details > * { flex-shrink: 0; }
+.tab-details strong { color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.tab-details > bdi { font-weight: 600; }
+/* Preserve the entire title. Let long paths and URLs use remaining viewport space. */
+.tab-details-url, .tab-details-path {
+  flex-shrink: 1;
+  min-height: 1.45em;
+  overflow: hidden;
+}
+.tab-details-path {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 6px;
+  margin-top: 2px;
 }
 
 .popover-divider {
@@ -2490,7 +2573,8 @@
   color: var(--ws-ink);
 }
 
-.ungrouped-title .disclosure-chevron {
+.ungrouped-title .disclosure-chevron,
+.ws-collapse-btn .disclosure-chevron {
   width: 20px;
   flex-shrink: 0;
 }

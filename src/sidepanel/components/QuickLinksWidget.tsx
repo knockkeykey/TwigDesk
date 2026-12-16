@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { sendMessage } from '../../shared/runtime';
 import type {
-  PanelItemRef,
   QuickLinkItem,
   QuickLinksWidget as QuickLinksWidgetType,
   TabNode,
@@ -128,19 +127,9 @@ interface QuickLinksWidgetProps {
   widget: QuickLinksWidgetType;
   allTabs: Record<number, TabNode>;
   draggedTabId: number | null;
-  draggedPanelItem: PanelItemRef | null;
-  dropPosition: 'before' | 'after' | null;
+  isDraggingSelf: boolean;
   canDrag?: boolean;
   onDragEndTab: () => void;
-  onDragStartPanelItem: (item: PanelItemRef) => void;
-  onDragEndPanelItem: () => void;
-  onDragOverPanelItem: (target: PanelItemRef, position: 'before' | 'after') => void;
-  onDragLeavePanelItem: (target: PanelItemRef) => void;
-  onDropPanelItem: (
-    source: PanelItemRef,
-    target: PanelItemRef,
-    position: 'before' | 'after'
-  ) => void;
   onShowToast: (text: string) => void;
 }
 
@@ -150,15 +139,9 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
   widget,
   allTabs,
   draggedTabId,
-  draggedPanelItem,
-  dropPosition,
+  isDraggingSelf,
   canDrag = true,
   onDragEndTab,
-  onDragStartPanelItem,
-  onDragEndPanelItem,
-  onDragOverPanelItem,
-  onDragLeavePanelItem,
-  onDropPanelItem,
   onShowToast,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -533,14 +516,8 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           </button>
         </>
       }
-      draggedPanelItem={draggedPanelItem}
-      dropPosition={dropPosition}
+      isDraggingSelf={isDraggingSelf}
       canDrag={canDrag}
-      onDragStartPanelItem={onDragStartPanelItem}
-      onDragEndPanelItem={onDragEndPanelItem}
-      onDragOverPanelItem={onDragOverPanelItem}
-      onDragLeavePanelItem={onDragLeavePanelItem}
-      onDropPanelItem={onDropPanelItem}
       onExternalDragOver={handleExternalDragOver}
       onExternalDragLeave={handleExternalDragLeave}
       onExternalDrop={handleExternalDrop}

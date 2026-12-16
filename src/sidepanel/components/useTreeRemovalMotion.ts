@@ -41,32 +41,38 @@ function collectTabInfo(
   });
 }
 
+export function treeLayoutKey(rows: WorkspaceTreeRow[], forceExpanded: boolean, indent: number) {
+  const tabKey = (item: TreeTabItem): string =>
+    `${item.node.tabId}:${item.node.collapsed}[${item.children.map(tabKey).join(',')}]`;
+  return `${forceExpanded}:${indent}:` +
+    rows
+      .map((row) => (row.kind === 'tab' ? tabKey(row.item) : `divider:${row.divider.id}`))
+      .join('|');
+}
+
 export function useTreeRemovalMotion(
   treeRef: RefObject<HTMLDivElement>,
   rows: WorkspaceTreeRow[],
-  forceExpanded: boolean,
+  structure: string,
   indent: number,
-  motionEnabled = true
+  motionEnabled = true,
+  dragLayout = ''
 ): void {
   const previous = useRef(new Map<string, RowSnapshot>());
   const prevCollapsed = useRef(new Map<number, boolean>());
+  const previousDragLayout = useRef('');
   const prevIndent = useRef(indent);
   const prevHeightRef = useRef<number | null>(null);
   const heightAnimRef = useRef<Animation | null>(null);
   const hasHydrated = useRef(false);
   const running = useRef(new Map<Animation, () => void>());
 
-  const tabKey = (item: TreeTabItem): string =>
-    `${item.node.tabId}:${item.node.collapsed}[${item.children.map(tabKey).join(',')}]`;
-  const structure =
-    `${forceExpanded}:${indent}:` +
-    rows
-      .map((row) => (row.kind === 'tab' ? tabKey(row.item) : `divider:${row.divider.id}`))
-      .join('|');
-
   useLayoutEffect(() => {
     const tree = treeRef.current;
     if (!tree) return;
+
+    const dragChanged = dragLayout !== previousDragLayout.current;
+    previousDragLayout.current = dragLayout;
 
     // Continue from the on-screen position when a second change interrupts a move.
     const position = (snapshot: RowSnapshot) => {
@@ -91,6 +97,7 @@ export function useTreeRemovalMotion(
     const nextHeight = bounds.height;
     const current = new Map<string, RowSnapshot>();
     for (const element of tree.querySelectorAll<HTMLElement>('[data-tree-motion]')) {
+      if (dragLayout && element.closest('.is-lifted')) continue;
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       current.set(element.dataset.treeMotion!, {
@@ -175,7 +182,23 @@ export function useTreeRemovalMotion(
       }
     }
 
-    if (removed.length && canAnimate) {
+    if (dragChanged && canAnimate) {
+      // Only move the rows that are making room. A temporary lift is not a deletion.
+      if (!reduceMotion) {
+        for (const [, snapshot, dx, dy] of moved) {
+          const animation = play(
+            snapshot.element,
+            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+            { duration: 200, easing: MOTION_EASE_OUT, fill: 'backwards' }
+          );
+          snapshot.motion = { animation, dx, dy };
+        }
+      }
+      for (const [, snapshot] of added) {
+        play(snapshot.element, [{ opacity: 0 }, { opacity: snapshot.opacity }],
+          { duration: 140, easing: MOTION_EASE_OUT });
+      }
+    } else if (removed.length && canAnimate) {
       // Exact removal contract: responsive ease-out ghost dismissal + staged FLIP for surviving rows.
       removed.forEach(([key, snapshot], index) => {
         const ghost = snapshot.element.cloneNode(true) as HTMLElement;
@@ -345,7 +368,7 @@ export function useTreeRemovalMotion(
     prevCollapsed.current = collapsedMap;
     prevIndent.current = indent;
     prevHeightRef.current = nextHeight;
-  }, [structure, motionEnabled]);
+  }, [structure, motionEnabled, dragLayout]);
 
   useLayoutEffect(() => {
     const tree = treeRef.current;

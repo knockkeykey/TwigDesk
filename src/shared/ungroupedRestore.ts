@@ -16,7 +16,7 @@ export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: s
   }
   return tabs.filter(tab => {
     if (extensionId && tab.url.startsWith(`chrome-extension://${extensionId}/`)) return false;
-    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.tagEmoji || tab.ungroupedDividers ||
+    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.treeColor || tab.tagEmoji || tab.ungroupedDividers ||
       tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
   });
 }

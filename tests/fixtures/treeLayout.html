@@ -2,6 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>TabSpace 树形侧栏回归场景（模拟数据）</title>
     <style>
@@ -16,6 +17,9 @@
       import { createRoot } from 'react-dom/client';
       import '/src/styles/tokens.css';
       import '/src/sidepanel/sidepanel.css';
+      import { TreeColorContext } from '/src/sidepanel/components/TreeColorPicker';
+      import { DEFAULT_TREE_COLORS } from '/src/shared/treeColors';
+      import { displayTitles } from '/src/shared/tabTitles';
       import { TabTree } from '/src/sidepanel/components/TabTree';
       import { buildTabTree } from '/src/shared/tree';
       import { setMockRuntime } from '/src/shared/runtime';
@@ -53,12 +57,15 @@
         const [, update] = React.useState(0);
         const [draggedTabId, setDraggedTabId] = React.useState(null);
         redraw = () => update(value => value + 1);
-        return React.createElement(TabTree, {
+        const tree = React.createElement(TabTree, {
           items: buildTabTree(nodes), workspaceId: 'review', currentWindowId: 1,
           showWindowBadge: true, windowLabelMap: new Map([[2, '窗口 2']]),
-          locatedTabId: null, draggedTabId,
+          locatedTabId: null, draggedTab: nodes.find(node => node.tabId === draggedTabId) ?? null,
           onDragStartTab: setDraggedTabId, onDragEndTab: () => setDraggedTabId(null),
         });
+        return React.createElement(TreeColorContext.Provider, {
+          value: { settings: DEFAULT_TREE_COLORS, titles: displayTitles(nodes) },
+        }, tree);
       }
       createRoot(document.getElementById('review')).render(React.createElement(Review));
       window.treeReview = { messages, reset, updateNode: (id, changes) => { Object.assign(nodes.find(n => n.tabId === id), changes); redraw(); }, getNodes: () => nodes, setWidth: width => {

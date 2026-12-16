@@ -199,3 +199,34 @@ export function restoreWorkspaceTabs(
   }
   return restored;
 }
+
+/** A broken whole-window replay leaves one anchor per group and all the
+ * other members loose. Never infer ownership from titles, URLs alone, or
+ * a single group (ordinary native ungroup). Return only verified live IDs. */
+export function splitGroupMembers(state: AppState, tabs: chrome.tabs.Tab[], groups: chrome.tabGroups.TabGroup[]) {
+  const live = new Map(tabs.map(tab => [tab.id, tab]));
+  const candidates = new Map<number, Map<number, number[]>>();
+  for (const ws of state.workspaces) {
+    const groupId = ws.chromeGroupId;
+    if (groupId === null || ws.windowId === null || ws.recoveryTabs?.length ||
+        !groups.some(g => g.id === groupId && g.windowId === ws.windowId)) continue;
+    const anchors = tabs.filter(t => t.groupId === groupId);
+    if (anchors.length !== 1 || anchors[0].id === undefined ||
+        state.tabs[anchors[0].id]?.workspaceId !== ws.id) continue;
+    const members = Object.values(state.tabs).filter(t => t.workspaceId === ws.id);
+    if (members.length < 2 || !members.every(saved => {
+      const tab = live.get(saved.tabId);
+      return tab && !tab.pinned && tab.windowId === ws.windowId && saved.windowId === ws.windowId &&
+        (tab.groupId === groupId || tab.groupId === -1) && saved.url && saved.url === (tab.url || tab.pendingUrl);
+    })) continue;
+    const window = candidates.get(ws.windowId) ?? new Map<number, number[]>();
+    window.set(groupId, members.filter(t => t.tabId !== anchors[0].id).map(t => t.tabId));
+    candidates.set(ws.windowId, window);
+  }
+  const result = new Map<number, number>();
+  for (const window of candidates.values()) {
+    if (window.size < 2) continue;
+    for (const [groupId, ids] of window) for (const id of ids) result.set(id, groupId);
+  }
+  return result;
+}

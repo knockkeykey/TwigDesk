@@ -1,3 +1,4 @@
+import { TreeColorOptions } from './TreeColorSettings';
 import { FeedbackPanel } from './FeedbackPanel';
 import { StorageNotice } from '../shared/StorageNotice';
 import React, { useEffect, useRef, useState } from 'react';
@@ -526,6 +527,18 @@ export const App: React.FC = () => {
                         </div>
                       </div>
 
+                      <div className="opt-row">
+                        <div>
+                          <div className="opt-row-title">智能精简网页标题</div>
+                          <div className="opt-row-desc">在侧栏隐藏常见网站标题中的重复信息，悬停可查看完整标题。搜索仍使用原标题。</div>
+                        </div>
+                        <button type="button" role="switch" aria-label="智能精简网页标题"
+                          aria-checked={settings.simplifyTabTitles !== false}
+                          className={`apple-switch ${settings.simplifyTabTitles !== false ? 'on' : ''}`}
+                          onClick={() => changeSettings({ ...settings, simplifyTabTitles: settings.simplifyTabTitles === false })}
+                        />
+                      </div>
+
                       <div className="opt-row opt-side-panel-position">
                         <div className="opt-side-panel-help">
                           <div className="opt-row-title">侧边栏位置</div>
@@ -586,6 +599,9 @@ export const App: React.FC = () => {
                       </div>
                     </div>
                   </section>
+
+                  <TreeColorOptions value={settings.treeColors}
+                    onChange={treeColors => changeSettings({ ...settings, treeColors })} />
 
                   <DedupSettingsSection
                     dedupEnabled={settings.dedupEnabled}

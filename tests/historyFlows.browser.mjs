@@ -632,3 +632,311 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
     assert.deepEqual(rows(data, null), rows(before, null));
   });
 });
+
+test('R13 拖动标签时按目标层级留出虚线框，松手后落在预览的位置', async t => {
+  const { create, workspace, panel, run, check, command } = await setup(t);
+  const id = await workspace('Reading');
+  const root = await create('articles', id);
+  const child = await create('chapter', id, root);
+  const source = await create('notes', id);
+  const mouse = (type, x, y) => panel.cdp('Input.dispatchMouseEvent', {
+    type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  });
+  const bounds = selector => run(sel => document.querySelector(sel)?.getBoundingClientRect().toJSON(), selector);
+  const slot = '.tab-drop-indicator';
+  const settle = () => until(() => run(() => !document.querySelector('.tree-list.is-removing')), 'rows settled');
+  const start = async () => {
+    await settle();
+    const row = await until(() => run(id => {
+      const el = document.getElementById('tab-row-' + id);
+      const rect = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.left + 64, rect.top + rect.height / 2)) && rect.toJSON();
+    }, source), 'source returned to its final location');
+    await mouse('mousePressed', row.left + 64, row.top + row.height / 2);
+    await mouse('mouseMoved', row.left + 72, row.top + row.height / 2);
+    await until(() => run(id => {
+      const el = document.querySelector(`#tab-row-${id}.is-drag-source`);
+      return el && !el.checkVisibility({ visibilityProperty: true }) && !!document.querySelector('.tab-drag-preview');
+    }, source), 'only floating preview visible');
+  };
+  const parent = await bounds(`#tab-row-${root}`);
+  const before = await bounds(`#tab-row-${child}`);
+  const x = before.left + 70;
+  await start();
+  await mouse('mouseMoved', x, before.top + 3);
+  const grab = await until(async () => {
+    const preview = await bounds('.tab-drag-preview');
+    return preview && Math.abs((before.top + 3) - (preview.top + preview.height / 2)) < 1 && preview;
+  }, 'pointer stays on floating tab');
+  const scale = grab.width / await run(() => document.querySelector('.tab-drag-preview').offsetWidth);
+  assert.ok(Math.abs(x - grab.left - 64 * scale) <= 1, 'horizontal grab offset is preserved');
+  const box = await until(() => bounds(slot), 'insert before child');
+  assert.equal(await run(sel => getComputedStyle(document.querySelector(sel)).borderStyle, slot), 'dashed');
+  assert.equal(box.height, before.height);
+  assert.equal(box.top, before.top);
+  await settle();
+  assert.ok(box.left > parent.left && box.bottom <= (await bounds(`#tab-row-${child}`)).top);
+  await mouse('mouseMoved', x, box.top + box.height / 2);
+  await mouse('mouseReleased', x, box.top + box.height / 2);
+  await check('drop inside the placeholder', data => {
+    assert.equal(data.tabs[source].parentTabId, root);
+    assert.deepEqual(rows(data, id), [root, source, child]);
+  });
+  assert.ok(!await bounds(slot));
+
+  await start();
+  await until(() => run(id => document.getElementById(`tab-row-${id}`).getAnimations()
+    .some(anim => anim.effect.getKeyframes().some(frame => frame.transform?.includes('translate'))), child),
+    'following child slides up');
+  await settle();
+  assert.equal((await bounds(`#tab-row-${child}`)).top, before.top, 'following child fills source position');
+  assert.ok(!await bounds(slot), 'lifting does not immediately open a new slot');
+  await mouse('mouseMoved', x, parent.bottom - 3);
+  const after = await until(() => bounds(slot), 'insert after expanded parent');
+  assert.equal(after.left, parent.left);
+  assert.ok(after.top >= (await bounds(`#tab-row-${child}`)).bottom);
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await mouse('mouseReleased', x, parent.bottom - 3);
+  await until(async () => !await bounds(slot), 'dismiss placeholder');
+  await check('cancel preserves tree', data => assert.deepEqual(rows(data, id), [root, source, child]));
+  await until(async () => !await bounds('.tab-drag-preview'), 'cancel animation');
+
+  const { divider } = await command('ADD_DIVIDER', { workspaceId: id, label: 'Later' });
+  await until(() => bounds('.tree-divider-row'), 'divider');
+  await start();
+  await settle();
+  const line = await bounds('.tree-divider-row');
+  await mouse('mouseMoved', x, line.bottom - 3);
+  const below = await until(() => bounds(slot), 'insert after divider');
+  assert.equal(below.height, before.height, "Single tabs use the normal row height when promoted");
+  assert.ok(below.top >= line.bottom);
+  await mouse('mouseReleased', x, below.top + 10);
+  await check('root after divider', data => {
+    assert.equal(data.tabs[source].parentTabId, null);
+    assert.deepEqual(data.workspaces.find(ws => ws.id === id).rootOrder.slice(-2), [
+      { kind: 'divider', id: divider.id }, { kind: 'tab', tabId: source },
+    ]);
+  });
+
+  await start();
+  await mouse('mouseMoved', x, parent.top + parent.height / 2);
+  await until(() => bounds(`#tab-row-${root}.drag-over-tab`), 'nest highlight');
+  const nested = await until(() => bounds(slot), 'nest among existing children');
+  assert.equal(nested.left, box.left);
+  assert.equal(nested.top, before.bottom);
+  await mouse('mouseReleased', x, parent.top + parent.height / 2);
+  await check('nest on center', data => {
+    assert.equal(data.tabs[source].parentTabId, root);
+    assert.deepEqual(rows(data, id), [root, child, source]);
+  });
+  await settle();
+  assert.equal((await bounds(`#tab-row-${source}`)).top, nested.top);
+
+  await start();
+  await mouse('mouseMoved', x, before.top + before.height / 2);
+  await until(() => bounds(`#tab-row-${child}.drag-over-tab`), 'leaf highlight');
+  const firstChild = await until(() => bounds(slot), 'first child preview');
+  assert.ok(firstChild.left > nested.left);
+  assert.equal(firstChild.top, before.bottom);
+  assert.equal(firstChild.height, before.height);
+  await mouse('mouseMoved', x, firstChild.top + firstChild.height / 2);
+  await mouse('mouseReleased', x, firstChild.top + firstChild.height / 2);
+  await check('drop on the new child slot', data => assert.equal(data.tabs[source].parentTabId, child));
+  await settle();
+  assert.equal((await bounds(`#tab-row-${source}`)).top, firstChild.top);
+  assert.ok(!await bounds(slot));
+});
+
+test('R14 工作区拖动保留抓取点，平滑补位，支持取消、排序和撤销', async t => {
+  const { workspace, create, run, panel, check, command } = await setup(t);
+  const a = await workspace('Reading');
+  const b = await workspace('Planning');
+  const c = await workspace('Writing');
+  await create('notes', a);
+  const selector = id => '#'+card(id);
+  const rect = sel => run(s => document.querySelector(s)?.getBoundingClientRect().toJSON(), sel);
+  const order = () => run(() => [...document.querySelectorAll('.sp-content > section')].map(el => el.id));
+  const mouse = (type, x, y) => panel.cdp('Input.dispatchMouseEvent', {
+    type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  });
+  const settle = () => until(() => run(() => !document.querySelector('.panel-drag-preview') &&
+    [...document.querySelectorAll('.sp-content > section')].every(el =>
+      !el.getAnimations().some(a => a.playState === 'running'))), 'cards settled');
+  const start = async id => {
+    const header = await rect(selector(id) + ' .ws-header');
+    const x = Math.round(header.left + 65);
+    const y = Math.round(header.top + 11);
+    await mouse('mousePressed', x, y);
+    await mouse('mouseMoved', x + 7, y);
+    await until(() => rect('.panel-drag-preview'), 'floating header');
+    assert.equal((await rect(selector(id))).height, 0, 'source no longer takes up space');
+    return { x: x + 7, y, dx: x - header.left, dy: y - header.top };
+  };
+  await settle();
+  const original = await order();
+  const first = await rect(selector(a));
+  const drag = await start(a);
+  await until(() => run(sel => document.querySelector(sel).getAnimations().some(animation =>
+    animation.effect.getKeyframes().some(frame => frame.transform?.includes('translate'))), selector(b)),
+    'second card slides up');
+  await until(async () => Math.abs((await rect(selector(b))).top - first.top) < 0.5, 'fills source position');
+  const last = await rect(selector(c));
+  const y = last.bottom - 5;
+  await mouse('mouseMoved', drag.x, y);
+  const slot = await until(() => rect('.panel-drop-indicator'), 'slot after last card');
+  assert.ok(slot.top >= last.bottom);
+  assert.equal(await run(() => getComputedStyle(document.querySelector('.panel-drop-indicator')).borderStyle), 'dashed');
+  const preview = await rect('.panel-drag-preview');
+  assert.ok(Math.abs(y - preview.top - drag.dy) <= 1);
+  assert.ok(Math.abs(drag.x - preview.left - drag.dx) <= 2);
+  await mouse('mouseReleased', drag.x, y);
+  const expected = [card(null), card(b), card(c), card(a)];
+  await until(async () => (await order()).join() === expected.join(), 'new order');
+  await check('saved order', data => assert.deepEqual(data.stored.panelOrder.map(item => item.id), ['ungrouped', b, c, a]));
+  await settle();
+  const next = await start(a);
+  const top = (await rect(selector(null))).top + 6;
+  await mouse('mouseMoved', next.x, top);
+  await until(() => rect('.panel-drop-indicator'), 'slot above ungrouped');
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await mouse('mouseReleased', next.x, top);
+  await settle();
+  assert.deepEqual(await order(), expected);
+  assert.ok(!await rect('.panel-drop-indicator'));
+  await command('UNDO');
+  await until(async () => (await order()).join() === original.join(), 'undo restores original order');
+});
+
+test('R15 按下到拖起之间列表滚动时，标签和工作区浮卡仍跟住鼠标', async t => {
+  const { panel, run, workspace } = await setup(t);
+  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 430, deviceScaleFactor: 2, mobile: false });
+  const id = await workspace('Scroll');
+  await run(async () => {
+    for (let i = 0; i < 24; i++) await chrome.tabs.create({ active: false, url: 'about:blank' });
+  });
+  await until(() => run(() => document.querySelectorAll('#ungrouped-card .tab-row').length >= 24 &&
+    !document.querySelector('.tree-list.is-removing')), 'scrollable list');
+  const mouse = (type, x, y) => panel.cdp('Input.dispatchMouseEvent', {
+    type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
+  });
+  const verify = async (selector, preview, delta) => {
+    const point = await run(sel => {
+      const el = document.querySelector(sel);
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const rect = el.getBoundingClientRect();
+      return { x: rect.left + 80, y: Math.round(rect.top + rect.height / 3), top: rect.top, height: rect.height };
+    }, selector);
+    await mouse('mousePressed', point.x, point.y);
+    // Scroll inertia can move the row before the pointer crosses the drag threshold.
+    const actual = await run(dy => {
+      const el = document.querySelector('.sp-content');
+      const before = el.scrollTop;
+      el.scrollTop += dy;
+      return el.scrollTop - before;
+    }, delta);
+    assert.equal(actual, delta);
+    await mouse('mouseMoved', 135, 195);
+    await until(() => run(sel => !!document.querySelector(sel), preview), 'drag preview');
+    await mouse('mouseMoved', 155, 220);
+    await until(() => run(sel => !document.querySelector(sel).getAnimations().length, preview), 'lift settled');
+    const bounds = await run(sel => document.querySelector(sel).getBoundingClientRect().toJSON(), preview);
+    const grip = bounds.top + bounds.height * (point.y - point.top) / point.height;
+    assert.ok(Math.abs(grip - 220) <= 1, `${preview} grab point at ${grip}, pointer at 220`);
+    await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await mouse('mouseReleased', 155, 220);
+    await until(() => run(sel => !document.querySelector(sel), preview), 'preview dismissed');
+  };
+  await verify('#ungrouped-card .tree-branch:nth-of-type(11) > .tab-row', '.tab-drag-preview', 200);
+  await verify(`#${card(id)} .ws-header`, '.panel-drag-preview', -200);
+});
+
+test('R16 撤销未分组关闭不能拆散同窗口的其他原生组', async t => {
+  const { create, workspace, command, run, check } = await setup(t);
+  const groups = [];
+  for (const name of ['A', 'B']) {
+    const ws = await workspace(name);
+    const parent = await create(name + '-root', ws);
+    groups.push([parent, await create(name + '-child', ws, parent), await create(name + '-tail', ws)]);
+  }
+  const loose = await create('loose');
+  const target = await create('loose-child', null, loose);
+  const before = await check('ready');
+  const counts = () => run(async groups => {
+    const tabs = await chrome.tabs.query({});
+    return groups.map(ids => ids.filter(id => tabs.some(t => t.id === id && t.groupId !== -1)).length);
+  }, groups);
+  assert.deepEqual(await counts(), [3, 3]);
+  await command('CLOSE_TAB', { tabId: target });
+  await command('UNDO');
+  assert.deepEqual(await counts(), [3, 3], 'undo must preserve every member');
+  await command('REDO');
+  assert.deepEqual(await counts(), [3, 3], 'redo must preserve every member');
+  await command('UNDO');
+  await check('native and persisted groups agree', data => {
+    for (const id of groups.flat()) {
+      assert.equal(data.tabs[id].workspaceId, before.tabs[id].workspaceId);
+      assert.equal(data.tabs[id].parentTabId, before.tabs[id].parentTabId);
+    }
+  });
+});
+
+test('R17 原位修复只接收同窗口同网址的现有标签，保留分隔线和层级', async t => {
+  const { create, workspace, command, check } = await setup(t);
+  const ws = await workspace('Recovery');
+  const anchorId = await create('anchor', ws);
+  const { divider } = await command('ADD_DIVIDER', { workspaceId: ws, label: 'Section' });
+  const parent = await create('parent');
+  const child = await create('child', null, parent);
+  const other = await create('unrelated');
+  const before = await check('before repair');
+  const groupId = before.tabs[anchorId].workspaceId === ws && before.workspaces.find(w => w.id === ws).chromeGroupId;
+  const plan = { workspaceId: ws, groupId, windowId: before.tabs[parent].windowId, anchorId,
+    members: [parent, child, anchorId].map(tabId => ({ tabId, parentTabId: before.tabs[tabId].parentTabId, url: before.tabs[tabId].url })),
+    rootOrder: [{ kind: 'divider', id: divider.id }, { kind: 'tab', tabId: parent }, { kind: 'tab', tabId: anchorId }] };
+  const repair = p => command('REPAIR_GROUPS', { plans: [p] });
+  const invalid = structuredClone(plan);
+  invalid.members[0].url += 'changed';
+  assert.equal((await repair(invalid)).skipped, 1);
+  assert.equal((await repair({ ...plan, groupId: -1 })).skipped, 1);
+  assert.equal((await repair(plan)).repaired, 2);
+  assert.equal((await repair(plan)).repaired, 0);
+  await check('confirmed membership', data => {
+    assert.deepEqual(ids(data.native), ids(before.native));
+    assert.equal(data.tabs[parent].workspaceId, ws);
+    assert.equal(data.tabs[child].parentTabId, parent);
+    assert.equal(data.tabs[other].workspaceId, null);
+    assert.deepEqual(data.workspaces.find(w => w.id === ws).rootOrder, plan.rootOrder);
+    assert.deepEqual(rows(data, ws), [parent, child, anchorId]);
+  });
+});
+
+test('R18 加载失败时显示重试，恢复后显示已保存的工作区', async t => {
+  const { panel, run, workspace, create } = await setup(t);
+  const id = await workspace('Retry');
+  const tabId = await create('retry', id);
+  await panel.cdp('Page.enable');
+  await panel.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    // Block both delivery paths. An unsolicited broadcast legitimately
+    // completes initialization even if GET_STATE itself is unavailable.
+    const subscribe = chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage);
+    chrome.runtime.onMessage.addListener = listener => subscribe((msg, ...args) => {
+      if (window.allowReads || msg.type !== 'STATE_UPDATED') return listener(msg, ...args);
+    });
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    window.failedReads = 0;
+    chrome.runtime.sendMessage = (message, ...args) => {
+      if (message.type === 'GET_STATE' && !window.allowReads) {
+        window.failedReads++;
+        return Promise.resolve({ok:false});
+      }
+      return send(message, ...args);
+    };
+  }` });
+  await panel.cdp('Page.reload');
+  await until(() => run(() => document.querySelector('.ws-empty[role=alert]')?.textContent.includes('工作区加载失败'))
+    .catch(() => false), 'load failure visible');
+  assert.ok(await run(() => window.failedReads >= 3));
+  await run(() => { window.allowReads = true; document.querySelector('.ws-empty[role=alert] button').click(); });
+  await until(() => run(tab => !!document.querySelector('#tab-row-' + tab) &&
+    !document.querySelector('.ws-empty[role=alert]'), tabId), 'retry restores rows');
+});

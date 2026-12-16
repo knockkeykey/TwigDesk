@@ -1,3 +1,4 @@
+import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { collectSubtreeIds, removeTabFromTree } from '../shared/tree';
 import { planSmartOrganize } from '../shared/smartOrganize';
@@ -45,6 +46,7 @@ export interface DemoRuntimeController {
 
 export function createDemoRuntime(initialState: AppState): DemoRuntimeController {
   let state = cloneState(initialState);
+  assignTreeColors(state);
   const listeners = new Set<(event: BroadcastEvent) => void>();
   let nextTabId = 9000;
   let history: HistoryData = { undo: [], redo: [] };
@@ -57,6 +59,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
   };
 
   const emitState = () => {
+    assignTreeColors(state);
     refreshDomainTags(state);
     state.history = historyStatus(history);
     emit({ type: 'STATE_UPDATED', state: cloneState(state) });
@@ -360,6 +363,12 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         }
         emitState();
         return { ok: true } as T;
+      }
+
+      case 'SET_TREE_COLOR': {
+        const ok = setTreeColor(state.tabs[msg.tabId], msg.color);
+        if (ok) emitState();
+        return { ok } as T;
       }
 
       case 'SET_TAB_TAG': {

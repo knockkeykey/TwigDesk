@@ -8,7 +8,6 @@ import {
 } from 'lucide-react';
 import { sendMessage } from '../../shared/runtime';
 import type {
-  PanelItemRef,
   SedentaryWidget as SedentaryWidgetType,
 } from '../../shared/types';
 import {
@@ -54,19 +53,9 @@ export function playSedentaryChime(): void {
 
 interface SedentaryWidgetProps {
   widget: SedentaryWidgetType;
-  draggedPanelItem: PanelItemRef | null;
-  dropPosition: 'before' | 'after' | null;
+  isDraggingSelf: boolean;
   canDrag?: boolean;
   onShowToast?: (text: string) => void;
-  onDragStartPanelItem: (item: PanelItemRef) => void;
-  onDragEndPanelItem: () => void;
-  onDragOverPanelItem: (target: PanelItemRef, position: 'before' | 'after') => void;
-  onDragLeavePanelItem: (target: PanelItemRef) => void;
-  onDropPanelItem: (
-    source: PanelItemRef,
-    target: PanelItemRef,
-    position: 'before' | 'after'
-  ) => void;
 }
 
 const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
@@ -80,15 +69,9 @@ function getShortDayLabel(dateKey: string, todayKey: string): string {
 
 export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
   widget,
-  draggedPanelItem,
-  dropPosition,
+  isDraggingSelf,
   canDrag = true,
   onShowToast,
-  onDragStartPanelItem,
-  onDragEndPanelItem,
-  onDragOverPanelItem,
-  onDragLeavePanelItem,
-  onDropPanelItem,
 }) => {
   const [openPanel, setOpenPanel] = useState<'none' | 'stats' | 'settings'>('none');
   const [now, setNow] = useState(() => Date.now());
@@ -238,14 +221,8 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
           </button>
         </>
       }
-      draggedPanelItem={draggedPanelItem}
-      dropPosition={dropPosition}
+      isDraggingSelf={isDraggingSelf}
       canDrag={canDrag}
-      onDragStartPanelItem={onDragStartPanelItem}
-      onDragEndPanelItem={onDragEndPanelItem}
-      onDragOverPanelItem={onDragOverPanelItem}
-      onDragLeavePanelItem={onDragLeavePanelItem}
-      onDropPanelItem={onDropPanelItem}
     >
       <div className={`sedentary-body ${isOverdue ? 'is-overdue' : ''}`}>
         <div className="sedentary-main-row">

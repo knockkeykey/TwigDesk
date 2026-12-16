@@ -1,3 +1,5 @@
+import { repairGroups } from './repairGroups';
+import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { buildUngroupedRows, editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { diagnostics, failureCode, logEvent, watchErrors, type LogSource } from '../shared/diagnostics';
 import { locationOf, logGroupMatch, traceAction } from './operationLog';
@@ -15,7 +17,7 @@ import {
   requestDeepSeekOrganize,
   testDeepSeekConnection,
 } from '../shared/deepseekOrganize';
-import { resolveSameNameGroups, restoreWorkspaceTabs } from '../shared/tabRestore';
+import { resolveSameNameGroups, restoreWorkspaceTabs, splitGroupMembers } from '../shared/tabRestore';
 import { isPlaceholderUrl, recoveryCandidates, remapUngroupedReferences, restoreUngroupedTabs } from '../shared/ungroupedRestore';
 import { SnapshotStore, SNAPSHOT_ALARM, SNAPSHOT_STORAGE_KEY, snapshotTabs, backupData, SNAPSHOT_STATUS_KEY, parseSnapshot, type Snapshot } from '../shared/snapshots';
 import { collectStashedImages, inspectStashedImages, commitImageBlobs, pruneImageBlobs, updateImageStash } from '../shared/imageStash';
@@ -452,18 +454,24 @@ async function replayHistory(direction: 'undo' | 'redo'): Promise<unknown> {
     const removedIds = Object.keys(baseline.tabs).map(Number).filter((id) => !state.tabs[id] && liveById.has(id));
     if (removedIds.length) await chrome.tabs.remove(removedIds);
 
+    // Moving an unrelated group member by index can detach it, even at its
+    // current index. Grouped tabs are ordered together in the workspace pass.
+    const looseMoves: TabNode[] = [];
     for (const node of Object.values(state.tabs)) {
       const previous = baseline.tabs[node.tabId];
-      if (node && (!previous || node.workspaceId !== previous.workspaceId || node.windowId !== previous.windowId)) {
-        affectedWindows.add(node.windowId);
-        if (!node.workspaceId) await chrome.tabs.ungroup(node.tabId);
-      }
-      if (node && previous?.order !== node.order) affectedWindows.add(node.windowId);
+      const moved = !previous || node.workspaceId !== previous.workspaceId || node.windowId !== previous.windowId;
+      if (!moved && previous.order === node.order) continue;
+      affectedWindows.add(node.windowId);
+      if (node.workspaceId) continue;
+      if (moved) await chrome.tabs.ungroup(node.tabId);
+      looseMoves.push(node);
     }
-    // Reorder before grouping: moving individual tabs afterwards can split a Chrome group.
-    for (const windowId of affectedWindows) {
-      const ordered = Object.values(state.tabs).filter((tab) => tab.windowId === windowId).sort((a, b) => a.order - b.order);
-      for (const node of ordered) await chrome.tabs.move(node.tabId, { index: Math.max(0, Math.floor(node.order)) });
+    logEvent('历史回放范围', [direction, '未分组移动 ' + looseMoves.length,
+      '涉及工作区 ' + affectedWorkspaces.size, '移除 ' + removedIds.length].join(' · '));
+    for (const node of looseMoves.sort((a, b) => a.order - b.order)) {
+      const moved = await chrome.tabs.move(node.tabId, { index: Math.max(0, Math.floor(node.order)) });
+      // A stale index can land between members of a different native group.
+      if (moved && !Array.isArray(moved) && moved.groupId !== TAB_GROUP_NONE) await chrome.tabs.ungroup(node.tabId);
     }
     for (const ws of state.workspaces) {
       if (!affectedWorkspaces.has(ws.id)) continue;
@@ -493,11 +501,19 @@ async function replayHistory(direction: 'undo' | 'redo'): Promise<unknown> {
     }
     await restoreReplayFocus();
     // Refresh volatile page information without replacing restored tree metadata.
-    for (const live of await chrome.tabs.query({})) {
+    const afterReplay = await chrome.tabs.query({});
+    let detached = 0;
+    for (const live of afterReplay) {
       if (live.id === undefined || !state.tabs[live.id]) continue;
       const node = state.tabs[live.id];
+      const prior = liveById.get(live.id);
+      if (node.workspaceId && !affectedWorkspaces.has(node.workspaceId) &&
+          prior?.groupId !== TAB_GROUP_NONE && prior?.groupId !== live.groupId) detached++;
       state.tabs[live.id] = { ...tabFromChrome(live, node, node.workspaceId), order: node.order };
     }
+    logEvent('历史回放核对', direction + ' · 标签 ' + afterReplay.length + ' · 无关组成员变动 ' + detached,
+      false, { warning: detached > 0 });
+    if (detached) throw new Error('检测到其他工作区分组变化，已停止回放并重新核对');
     const remainingWindows = (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter(isTrackedNormalWindow);
     const remainingIds = new Set(remainingWindows.map((win) => win.id));
     for (const id of trackedWindowIds) if (!remainingIds.has(id)) trackedWindowIds.delete(id);
@@ -786,6 +802,12 @@ async function persistState(trace?: number, trigger: SaveTrigger = '恢复标签
   }
 }
 function persistAndBroadcast(immediate = false, trigger: SaveTrigger = '立即保存'): void {
+  assignTreeColors(state);
+  publishState(immediate, trigger);
+}
+
+// History status notifications must not change tab metadata on rejected operations.
+function publishState(immediate = false, trigger: SaveTrigger = '立即保存'): void {
   // A late native restore can resolve a previously ambiguous workspace.
   if (startupRecovery?.quietChecks === MAX_QUIET_CHECKS) {
     const signature = startupRecoverySignature();
@@ -1193,6 +1215,8 @@ function tabFromChrome(
     mutedByExtension: Boolean(tab.mutedInfo?.muted && tab.mutedInfo.extensionId === chrome.runtime.id),
     status: tab.status === 'loading' ? 'loading' : 'complete',
     collapsed: prev?.collapsed ?? false,
+    treeColor: prev?.treeColor,
+    autoTreeColor: prev?.autoTreeColor,
     positionPinned: prev?.positionPinned === true,
     ungroupedDividers: prev?.ungroupedDividers,
     autoTag: preservePrevDomTag ? prev!.autoTag : autoTag,
@@ -1673,7 +1697,7 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
     }
   }
 
-  const chromeTabs = allChromeTabs.filter((t) => trackedWindowIds.has(t.windowId));
+  let chromeTabs = allChromeTabs.filter((t) => trackedWindowIds.has(t.windowId));
   const chromeGroups = allChromeGroups.filter((g) => trackedWindowIds.has(g.windowId));
 
   // onReplaced can itself wake the worker. Transfer the saved slot before
@@ -1682,6 +1706,32 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
     for (const [oldId, newId] of pendingTabReplacements) {
       if (chromeTabs.some(tab => tab.id === newId)) replaceTabId(oldId, newId);
     }
+  }
+
+  const savedGrouped = Object.values(state.tabs).filter(tab => tab.workspaceId).length;
+  const nativeGrouped = chromeTabs.filter(tab => tab.groupId !== TAB_GROUP_NONE).length;
+  const split = splitGroupMembers(state, chromeTabs, chromeGroups);
+  if (split.size) {
+    const ids = new Set<string>();
+    // Keep the saved tree during matching, including on extension reload
+    // (storage.session is cleared). The quiet startup pass retries grouping
+    // existing IDs only. Never open a copy of a detached page.
+    chromeTabs = chromeTabs.map(tab => {
+      const groupId = tab.id === undefined ? undefined : split.get(tab.id);
+      if (groupId === undefined || tab.id === undefined) return tab;
+      const saved = state.tabs[tab.id];
+      if (!saved.pendingChromeGrouping) ids.add(saved.workspaceId!);
+      saved.pendingChromeGrouping = true;
+      return { ...tab, groupId };
+    });
+    if (ids.size) {
+      startupRecovery ??= { workspaceIds: [], signature: '', failures: 0 };
+      startupRecovery.workspaceIds = [...new Set([...startupRecovery.workspaceIds, ...ids])];
+      startupRecovery.quietChecks = 0;
+      if (!restoreLayout) await scheduleStartupRecovery();
+    }
+    logEvent('原生分组异常', '保留 ' + split.size + ' 页 · 待重新分组 ' + new Set(split.values()).size + ' 组',
+      false, { warning: true });
   }
 
   const primaryWindowId =
@@ -1847,6 +1897,10 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
   }
 
   state.tabs = nextTabs;
+  const currentGrouped = Object.values(nextTabs).filter(tab => tab.workspaceId).length;
+  logEvent('分组加载核对', '保存 ' + savedGrouped + ' · 原生 ' + nativeGrouped + ' · 加载 ' + currentGrouped +
+    ' · 未分组 ' + (chromeTabs.length - currentGrouped), false,
+    { warning: split.size > 0 || savedGrouped - currentGrouped >= 5 });
   const pending = state.workspaces.reduce((sum, ws) => sum + (ws.recoveryTabs?.length ?? 0), 0);
   logEvent(restoreLayout ? '同步并恢复布局' : '同步浏览器', [
     sameBrowserSession ? '同会话' : '新会话', normalWindows.length + ' 窗口', state.workspaces.length + ' 工作区',
@@ -3116,6 +3170,13 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return { ...moved, workspace: created.workspace };
     }
 
+    case 'REPAIR_GROUPS':
+      try {
+        return await repairGroups(state, msg.plans, () => persistState());
+      } finally {
+        publishState(true);
+      }
+
     case 'GET_STATE':
       state.snapshotError = (await chrome.storage.local.get(SNAPSHOT_STATUS_KEY))[SNAPSHOT_STATUS_KEY]?.error ?? undefined;
       await checkSedentaryTimers();
@@ -3887,6 +3948,12 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return { ok: true };
     }
 
+    case 'SET_TREE_COLOR': {
+      if (!setTreeColor(state.tabs[msg.tabId], msg.color)) return trace.reject('标签树已变化或颜色无效');
+      persistAndBroadcast(true);
+      return { ok: true };
+    }
+
     case 'SET_TAB_TAG': {
       const node = state.tabs[msg.tabId];
       if (!node) return trace.reject('标签不存在');
@@ -4579,16 +4646,16 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
       MOVE_TAB_TO_NEW_WINDOW: '移至新窗口前',
       DELETE_DIVIDER: '删除分隔线前', DELETE_TODO: '删除待办前',
       DELETE_STASH_IMAGE: '删除图片前', DELETE_WIDGET: '删除小组件前', QUICK_LINK_DELETE: '删除收藏前',
-      IMPORT_STATE: '导入备份前', RESTORE_SNAPSHOT: '恢复快照前',
+      REPAIR_GROUPS: '原位修复分组前', IMPORT_STATE: '导入备份前', RESTORE_SNAPSHOT: '恢复快照前',
       UNDO: '撤回前', REDO: '重做前',
     };
     const snapshotLabel = protectedActions[msg.type];
-    if (snapshotLabel && !msg.skipSafetySnapshot) {
+    if (snapshotLabel && (msg.type === 'REPAIR_GROUPS' || !msg.skipSafetySnapshot)) {
       trace.phase = '安全快照';
       try { await snapshotStore.capture(state, 'before-change', snapshotLabel); state.snapshotError = undefined; }
       catch (error) {
         state.snapshotError = error instanceof Error ? error.message : String(error);
-        persistAndBroadcast();
+        publishState();
         return { ok: false, snapshotBlocked: true, error: `${state.snapshotError}；本次操作尚未执行。可重试、导出完整备份，或明确选择本次仍然继续。` };
       }
     }
@@ -4598,7 +4665,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
     const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
     const closedBefore = willClose ? await recentlyClosedTabs() : [];
     historyBusy = Boolean(label || msg.type === 'UNDO' || msg.type === 'REDO');
-    if (historyBusy) persistAndBroadcast();
+    if (historyBusy) publishState();
     const createsTabs = ['CREATE_WORKSPACE_TAB', 'CREATE_SIBLING_TAB', 'CREATE_CHILD_TAB',
       'DUPLICATE_TAB', 'RECOVER_WORKSPACE_TABS', 'RECOVER_UNGROUPED_TABS', 'RESTORE_SNAPSHOT', 'OPEN_QUICK_LINK'].includes(msg.type);
     if (createsTabs) tabCreationDepth++;
@@ -4634,7 +4701,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
         await saveHistory();
       }
       historyBusy = false;
-      if (label || msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'IMPORT_STATE') persistAndBroadcast(true);
+      if (label || msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'IMPORT_STATE') publishState(true);
       if (typeof indexedDB !== 'undefined' && (label || msg.type === 'IMPORT_STATE' ||
           msg.type === 'UNDO' || msg.type === 'REDO' || msg.type === 'CREATE_SNAPSHOT' || msg.type === 'DELETE_SNAPSHOT' || msg.type === 'IMPORT_SNAPSHOT_BACKUP')) {
         // Snapshots and undo history retain their originals until those records expire.
@@ -4722,6 +4789,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message?.type === 'REPAIR_GROUPS' && !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   const page = sender.url?.split(/[?#]/)[0];
   const source = page?.endsWith('/sidepanel.html') ? '侧栏' : page?.endsWith('/options.html') ? '设置页' : '扩展页';
   handleMessage(message as RuntimeMessage, source)

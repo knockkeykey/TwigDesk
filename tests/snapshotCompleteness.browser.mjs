@@ -145,6 +145,8 @@ try {
   console.log('PASS oversized import requires an explicit recovery-point selection; cancellation leaves all local history unchanged');
   const outputDir = process.env.TABSPACE_SNAPSHOT_DIR || 'outputs/snapshot-completeness';
   await mkdir(outputDir, { recursive: true });
+  await options.run(() => { window.location.hash = 'snapshots'; });
+  await until(() => options.run(() => document.getElementById('snapshots')?.offsetWidth > 0), 'visible snapshot settings');
   const clip = await options.run(() => { const r = document.getElementById('snapshots').getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height, scale: 1 }; });
   await writeFile(join(outputDir, 'settings.png'), Buffer.from((await options.cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip })).data, 'base64'));
   console.log('PASS real settings rename/delete controls update selected snapshots while retaining quarantined records');

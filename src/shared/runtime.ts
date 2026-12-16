@@ -48,6 +48,10 @@ export async function sendMessage<T = { ok: boolean }>(msg: RuntimeMessage): Pro
 
 export async function fetchAppState(): Promise<AppState> {
   const res = await sendMessage<{ ok: boolean; state: AppState }>({ type: 'GET_STATE' });
+  if (!res?.ok || !res.state?.settings || !Array.isArray(res.state.workspaces) ||
+      !res.state.tabs || typeof res.state.tabs !== 'object' || Array.isArray(res.state.tabs)) {
+    throw new Error('工作区数据尚未就绪');
+  }
   return res.state;
 }
 

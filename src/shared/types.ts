@@ -1,3 +1,4 @@
+import type { TreeColor, TreeColorChoice, TreeColorSettings } from './treeColors';
 export type WorkspaceColorId =
   | 'blue'
   | 'indigo'
@@ -168,6 +169,8 @@ export interface TabNode {
   mutedByExtension?: boolean; // derived from Chrome's mutedInfo.extensionId
   status?: 'loading' | 'complete';
   collapsed: boolean;
+  treeColor?: TreeColor | 'none';
+  autoTreeColor?: TreeColor;
   positionPinned?: boolean; // fixed in the tree; independent of Chrome native pinning
   autoTag: TagBadge | null;
   manualTag: TagBadge | null;
@@ -242,6 +245,8 @@ export interface SmartGroupRule {
 }
 
 export interface Settings {
+  simplifyTabTitles?: boolean;
+  treeColors?: TreeColorSettings;
   ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
   recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
@@ -296,7 +301,17 @@ export interface ToastMessage {
   text: string;
 }
 
+export interface GroupRepair {
+  workspaceId: string;
+  windowId: number;
+  groupId: number;
+  anchorId: number;
+  members: Pick<TabNode, 'tabId' | 'url' | 'parentTabId'>[];
+  rootOrder: WorkspaceRootEntry[];
+}
+
 export type RuntimeMessage = (
+  | { type: 'REPAIR_GROUPS'; plans: GroupRepair[] }
   | { type: 'GET_STATE' }
   | { type: 'LIST_SNAPSHOTS' }
   | { type: 'CREATE_SNAPSHOT'; scheduled?: boolean }
@@ -409,6 +424,7 @@ export type RuntimeMessage = (
   | { type: 'SET_TAB_POSITION_PINNED'; tabId: number; pinned: boolean }
   | { type: 'CLOSE_TAB'; tabId: number; includeSubtree?: boolean }
   | { type: 'TOGGLE_TAB_COLLAPSE'; tabId: number }
+  | { type: 'SET_TREE_COLOR'; tabId: number; color: TreeColorChoice }
   | { type: 'SET_TAB_TAG'; tabId: number; tag: TagBadge | null }
   | { type: 'SET_TAB_EMOJI'; tabId: number; emoji: string | null }
   | { type: 'SET_DOMAIN_TAG'; host: string; tag: TagBadge | null }

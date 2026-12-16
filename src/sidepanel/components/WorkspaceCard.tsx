@@ -1,9 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ChevronRight,
-  LayoutGrid,
-  Plus,
-} from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { WorkspaceFolder } from './WorkspaceFolder';
 import { WorkspaceMoreButton, WorkspaceNameInput } from './WorkspaceMoreButton';
 import { Collapsible } from '../../shared/Collapsible';
 import { usePresence } from '../../shared/motion';
@@ -11,15 +8,12 @@ import { sendMessage } from '../../shared/runtime';
 import { buildWorkspaceRootRows } from '../../shared/tree';
 import type {
   AiOrganizeSection,
-  PanelItemRef,
   TabNode,
   Workspace,
 } from '../../shared/types';
-import { isSamePanelItem } from '../../shared/widgets';
 import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabTree } from './TabTree';
 import { TodoList } from './TodoList';
-import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './WidgetCard';
 import { OrganizeButton } from './OrganizeButton';
 
 interface WorkspaceCardProps {
@@ -36,10 +30,9 @@ interface WorkspaceCardProps {
   isAbsorbing?: boolean;
   motionEnabled?: boolean;
   onAbsorbWorkspace?: (workspaceId: string) => void;
-  draggedTabId: number | null;
+  draggedTab: TabNode | null;
   draggedDivider: { workspaceId: string; dividerId: string } | null;
-  draggedPanelItem: PanelItemRef | null;
-  panelDropPosition: 'before' | 'after' | null;
+  isDraggingSelf: boolean;
   canDragWorkspace?: boolean;
   forceExpanded?: boolean;
   hideDividers?: boolean;
@@ -52,15 +45,6 @@ interface WorkspaceCardProps {
   onDragEndTab: () => void;
   onDragStartDivider: (workspaceId: string, dividerId: string) => void;
   onDragEndDivider: () => void;
-  onDragStartPanelItem: (item: PanelItemRef) => void;
-  onDragEndPanelItem: () => void;
-  onDragOverPanelItem: (target: PanelItemRef, position: 'before' | 'after') => void;
-  onDragLeavePanelItem: (target: PanelItemRef) => void;
-  onDropPanelItem: (
-    source: PanelItemRef,
-    target: PanelItemRef,
-    position: 'before' | 'after'
-  ) => void;
   onCreateTab: () => void;
   hasDeepSeekKey?: boolean;
   useAiOrganize?: boolean;
@@ -83,10 +67,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   isAbsorbing = false,
   motionEnabled = true,
   onAbsorbWorkspace,
-  draggedTabId,
+  draggedTab,
   draggedDivider,
-  draggedPanelItem,
-  panelDropPosition,
+  isDraggingSelf,
   canDragWorkspace = true,
   forceExpanded = false,
   hideDividers = false,
@@ -99,11 +82,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   onDragEndTab,
   onDragStartDivider,
   onDragEndDivider,
-  onDragStartPanelItem,
-  onDragEndPanelItem,
-  onDragOverPanelItem,
-  onDragLeavePanelItem,
-  onDropPanelItem,
   onCreateTab,
   hasDeepSeekKey = false,
   useAiOrganize = false,
@@ -238,10 +216,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       ? `${tabs.length}/${totalTabCount}`
       : String(tabs.length);
 
-  const selfRef: PanelItemRef = { kind: 'workspace', id: workspace.id };
   const isHeaderDraggable = canDragWorkspace && !renaming && !menuOpen;
-  const isDraggingSelf = isSamePanelItem(draggedPanelItem, selfRef);
-
   return (
     <section
       id={`ws-card-${workspace.id}`}
@@ -250,8 +225,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         'ws-card',
         dragOverCard ? 'drag-over-card' : '',
         isDraggingSelf ? 'is-dragging-ws' : '',
-        panelDropPosition === 'before' ? 'ws-drop-before' : '',
-        panelDropPosition === 'after' ? 'ws-drop-after' : '',
         locatedWorkspaceId === workspace.id ? 'locate-pulse' : '',
         isAbsorbing ? 'workspace-absorb-pulse' : '',
       ]
@@ -259,49 +232,17 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         .join(' ')}
       data-ws-color={workspace.color}
       onDragOver={(e) => {
-        if (draggedPanelItem !== null) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          if (!isDraggingSelf) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const pos: 'before' | 'after' =
-              e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-            onDragOverPanelItem(selfRef, pos);
-          }
-          return;
-        }
-        if (draggedTabId !== null) {
+        if (draggedTab) {
           e.preventDefault();
           setDragOverCard(true);
         }
       }}
-      onDragLeave={(e) => {
-        if (draggedPanelItem !== null) {
-          if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) {
-            return;
-          }
-          onDragLeavePanelItem(selfRef);
-          return;
-        }
-        setDragOverCard(false);
-      }}
+      onDragLeave={() => setDragOverCard(false)}
       onDrop={(e) => {
-        const sourcePanelItem =
-          parsePanelItem(e.dataTransfer.getData(PANEL_ITEM_MIME)) ?? draggedPanelItem;
-        if (sourcePanelItem) {
-          e.preventDefault();
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const pos: 'before' | 'after' =
-            panelDropPosition ??
-            (e.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
-          onDropPanelItem(sourcePanelItem, selfRef, pos);
-          return;
-        }
         e.preventDefault();
         setDragOverCard(false);
         const raw = e.dataTransfer.getData('text/plain');
-        const sourceId = Number(raw) || draggedTabId;
+        const sourceId = Number(raw) || draggedTab?.tabId;
         if (sourceId) {
           sendMessage({
             type: 'MOVE_TAB',
@@ -317,24 +258,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       <div
         className={`ws-header ${isHeaderDraggable ? 'is-draggable' : ''}`}
         draggable={isHeaderDraggable}
-        onDragStart={(e) => {
-          if (!isHeaderDraggable) {
-            e.preventDefault();
-            return;
-          }
-          const target = e.target as HTMLElement | null;
-          if (target?.closest('button, input, .popover-menu')) {
-            e.preventDefault();
-            return;
-          }
-          e.stopPropagation();
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData(PANEL_ITEM_MIME, serializePanelItem(selfRef));
-          onDragStartPanelItem(selfRef);
-        }}
-        onDragEnd={() => {
-          onDragEndPanelItem();
-        }}
+        onDragStart={e => e.preventDefault()}
       >
         <div className="ws-header-left">
           <button
@@ -349,13 +273,8 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
               })
             }
           >
-            <span className="disclosure-chevron" data-open={String(!isCollapsed)}>
-              <ChevronRight size={14} />
-            </span>
+            <WorkspaceFolder open={!isCollapsed} />
           </button>
-          <span className="ws-icon" aria-hidden="true">
-            <LayoutGrid size={14} />
-          </span>
           {renaming ? (
             <WorkspaceNameInput name={workspace.name} onFinish={name => {
               setRenaming(false);
@@ -463,7 +382,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   windowLabelMap={windowLabelMap}
                   showWindowBadge={showTabWindowBadges}
                   locatedTabId={locatedTabId}
-                  draggedTabId={draggedTabId}
+                  draggedTab={draggedTab}
                   draggedDivider={draggedDivider}
                   forceExpanded={forceExpanded}
                   motionEnabled={motionEnabled}

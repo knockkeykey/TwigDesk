@@ -2,49 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Trash2 } from 'lucide-react';
 import { usePresence } from '../../shared/motion';
 import { sendMessage } from '../../shared/runtime';
-import type { PanelItemRef, PanelWidget } from '../../shared/types';
-import { isSamePanelItem } from '../../shared/widgets';
-
-export const PANEL_ITEM_MIME = 'application/x-tabspace-panel-item';
-
-export function serializePanelItem(item: PanelItemRef): string {
-  return JSON.stringify(item);
-}
-
-export function parsePanelItem(raw: string): PanelItemRef | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PanelItemRef>;
-    if (parsed.kind === 'ungrouped' && parsed.id === 'ungrouped') {
-      return { kind: 'ungrouped', id: 'ungrouped' };
-    }
-    if ((parsed.kind === 'workspace' || parsed.kind === 'widget') && typeof parsed.id === 'string') {
-      return { kind: parsed.kind, id: parsed.id };
-    }
-  } catch {
-    // ignore malformed drag payloads
-  }
-  return null;
-}
-
+import type { PanelWidget } from '../../shared/types';
 interface WidgetCardProps {
   widget: PanelWidget;
   icon: React.ReactNode;
   headerBadge?: React.ReactNode;
   headerExtraActions?: React.ReactNode;
   extraClassName?: string;
-  draggedPanelItem: PanelItemRef | null;
-  dropPosition: 'before' | 'after' | null;
+  isDraggingSelf: boolean;
   canDrag?: boolean;
-  onDragStartPanelItem: (item: PanelItemRef) => void;
-  onDragEndPanelItem: () => void;
-  onDragOverPanelItem: (target: PanelItemRef, position: 'before' | 'after') => void;
-  onDragLeavePanelItem: (target: PanelItemRef) => void;
-  onDropPanelItem: (
-    source: PanelItemRef,
-    target: PanelItemRef,
-    position: 'before' | 'after'
-  ) => void;
   onExternalDragOver?: (e: React.DragEvent<HTMLElement>) => void;
   onExternalDragLeave?: (e: React.DragEvent<HTMLElement>) => void;
   onExternalDrop?: (e: React.DragEvent<HTMLElement>) => void;
@@ -57,14 +23,8 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
   headerBadge,
   headerExtraActions,
   extraClassName,
-  draggedPanelItem,
-  dropPosition,
+  isDraggingSelf,
   canDrag = true,
-  onDragStartPanelItem,
-  onDragEndPanelItem,
-  onDragOverPanelItem,
-  onDragLeavePanelItem,
-  onDropPanelItem,
   onExternalDragOver,
   onExternalDragLeave,
   onExternalDrop,
@@ -76,8 +36,6 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
   const [nameDraft, setNameDraft] = useState(widget.name);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const selfRef: PanelItemRef = { kind: 'widget', id: widget.id };
-  const isDraggingSelf = isSamePanelItem(draggedPanelItem, selfRef);
   const isHeaderDraggable = canDrag && !renaming && !menuOpen;
 
   useEffect(() => {
@@ -123,72 +81,18 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
         'widget-card',
         extraClassName ?? '',
         isDraggingSelf ? 'is-dragging-ws' : '',
-        dropPosition === 'before' ? 'ws-drop-before' : '',
-        dropPosition === 'after' ? 'ws-drop-after' : '',
       ]
         .filter(Boolean)
         .join(' ')}
       data-ws-color={widget.color}
-      onDragOver={(e) => {
-        if (draggedPanelItem === null) {
-          onExternalDragOver?.(e);
-          return;
-        }
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (!isDraggingSelf) {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const pos: 'before' | 'after' =
-            e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-          onDragOverPanelItem(selfRef, pos);
-        }
-      }}
-      onDragLeave={(e) => {
-        if (draggedPanelItem === null) {
-          onExternalDragLeave?.(e);
-          return;
-        }
-        if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) {
-          return;
-        }
-        onDragLeavePanelItem(selfRef);
-      }}
-      onDrop={(e) => {
-        const source =
-          parsePanelItem(e.dataTransfer.getData(PANEL_ITEM_MIME)) ?? draggedPanelItem;
-        if (!source) {
-          onExternalDrop?.(e);
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = e.currentTarget.getBoundingClientRect();
-        const pos: 'before' | 'after' =
-          dropPosition ?? (e.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
-        onDropPanelItem(source, selfRef, pos);
-      }}
+      onDragOver={onExternalDragOver}
+      onDragLeave={onExternalDragLeave}
+      onDrop={onExternalDrop}
     >
       <div
         className={`ws-header widget-header ${isHeaderDraggable ? 'is-draggable' : ''}`}
         draggable={isHeaderDraggable}
-        onDragStart={(e) => {
-          if (!isHeaderDraggable) {
-            e.preventDefault();
-            return;
-          }
-          const target = e.target as HTMLElement | null;
-          if (target?.closest('button, input, .popover-menu')) {
-            e.preventDefault();
-            return;
-          }
-          e.stopPropagation();
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData(PANEL_ITEM_MIME, serializePanelItem(selfRef));
-          onDragStartPanelItem(selfRef);
-        }}
-        onDragEnd={() => {
-          onDragEndPanelItem();
-        }}
+        onDragStart={e => e.preventDefault()}
       >
         <div className="ws-header-left">
           <span className="ws-icon" aria-hidden="true">

@@ -53,6 +53,7 @@ export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
     ungroupedAppearance: {},
+    simplifyTabTitles: true,
     recentVisitRipples: true,
     autoHideSidePanelOnFullscreen: true,
     smartGroupEnabled: false,
@@ -141,6 +142,11 @@ export async function loadAppState(): Promise<AppState> {
     throw new Error('无法读取已保存的 TabSpace 数据，原数据未改动。');
   }
   const saved = res[STORAGE_KEY] as Partial<AppState>;
+
+  if ((saved.workspaces !== undefined && !Array.isArray(saved.workspaces)) ||
+      (saved.tabs !== undefined && (!saved.tabs || typeof saved.tabs !== 'object' || Array.isArray(saved.tabs)))) {
+    throw new Error('无法读取已保存的工作区或标签页，原数据未改动。');
+  }
 
   const workspaces = Array.isArray(saved.workspaces)
     ? saved.workspaces.map((w) => ({

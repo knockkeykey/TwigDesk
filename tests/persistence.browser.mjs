@@ -95,19 +95,24 @@ async function point(selector) {
   }, selector), `visible drag point ${selector}`);
 }
 
-async function drag(from, to, cancel = false) {
+async function drag(from, destination, cancel = false) {
   const mouse = (type, point, buttons) => panel.cdp('Input.dispatchMouseEvent', {
     type, ...point, buttons, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', clickCount: 1,
   });
   await mouse('mouseMoved', from, 0);
   await mouse('mousePressed', from, 1);
   await mouse('mouseMoved', { x: from.x + 8, y: from.y }, 1);
+  // Lifting the source subtree shifts the destination card. Aim at its live header.
+  await until(() => panel.run(() => !!document.querySelector('.is-lifted') &&
+    !document.querySelector('.tree-list.is-removing')), 'source lifted');
+  const to = await point(destination);
   await mouse('mouseMoved', to, 1);
   if (cancel) {
     await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await panel.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   }
   await mouse('mouseReleased', to, 0);
+  await until(() => panel.run(() => !document.querySelector('.tab-drag-preview, .is-lifted, .tree-list.is-removing')), 'drop settled');
 }
 
 async function verifyTree(workspaceId, dividerId, names) {
@@ -171,10 +176,10 @@ try {
   const destination = `#ws-card-${target.id} .ws-header`;
   await panel.cdp('Page.bringToFront');
   const windowsBefore = await panel.run(() => chrome.windows.getAll().then(items => items.map(win => win.id)));
-  await drag(await point(begin), await point(destination), true);
+  await drag(await point(begin), destination, true);
   assert.equal((await state()).tabs[root].workspaceId, source.id);
   assert.deepEqual(await panel.run(() => chrome.windows.getAll().then(items => items.map(win => win.id))), windowsBefore);
-  await drag(await point(begin), await point(destination));
+  await drag(await point(begin), destination);
   await until(async () => (await state()).tabs[root]?.workspaceId === target.id, 'pointer drop moves subtree');
   await verifyTree(target.id, divider.id, ['anchor', 'root', 'child']);
   await ok('UNDO');

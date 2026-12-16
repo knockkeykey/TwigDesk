@@ -39,7 +39,7 @@ await openMenu();
 assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-keyshortcuts')), 'S', 'Click opens and focuses the first item');
 assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map(button => ({
   shortcut: button.getAttribute('aria-keyshortcuts'), hint: button.querySelector('kbd')?.textContent,
-}))), ['S', 'C', 'D', 'T', 'E', 'X', 'Shift+X'].map(shortcut => ({ shortcut, hint: shortcut })));
+}))), ['S', 'C', 'D', 'T', 'E', 'G', 'P', 'X', 'Shift+X'].map(shortcut => ({ shortcut, hint: shortcut })));
 await page.mouse.move(410, 590);
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => document.querySelectorAll('.tab-popover').length), 1, 'Pointer leave keeps the clicked menu open');

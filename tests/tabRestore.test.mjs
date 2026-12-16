@@ -2203,3 +2203,55 @@ test('snapshot import adds recovery points without changing live workspaces, rul
   assert.equal(backup.data.format, 'tabspace-full-backup');
   assert.ok(backup.data.history.snapshots.some(s => s.id === 'external-point'));
 });
+
+function splitGroups() {
+  const saved = fixture();
+  saved.workspaces.push({ ...saved.workspaces[0], id: 'other', chromeGroupId: 8, rootOrder: [] });
+  for (const t of Object.values(saved.tabs)) {
+    saved.tabs[t.tabId + 3] = { ...t, tabId: t.tabId + 3, order: t.order + 3, workspaceId: 'other',
+      parentTabId: t.parentTabId && t.parentTabId + 3 };
+  }
+  return { saved, windows: [{ id: 1, type: 'normal' }], session: { tabspace_layout_session: true },
+    groups: [7, 8].map(id => ({ ...group, id, windowId: 1 })),
+    tabs: Object.values(saved.tabs).map(t => live(t.tabId, t.url, t.order,
+      t.tabId === 2 ? 7 : t.tabId === 5 ? 8 : -1, 1)) };
+}
+
+for (const reload of [false, true]) test('simultaneous native group collapse preserves verified membership on ' +
+  (reload ? 'reload' : 'worker wake'), async () => {
+  const input = splitGroups();
+  if (reload) input.session = {};
+  const env = setup(input);
+  await env.h.initialize();
+  assert.equal(env.storage.tabspace_state_v1.tabs[3].parentTabId, 1);
+  assert.equal(env.storage.tabspace_state_v1.tabs[1].workspaceId, 'ws');
+  assert.equal(env.storage.tabspace_state_v1.tabs[6].workspaceId, 'other');
+  assert.equal(env.storage.tabspace_state_v1.tabs[6].pendingChromeGrouping, true);
+  assert.equal(env.storage.tabspace_state_v1.tabs[6].manualTag.label, input.saved.tabs[6].manualTag.label);
+  const wake = setup({ ...input, saved: env.storage.tabspace_state_v1, session: env.session });
+  await wake.h.initialize();
+  await wake.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.deepEqual(wake.browser.tabs.map(t => t.groupId), [7,7,7,8,8,8]);
+  assert.equal(wake.createdTabs.length, 0);
+  assert.equal(wake.h.state.tabs[3].parentTabId, 1);
+});
+
+test('a single native ungroup or a different URL never authorizes batch repair', async () => {
+  for (const change of [input => { input.tabs[3].groupId = 8; }, input => { input.tabs[3].url += 'changed'; }]) {
+    const input = splitGroups();
+    change(input);
+    const env = setup(input);
+    await env.h.initialize();
+    assert.equal(env.h.state.tabs[1].workspaceId, null);
+    assert.equal(env.h.state.tabs[1].pendingChromeGrouping, undefined);
+  }
+});
+
+test('invalid saved layout cannot be replaced by an empty sync', async () => {
+  for (const bad of [{ tabs: [] }, { workspaces: {} }, { tabs: null }]) {
+    const saved = { ...fixture(), ...bad };
+    const env = setup({ saved });
+    await assert.rejects(env.h.initialize(), /无法读取/);
+    assert.deepEqual(env.storage.tabspace_state_v1, saved);
+  }
+});

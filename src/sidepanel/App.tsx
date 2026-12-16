@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronsDownUp,
   ChevronsUpDown,
-  LayoutGrid,
+  FolderPlus,
   Link2,
   LocateFixed,
   MessageSquarePlus,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Collapsible } from '../shared/Collapsible';
 import { useFlipList, usePresence } from '../shared/motion';
+import { failureCode, logEvent } from '../shared/diagnostics';
 import { fetchAppState, isMockRuntimeActive, sendMessage, subscribeEvents } from '../shared/runtime';
 import { getEffectiveTag } from '../shared/tagEngine';
 import type { SmartOrganizeGroup } from '../shared/smartOrganize';
@@ -36,7 +37,6 @@ import type {
 } from '../shared/types';
 import {
   getWidgetCatalogEntry,
-  isSamePanelItem,
   normalizePanelOrder,
   WIDGET_CATALOG,
 } from '../shared/widgets';
@@ -45,10 +45,13 @@ import { QuickDropDock, type QuickDropTarget } from './components/QuickDropDock'
 import { PlayingTabsButton } from './components/PlayingTabsButton';
 import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
+import { displayTitles } from '../shared/tabTitles';
+import { DEFAULT_TREE_COLORS, indexTreeRoots } from '../shared/treeColors';
+import { TreeColorContext } from './components/TreeColorPicker';
 import { TabTree } from './components/TabTree';
 import { WorkspaceCard } from './components/WorkspaceCard';
 import { UngroupedHeader } from './components/UngroupedHeader';
-import { PANEL_ITEM_MIME, parsePanelItem, serializePanelItem } from './components/WidgetCard';
+import { beginPanelPointerDrag, type PanelDrag } from './panelPointerDrag';
 import { beginTabPointerDrag, tabWindowBounds } from './tabPointerDrag';
 import { recentVisitsForWindow, type RecentVisit } from './recentVisits';
 import { VisitTrail } from './components/VisitTrail';
@@ -96,6 +99,8 @@ export const App: React.FC<SidePanelAppProps> = ({
   demoInlineActionsTabId,
   forceOpenAddMenu = false,
 }) => {
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, retryLoad] = useState(0);
   const [state, setState] = useState<AppState | null>(staticState ?? null);
   const positionLocks = positionLockedTabIds(state?.tabs ?? {});
   const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
@@ -129,18 +134,14 @@ export const App: React.FC<SidePanelAppProps> = ({
   const [smartBusy, setSmartBusy] = useState(false);
   const smartLock = useRef(false);
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
-  const tabPointerDrag = useRef<(() => void) | null>(null);
+  const pointerDrag = useRef<(() => void) | null>(null);
   const suppressDragClick = useRef(false);
   const [quickDropVisible, setQuickDropVisible] = useState(false);
   const [draggedDivider, setDraggedDivider] = useState<{
     workspaceId: string;
     dividerId: string;
   } | null>(null);
-  const [draggedPanelItem, setDraggedPanelItem] = useState<PanelItemRef | null>(null);
-  const [panelDropTarget, setPanelDropTarget] = useState<{
-    item: PanelItemRef;
-    position: 'before' | 'after';
-  } | null>(null);
+  const [panelPreview, setPanelDrag] = useState<(PanelDrag & { order: string }) | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const showAddMenu = addMenuOpen || (demoMode && forceOpenAddMenu);
   const addMenuPresence = usePresence(showAddMenu, 120);
@@ -256,16 +257,18 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   useEffect(() => {
     if (staticState) return;
-    fetchAppState()
-      .then((s) => {
-        setState(s);
-        if (!embedded) applyTheme(s.settings.theme);
-      })
-      .catch(() => {});
-    return subscribeEvents((evt) => {
+    let settled = false;
+    let timer: number | undefined;
+    const receive = (next: AppState) => {
+      settled = true;
+      window.clearTimeout(timer);
+      setLoadFailed(false);
+      setState(next);
+      if (!embedded) applyTheme(next.settings.theme);
+    };
+    const unsubscribe = subscribeEvents((evt) => {
       if (evt.type === 'STATE_UPDATED') {
-        setState(evt.state);
-        if (!embedded) applyTheme(evt.state.settings.theme);
+        receive(evt.state);
       } else if (evt.type === 'LOCATE_TAB_EFFECT') {
         if (
           evt.windowId !== undefined &&
@@ -298,7 +301,25 @@ export const App: React.FC<SidePanelAppProps> = ({
         );
       }
     });
-  }, [staticState, embedded, currentWindowId]);
+    // Subscribe first. A broadcast may be newer than an in-flight GET_STATE.
+    const load = async (attempt: number) => {
+      try {
+        const result = await Promise.race([fetchAppState(), new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error('timeout')), 8000);
+        })]);
+        if (!settled) receive(result);
+      } catch (error) {
+        if (settled) return;
+        window.clearTimeout(timer);
+        logEvent('侧栏加载失败', '第 ' + attempt + ' 次', true, { source: '侧栏', reason: failureCode(error) });
+        if (attempt < 3) timer = window.setTimeout(() => void load(attempt + 1), attempt * 500);
+        else setLoadFailed(true);
+      }
+    };
+    setLoadFailed(false);
+    void load(1);
+    return () => { settled = true; window.clearTimeout(timer); unsubscribe(); };
+  }, [staticState, embedded, currentWindowId, loadAttempt]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -322,21 +343,36 @@ export const App: React.FC<SidePanelAppProps> = ({
     setQuickDropVisible(false);
   };
 
-  useEffect(() => () => tabPointerDrag.current?.(), []);
+  useEffect(() => () => pointerDrag.current?.(), []);
 
-  const handleTabPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || e.button !== 0 || e.pointerType !== 'mouse') return;
-    tabPointerDrag.current?.();
+    pointerDrag.current?.();
     suppressDragClick.current = false;
-    if (demoMode || staticState || isMockRuntimeActive() || !(e.target instanceof Element)) return;
+    if (demoMode || staticState || panelDrag || !(e.target instanceof Element)) return;
+    const header = e.target.closest<HTMLElement>('.ws-header.is-draggable, .ungrouped-header.is-draggable');
+    if (header && contentRef.current?.contains(header)) {
+      if (e.target.closest('button:not(.ungrouped-title):not(.ws-collapse-btn), input, .popover-menu, .ws-header-right, .ungrouped-actions')) return;
+      pointerDrag.current = beginPanelPointerDrag(e.nativeEvent, header, e.currentTarget, contentRef.current,
+        drag => {
+          if (!suppressDragClick.current) measurePanelLayout();
+          suppressDragClick.current = true;
+          setPanelDrag({ ...drag, order: panelFlipSignature });
+        },
+        handleDropPanelItem,
+        () => { pointerDrag.current = null; },
+      );
+      return;
+    }
+    if (isMockRuntimeActive()) return;
 
     const row = e.target.closest<HTMLElement>('.tab-row[draggable="true"]');
     if (!row || e.target.closest('button, input, textarea, select, a, [contenteditable]')) return;
     const tabId = Number(row.id.slice('tab-row-'.length));
-    tabPointerDrag.current = beginTabPointerDrag(e.nativeEvent, row, e.currentTarget, contentRef.current,
+    pointerDrag.current = beginTabPointerDrag(e.nativeEvent, row, e.currentTarget, contentRef.current,
       () => { suppressDragClick.current = true; },
       point => {
-        tabPointerDrag.current = null;
+        pointerDrag.current = null;
         clearTabDrag();
         if (!point) return;
         void sendMessage<{ ok: boolean; error?: string }>({
@@ -399,15 +435,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     };
   }, [draggedTabId, state]);
 
-  useEffect(() => {
-    if (draggedPanelItem === null) return;
-    const clearPanelDrag = () => {
-      setDraggedPanelItem(null);
-      setPanelDropTarget(null);
-    };
-    window.addEventListener('dragend', clearPanelDrag);
-    return () => window.removeEventListener('dragend', clearPanelDrag);
-  }, [draggedPanelItem]);
 
   useEffect(() => {
     if (!addMenuOpen) return;
@@ -503,6 +530,13 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
+  const titles = useMemo(() => state && state.settings.simplifyTabTitles !== false
+    ? displayTitles(Object.values(state.tabs)) : undefined, [state]);
+  const treeColors = useMemo(() => ({
+    settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
+    titles,
+    search: isSearching && state ? indexTreeRoots(state.tabs) : undefined,
+  }), [isSearching, state, titles]);
 
   const ungroupedName = state?.settings.ungroupedAppearance?.name || '未分组';
   const ungroupedColor = state?.settings.ungroupedAppearance?.color ?? 'blue';
@@ -674,11 +708,15 @@ export const App: React.FC<SidePanelAppProps> = ({
     return ids.join('|');
   }, [panelItems, currentUngroupedKey]);
 
-  useFlipList(contentRef, panelFlipSignature, {
+  // Stop applying the old indexes as soon as the updated order arrives.
+  const panelDrag = panelPreview?.order === panelFlipSignature ? panelPreview : null;
+  const dragSignature = panelDrag ? `:${panelDrag.source}:${panelDrag.slot}` : '';
+  const measurePanelLayout = useFlipList(contentRef, panelFlipSignature + dragSignature, {
+    itemSelector: ':scope > [data-flip-key]:not(.is-dragging-ws)',
     enabled: motionEnabled,
-    maxAnimatedItems: 16,
-    duration: 230,
-    exitAnimation: true,
+    maxAnimatedItems: panelDrag ? Infinity : 16,
+    duration: panelDrag ? 200 : 230,
+    exitAnimation: !panelDrag,
   });
 
   const hasExpandedSections = useMemo(() => {
@@ -908,22 +946,28 @@ export const App: React.FC<SidePanelAppProps> = ({
     showToast(`已新建「${created.workspace.name}」并移入`);
   };
 
-  const handleDropPanelItem = async (
-    source: PanelItemRef,
-    target: PanelItemRef,
-    position: 'before' | 'after'
-  ) => {
-    setDraggedPanelItem(null);
-    setPanelDropTarget(null);
-    if (isSamePanelItem(source, target)) {
+  const handleDropPanelItem = async (source: number, slot: number | null) => {
+    const refs = panelItems.map<PanelItemRef>(entry => {
+      if (entry.kind === 'ungrouped') return { kind: 'ungrouped', id: 'ungrouped' };
+      if (entry.kind === 'widget') return { kind: 'widget', id: entry.widget.id };
+      return { kind: 'workspace', id: entry.ws.id };
+    });
+    const [item] = refs.splice(source, 1);
+    const target = slot === null ? null : refs[slot] ?? refs.at(-1);
+    if (!item || !target || slot === source) {
+      setPanelDrag(null);
       return;
     }
-    await sendMessage({
-      type: 'REORDER_PANEL_ITEM',
-      item: source,
-      target,
-      position,
-    });
+    try {
+      const result = await sendMessage({
+        type: 'REORDER_PANEL_ITEM', item, target, position: slot === refs.length ? 'after' : 'before',
+      });
+      if (!result?.ok) showToast('排序失败，请重试');
+    } catch {
+      showToast('排序失败，请重试');
+    } finally {
+      setPanelDrag(null);
+    }
   };
 
   const handleCreateWorkspace = async () => {
@@ -936,38 +980,8 @@ export const App: React.FC<SidePanelAppProps> = ({
     await sendMessage({ type: 'CREATE_WIDGET', widgetType });
   };
 
-  const renderWidgetItem = (widget: PanelWidget) => {
-    const itemRef: PanelItemRef = { kind: 'widget', id: widget.id };
-    const dropPos =
-      panelDropTarget && isSamePanelItem(panelDropTarget.item, itemRef)
-        ? panelDropTarget.position
-        : null;
-    const commonWidgetProps = {
-      draggedPanelItem,
-      dropPosition: dropPos,
-      canDrag: !isSearching,
-      onDragStartPanelItem: (ref: PanelItemRef) => {
-        setDraggedPanelItem(ref);
-        setPanelDropTarget(null);
-      },
-      onDragEndPanelItem: () => {
-        setDraggedPanelItem(null);
-        setPanelDropTarget(null);
-      },
-      onDragOverPanelItem: (target: PanelItemRef, position: 'before' | 'after') => {
-        setPanelDropTarget((prev) =>
-          prev && isSamePanelItem(prev.item, target) && prev.position === position
-            ? prev
-            : { item: target, position }
-        );
-      },
-      onDragLeavePanelItem: (target: PanelItemRef) => {
-        setPanelDropTarget((prev) =>
-          prev && isSamePanelItem(prev.item, target) ? null : prev
-        );
-      },
-      onDropPanelItem: handleDropPanelItem,
-    };
+  const renderWidgetItem = (widget: PanelWidget, isDraggingSelf: boolean) => {
+    const commonWidgetProps = { isDraggingSelf, canDrag: !isSearching };
 
     if (widget.type === 'quickLinks') {
       return (
@@ -995,13 +1009,9 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const renderWorkspaceItem = (
     entry: Extract<RenderPanelItem, { kind: 'workspace' }>,
+    isDraggingSelf: boolean,
     showSearchBadge = false
   ) => {
-    const itemRef: PanelItemRef = { kind: 'workspace', id: entry.ws.id };
-    const dropPos =
-      panelDropTarget && isSamePanelItem(panelDropTarget.item, itemRef)
-        ? panelDropTarget.position
-        : null;
     const isOtherWindow =
       currentWindowId !== null &&
       entry.ws.windowId !== null &&
@@ -1027,10 +1037,9 @@ export const App: React.FC<SidePanelAppProps> = ({
         isAbsorbing={absorbedWorkspaceIds.has(entry.ws.id)}
         motionEnabled={motionEnabled}
         onAbsorbWorkspace={(id) => triggerWorkspaceAbsorb([id])}
-        draggedTabId={draggedTabId}
+        draggedTab={draggedTab}
         draggedDivider={draggedDivider}
-        draggedPanelItem={draggedPanelItem}
-        panelDropPosition={dropPos}
+        isDraggingSelf={isDraggingSelf}
         canDragWorkspace={!isSearching}
         recentTagEmojis={state?.recentTagEmojis}
         forceExpanded={isSearching}
@@ -1047,27 +1056,6 @@ export const App: React.FC<SidePanelAppProps> = ({
           setDraggedDivider({ workspaceId, dividerId })
         }
         onDragEndDivider={() => setDraggedDivider(null)}
-        onDragStartPanelItem={(ref) => {
-          setDraggedPanelItem(ref);
-          setPanelDropTarget(null);
-        }}
-        onDragEndPanelItem={() => {
-          setDraggedPanelItem(null);
-          setPanelDropTarget(null);
-        }}
-        onDragOverPanelItem={(target, position) => {
-          setPanelDropTarget((prev) =>
-            prev && isSamePanelItem(prev.item, target) && prev.position === position
-              ? prev
-              : { item: target, position }
-          );
-        }}
-        onDragLeavePanelItem={(target) => {
-          setPanelDropTarget((prev) =>
-            prev && isSamePanelItem(prev.item, target) ? null : prev
-          );
-        }}
-        onDropPanelItem={handleDropPanelItem}
         onCreateTab={() => void handleCreateTab(entry.ws.id, entry.ws.windowId ?? undefined)}
         hasDeepSeekKey={Boolean(state?.settings.deepseekApiKey?.trim())}
         useAiOrganize={Boolean(state?.settings.organizeUseAi)}
@@ -1089,16 +1077,12 @@ export const App: React.FC<SidePanelAppProps> = ({
     totalUngroupedCount: number,
     targetWindowId: number | undefined,
     winKey: string,
+    isDraggingSelf: boolean,
     showTabBadges = false
   ) => {
     if (tabs.length === 0) return null;
     const collapsed = isUngroupedCollapsed(winKey);
     const windowId = targetWindowId ?? (tabs.every(tab => tab.windowId === tabs[0].windowId) ? tabs[0].windowId : undefined);
-    const itemRef: PanelItemRef = { kind: 'ungrouped', id: 'ungrouped' };
-    const isDraggingSelf = isSamePanelItem(draggedPanelItem, itemRef);
-    const dropPosition = panelDropTarget && isSamePanelItem(panelDropTarget.item, itemRef)
-      ? panelDropTarget.position : null;
-
     return (
       <section
         key={`ungrouped-${winKey}`}
@@ -1107,37 +1091,13 @@ export const App: React.FC<SidePanelAppProps> = ({
         className={[
           'ungrouped-card',
           isDraggingSelf ? 'is-dragging-ws' : '',
-          dropPosition === 'before' ? 'ws-drop-before' : '',
-          dropPosition === 'after' ? 'ws-drop-after' : '',
         ].filter(Boolean).join(' ')}
         data-ws-color={ungroupedColor}
         onDragOver={(e) => {
-          if (draggedPanelItem) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            if (!isDraggingSelf) {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-              setPanelDropTarget({ item: itemRef, position });
-            }
-            return;
-          }
           if (draggedTabId !== null) e.preventDefault();
-        }}
-        onDragLeave={(e) => {
-          if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) return;
-          setPanelDropTarget(prev => prev && isSamePanelItem(prev.item, itemRef) ? null : prev);
         }}
         onDrop={(e) => {
           e.preventDefault();
-          const source = parsePanelItem(e.dataTransfer.getData(PANEL_ITEM_MIME)) ?? draggedPanelItem;
-          if (source) {
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            const position = dropPosition ?? (e.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
-            void handleDropPanelItem(source, itemRef, position);
-            return;
-          }
           const raw = e.dataTransfer.getData('text/plain');
           const sourceId = Number(raw) || draggedTabId;
           if (sourceId) {
@@ -1156,22 +1116,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           className={`ungrouped-header ${!isSearching ? 'is-draggable' : ''}`}
           draggable={!isSearching}
           title={!isSearching ? '拖动标题调整未分组位置' : undefined}
-          onDragStart={(e) => {
-            const target = e.target as HTMLElement;
-            if (isSearching || target.closest('.ungrouped-actions, input')) {
-              e.preventDefault();
-              return;
-            }
-            e.stopPropagation();
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData(PANEL_ITEM_MIME, serializePanelItem(itemRef));
-            setDraggedPanelItem(itemRef);
-            setPanelDropTarget(null);
-          }}
-          onDragEnd={() => {
-            setDraggedPanelItem(null);
-            setPanelDropTarget(null);
-          }}
+          onDragStart={e => e.preventDefault()}
         >
           <UngroupedHeader
             name={ungroupedName}
@@ -1205,7 +1150,7 @@ export const App: React.FC<SidePanelAppProps> = ({
               windowLabelMap={windowLabelMap}
               showWindowBadge={showTabBadges}
               locatedTabId={locatedTabId}
-              draggedTabId={draggedTabId}
+              draggedTab={draggedTab}
               forceExpanded={isSearching}
               motionEnabled={motionEnabled}
               recentTagEmojis={state?.recentTagEmojis}
@@ -1232,10 +1177,30 @@ export const App: React.FC<SidePanelAppProps> = ({
     );
   }
 
+  const cards = panelItems.map((entry, index) => {
+    const lifted = index === panelDrag?.source;
+    if (entry.kind === 'ungrouped') {
+      return renderUngroupedSection(
+        scopedUngroupedTabs,
+        isSearching ? ungroupedTabs.length : scopedUngroupedTabs.length,
+        effectiveActionWindowId, currentUngroupedKey, lifted, isSearching && isMultiWindow
+      );
+    }
+    if (entry.kind === 'widget') return renderWidgetItem(entry.widget, lifted);
+    return renderWorkspaceItem(entry, lifted, isSearching && isMultiWindow);
+  });
+  if (panelDrag && panelDrag.slot !== null) {
+    const { source, slot, height, color } = panelDrag;
+    cards.splice(slot > source ? slot + 1 : slot, 0,
+      <div key="panel-slot" className="panel-drop-indicator" aria-hidden="true"
+        style={{ height }} data-ws-color={color} />
+    );
+  }
+
   return (
     <div
       className={`sp-shell ${embedded ? 'is-embedded' : ''}`}
-      onPointerDown={handleTabPointerDown}
+      onPointerDown={handlePointerDown}
       onClickCapture={e => {
         if (!suppressDragClick.current || e.detail === 0) return;
         suppressDragClick.current = false;
@@ -1336,7 +1301,7 @@ export const App: React.FC<SidePanelAppProps> = ({
                     <span>新建标签页</span>
                   </button>
                   <button className="popover-item" onClick={handleCreateWorkspace}>
-                    <LayoutGrid size={13} />
+                    <FolderPlus size={13} />
                     <span>新建工作区</span>
                   </button>
                   <div className="popover-divider" />
@@ -1425,31 +1390,25 @@ export const App: React.FC<SidePanelAppProps> = ({
       <div className="sp-body-row">
         <main className="sp-content" ref={contentRef}>
           {!staticState && <StorageNotice />}
+          {loadFailed ? (
+            <div className="ws-empty" role="alert">
+              工作区加载失败。{state ? '当前保留上次加载的内容。' : ''}
+              <button type="button" className="btn-secondary" onClick={() => retryLoad(n => n + 1)}>重新加载</button>
+            </div>
+          ) : !state && <div className="ws-empty" role="status">正在加载工作区…</div>}
         {!isSearching && state && panelItems.length === 0 && scopedUngroupedTabs.length === 0 && (
           <div className="ws-empty" style={{ paddingTop: 28 }}>
             暂无工作区或小组件，点击右上角「+」新建，或直接拖入标签页
           </div>
         )}
 
-        {isSearching && panelItems.length === 0 && scopedUngroupedTabs.length === 0 && (
+        {state && isSearching && panelItems.length === 0 && scopedUngroupedTabs.length === 0 && (
           <div className="ws-empty" style={{ paddingTop: 28 }}>
             未找到与「{searchQuery.trim()}」匹配的标签页、工作区或小组件
           </div>
         )}
 
-        {panelItems.map((entry) => {
-          if (entry.kind === 'ungrouped') {
-            return renderUngroupedSection(
-              scopedUngroupedTabs,
-              isSearching ? ungroupedTabs.length : scopedUngroupedTabs.length,
-              effectiveActionWindowId,
-              currentUngroupedKey,
-              isSearching && isMultiWindow
-            );
-          }
-          if (entry.kind === 'widget') return renderWidgetItem(entry.widget);
-          return renderWorkspaceItem(entry, isSearching && isMultiWindow);
-        })}
+          <TreeColorContext.Provider value={treeColors}>{cards}</TreeColorContext.Provider>
         </main>
 
         {recentVisits.length > 0 && (

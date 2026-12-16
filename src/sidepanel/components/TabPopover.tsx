@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 
 /** Keep tab popovers inside the viewport, including deeply indented rows. */
 export const TabPopover: React.FC<{
-  anchor: HTMLButtonElement;
+  anchor: HTMLElement;
   className?: string;
-  role: 'menu' | 'dialog';
+  role: 'menu' | 'dialog' | 'tooltip';
   label: string;
   autoFocus?: boolean;
   actionMenu?: boolean;

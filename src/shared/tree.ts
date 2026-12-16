@@ -15,8 +15,12 @@ export type WorkspaceTreeRow =
   | { kind: 'tab'; item: TreeTabItem }
   | { kind: 'divider'; divider: WorkspaceDivider };
 
+export function compareTabOrder(a: TabNode, b: TabNode): number {
+  return a.order - b.order || a.tabId - b.tabId;
+}
+
 export function buildTabTree(nodes: TabNode[]): TreeTabItem[] {
-  const sorted = [...nodes].sort((a, b) => a.order - b.order || a.tabId - b.tabId);
+  const sorted = [...nodes].sort(compareTabOrder);
   const byId = new Map<number, TabNode>();
   for (const n of sorted) byId.set(n.tabId, n);
 

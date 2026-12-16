@@ -1,9 +1,12 @@
+import type { AnchorPreview } from './pointerDrag';
 import { MOTION_EASE_OUT, prefersReducedMotion } from '../shared/motion';
 
-export function createTabDragPreview(row: HTMLElement, content: HTMLElement | null) {
+export function createTabDragPreview(row: HTMLElement, content: HTMLElement | null, origin: DOMRect, anchor: AnchorPreview) {
+  const initialScroll = content?.scrollTop ?? 0;
   const card = document.createElement('div');
   card.className = 'tab-drag-preview';
   card.inert = true;
+  const follow = anchor(card);
   const icon = row.querySelector('.tab-favicon, .tab-favicon-fallback, .tab-status-icon');
   if (icon) card.append(icon.cloneNode(true));
   const title = document.createElement('span');
@@ -55,12 +58,7 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
   function move(event: PointerEvent, detach: boolean) {
     const { clientX, clientY, screenX } = event;
     card.classList.toggle('is-detaching', detach);
-    const height = detach ? 54 : 36;
-    const below = clientY + 14;
-    const y = below + height + 8 <= window.innerHeight ? Math.max(8, below) :
-      Math.min(clientY - height - 14, window.innerHeight - height - 8);
-    card.style.setProperty('--pointer-x', `${clientX}px`);
-    card.style.setProperty('--preview-y', `${y}px`);
+    follow(event);
 
     const overPage = detach && (clientX < 0 || clientX > window.innerWidth) &&
       clientY >= 0 && clientY < window.innerHeight &&
@@ -79,14 +77,15 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
     lastPoint = undefined;
     if (outcome === 'detach') sendPreview('detach');
     port?.disconnect();
-    if (outcome === 'drop' || reduce || !row.isConnected) {
+    const slot = outcome === 'drop' ? content?.querySelector('.tab-drop-indicator') : null;
+    if ((outcome === 'drop' && !slot) || reduce || !row.isConnected) {
       card.remove();
       return;
     }
-    const target = row.getBoundingClientRect();
+    const target = slot?.getBoundingClientRect() ?? origin;
     const from = card.getBoundingClientRect();
     const dx = target.left + target.width / 2 - from.left - from.width / 2;
-    const dy = target.top - from.top;
+    const dy = target.top - from.top + (slot ? 0 : initialScroll - (content?.scrollTop ?? 0));
     const exit = outcome === 'detach' ? 'scale(1.06)' : `translate(${dx}px, ${dy}px) scale(.94)`;
     const animation = card.animate([{ transform: 'none', opacity: 1 }, { transform: exit, opacity: 0 }],
       { duration: outcome === 'detach' ? 120 : 180, easing: MOTION_EASE_OUT, fill: 'forwards' });

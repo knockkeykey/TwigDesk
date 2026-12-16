@@ -6,7 +6,7 @@ const actions: Partial<Record<RuntimeMessage['type'], string>> = {
   ...HISTORY_LABELS, UNDO: '撤销操作', REDO: '重做操作', RETRY_SAVE: '重新保存',
   UPDATE_SETTINGS: '修改设置', RESTORE_SNAPSHOT: '恢复快照', CREATE_SNAPSHOT: '创建快照',
   RECOVER_WORKSPACE_TABS: '找回工作区标签', RECOVER_UNGROUPED_TABS: '找回未分组标签',
-  IMPORT_STATE: '导入备份', EXPORT_STATE: '导出备份', PREVIEW_AI_ORGANIZE_WORKSPACE: 'AI 整理预览',
+  REPAIR_GROUPS: '原位修复分组', IMPORT_STATE: '导入备份', EXPORT_STATE: '导出备份', PREVIEW_AI_ORGANIZE_WORKSPACE: 'AI 整理预览',
   GET_STATE: '读取状态', LIST_SNAPSHOTS: '快照列表', GET_SNAPSHOT: '读取快照',
   CHECK_SNAPSHOT_IMAGES: '检查快照图片', CONFIGURE_SNAPSHOTS: '配置快照', DELETE_SNAPSHOT: '删除快照',
   RENAME_SNAPSHOT: '重命名快照', EXPORT_SNAPSHOT_BACKUP: '导出完整备份', IMPORT_SNAPSHOT_BACKUP: '导入快照',

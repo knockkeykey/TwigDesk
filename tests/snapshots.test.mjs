@@ -151,3 +151,18 @@ test('snapshots preserve ordinary settings while dropping secrets from captures 
   assert.equal(JSON.stringify(parsed).includes('old-secret'), false);
   assert.equal(JSON.stringify(api.redactBackup({ bad: { apiKey: 'secret', untouched: 42 } })), '{"bad":{"untouched":42}}');
 });
+
+test('worker wake snapshots cannot evict the latest before-change layout under pressure', async () => {
+  const repo = new api.SnapshotStore(storage()), state = fixture();
+  const now = new Date(2026, 11, 16, 12).getTime();
+  state.tabs[1].title = 'x'.repeat(285000);
+  await repo.capture(state, 'startup', '启动', now);
+  const safety = await repo.capture(state, 'before-change', '撤回前', now + 1);
+  for (let i = 2; i < 9; i++) {
+    state.tabs[1].title += 'z';
+    await repo.capture(state, 'startup', '启动', now + i);
+  }
+  const retained = await repo.get(safety.id);
+  assert.equal(retained.reason, 'before-change');
+  assert.equal(retained.data.tabs[1].title.length, 285000);
+});

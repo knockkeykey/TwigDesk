@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('../src/shared/treeColors.ts', import.meta.url))],
+  bundle: true, write: false, platform: 'node', format: 'esm',
+});
+const { assignTreeColors, indexTreeRoots, setTreeColor, visibleTreeColor, DEFAULT_TREE_COLORS } =
+  await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+
+const tab = (tabId, parentTabId = null) => ({ tabId, parentTabId, workspaceId: 'ws', windowId: 1, order: tabId });
+function fixture() {
+  const rootOrder = [5, 3, 1].map(tabId => ({ kind: 'tab', tabId }));
+  return {
+    settings: {}, workspaces: [{ id: 'ws', rootOrder }],
+    tabs: { 1: tab(1), 2: tab(2, 1), 3: tab(3), 4: tab(4, 3), 5: tab(5), 6: tab(6, 5) },
+  };
+}
+
+test('initial colors use workspace order and survive reordering', () => {
+  const state = fixture();
+  const colors = () => [5, 3, 1].map(id => state.tabs[id].autoTreeColor);
+  assignTreeColors(state);
+  assert.deepEqual(colors(), ['green', 'purple', 'orange']);
+  state.workspaces[0].rootOrder.reverse();
+  assignTreeColors(state);
+  assert.deepEqual(colors(), ['green', 'purple', 'orange']);
+});
+
+test('new roots avoid both neighbors, including manual colors', () => {
+  const state = fixture();
+  setTreeColor(state.tabs[5], 'purple');
+  state.tabs[1].autoTreeColor = 'orange';
+  assignTreeColors(state);
+  assert.equal(state.tabs[3].autoTreeColor, 'blue');
+  assert.equal(state.tabs[5].treeColor, 'purple');
+  assert.equal(state.tabs[1].autoTreeColor, 'orange');
+});
+
+test('last child closing hides only automatic blocks and preserves the automatic choice', () => {
+  const state = fixture();
+  assignTreeColors(state);
+  const root = state.tabs[5];
+  const color = (children, settings = {}) => visibleTreeColor(root, children, { ...DEFAULT_TREE_COLORS, ...settings })?.id;
+  assert.equal(color(false), undefined);
+  assert.equal(color(true, { automatic: false }), undefined);
+  setTreeColor(root, 'pink');
+  assert.equal(color(false, { automatic: false }), 'pink');
+  assert.equal(color(false, { enabled: false }), undefined);
+  setTreeColor(root, 'none');
+  assert.equal(color(true), undefined);
+  setTreeColor(root, 'auto');
+  assert.equal(color(true), 'green');
+  assert.equal(setTreeColor(root, 'invalid'), false);
+  assert.equal(setTreeColor(state.tabs[6], 'pink'), false);
+});
+
+test('filtered descendants inherit the original root even if it appears later in the tab map', () => {
+  const { tabs } = fixture();
+  tabs[3].parentTabId = 5;
+  const { roots, parents } = indexTreeRoots(tabs);
+  assert.equal(roots.get(4), tabs[5]);
+  assert.equal(roots.get(3), tabs[5]);
+  assert.ok(parents.has(5));
+  tabs[4].windowId = 2;
+  assert.equal(indexTreeRoots(tabs).roots.get(4), tabs[4]);
+});

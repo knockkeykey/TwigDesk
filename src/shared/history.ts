@@ -12,6 +12,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   ADD_STASH_IMAGES: '暂存图片', DELETE_STASH_IMAGE: '删除暂存图片',
   CREATE_WORKSPACE_TAB: '新建标签页', CREATE_SIBLING_TAB: '新建同级标签',
   CREATE_CHILD_TAB: '新建子标签', DUPLICATE_TAB: '复制标签页', CLOSE_TAB: '关闭标签页',
+  SET_TREE_COLOR: '设置分组颜色',
   TOGGLE_TAB_COLLAPSE: '折叠标签', SET_TAB_TAG: '修改标签文字和颜色', SET_TAB_EMOJI: '修改标签表情', MOVE_TAB: '移动标签页',
   MOVE_TAB_TO_NEW_WINDOW: '移至新窗口',
   ADD_DIVIDER: '添加分隔线', UPDATE_DIVIDER: '修改分隔线', DELETE_DIVIDER: '删除分隔线',
@@ -80,7 +81,7 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
       Object.fromEntries(after.workspaces.map((w) => [w.id, w])), ['chromeGroupId', 'updatedAt']
     ),
     tabs: diffEntities(before.tabs, after.tabs, [
-      'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned',
+      'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned', 'autoTreeColor',
     ]),
   };
   if (label === HISTORY_LABELS.UPDATE_UNGROUPED && !equal(before.settings.ungroupedAppearance, after.settings.ungroupedAppearance)) {

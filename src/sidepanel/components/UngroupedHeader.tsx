@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { WorkspaceFolder } from './WorkspaceFolder';
 import { sendMessage } from '../../shared/runtime';
 import type { WorkspaceColorId } from '../../shared/types';
 import { OrganizeButton } from './OrganizeButton';
@@ -44,9 +45,7 @@ export function UngroupedHeader({
         }} />
       ) : (
         <button className="ungrouped-title" aria-expanded={!collapsed} onClick={onToggle}>
-          <span className="disclosure-chevron" data-open={String(!collapsed)}>
-            <ChevronRight size={14} />
-          </span>
+          <WorkspaceFolder open={!collapsed} />
           <span className="ws-title" title={name}>{name}</span>
           <span className="ws-count">{count}</span>
         </button>

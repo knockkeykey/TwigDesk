@@ -21,14 +21,21 @@ const checkTreeAlignment = async () => {
     const view = doc.defaultView;
     return [...doc.querySelectorAll('.tree-children')].flatMap(children => {
       const toggle = children.previousElementSibling.querySelector('.tab-chevron').getBoundingClientRect();
-      const guide = view.getComputedStyle(children, '::before');
-      const guideCenter = children.getBoundingClientRect().left + parseFloat(guide.left) + parseFloat(guide.width) / 2;
-      const errors = [Math.abs(guideCenter - (toggle.left + toggle.width / 2))];
+      const errors = [];
       for (const row of children.querySelectorAll(':scope > .tree-branch > .tab-row')) {
         const connector = view.getComputedStyle(row, '::before');
-        if (parseFloat(connector.width) <= 0) continue;
-        const edge = row.querySelector('.tab-chevron, .tab-chevron-spacer').getBoundingClientRect().left;
-        errors.push(Math.abs(row.getBoundingClientRect().left + parseFloat(connector.left) + parseFloat(connector.width) - edge));
+        const rect = row.getBoundingClientRect();
+        const left = rect.left + parseFloat(connector.left);
+        const right = left + parseFloat(connector.width);
+        errors.push(Math.abs(left + 0.5 - (toggle.left + toggle.width / 2)));
+        const child = row.querySelector('.tab-chevron');
+        if (child) {
+          const bounds = child.getBoundingClientRect();
+          const bottom = rect.top + parseFloat(connector.top) + parseFloat(connector.height);
+          if (bottom > bounds.top) errors.push(Math.max(0, right - bounds.left));
+        } else {
+          errors.push(Math.max(0, right - row.querySelector('.tab-favicon, .tab-favicon-fallback').getBoundingClientRect().left));
+        }
       }
       return errors;
     });
@@ -95,19 +102,18 @@ const preview = await page.evaluate(() => {
   const popup = w.document.querySelector('.tab-popover');
   const rect = popup.getBoundingClientRect();
   return {
-    text: w.document.querySelector('#tab-row-108 .tab-title').title,
+    text: w.document.querySelector('#tab-row-108 .tag-pill-text').textContent,
     fits: rect.left >= 0 && rect.right <= w.innerWidth && rect.top >= 0 && rect.bottom <= w.innerHeight,
     color: w.getComputedStyle(popup.querySelector('[data-tone="soft"]')).backgroundColor,
     messages: w.treeReview.messages,
   };
 });
 assert(preview.fits, 'Tag editor fits a 220px viewport');
-assert(preview.text.includes('重要代码') && preview.text.split('\n').at(-1).split(' › ').length === 9,
-  'Tooltip includes draft tag and full ancestry');
+assert.equal(preview.text, '重要代码', 'Draft tag appears on the row during editing');
 assert.notEqual(preview.color, 'rgba(0, 0, 0, 0)', 'Portalled editor retains workspace tag colors');
 assert.equal(preview.messages.length, 0, 'Menu and draft editing do not activate tabs or save early');
 await page.click('loc=role:button[name="取消"]');
-assert(!(await page.evaluate(() => document.querySelector('iframe').contentDocument.querySelector('#tab-row-108 .tab-title').title)).includes('重要代码'));
+assert(!(await page.evaluate(() => document.querySelector('iframe').contentDocument.querySelector('#tab-row-108 .tag-pill-text').textContent)).includes('重要代码'));
 await openMenu(108);
 await page.click('loc=role:menuitem[name="手动设置标签"]');
 await page.fill('.tag-input', '已保存');
@@ -155,7 +161,7 @@ await page.dragAndDrop('#tab-row-200 .tab-title', '#tab-row-108', {
 dragMessage = await page.evaluate(() => document.querySelector('iframe').contentWindow.treeReview.messages.at(-1));
 assert.equal(dragMessage.targetParentTabId, 108, 'Middle of row nests under it');
 await page.dragAndDrop('#tab-row-108 .tab-title', '#tab-row-108', {
-  sourcePosition: { x: 10, y: 5 }, targetPosition: { x: -15, y: 29 },
+  sourcePosition: { x: 10, y: 5 }, targetPosition: { x: -6, y: 29 },
   // The gutter becomes a target only after dragstart has rendered it.
   force: true,
 });
@@ -228,7 +234,7 @@ for (const width of [220, 320, 420]) {
     const link = doc.querySelector('.tab-origin-links g');
     return { aligned: source.getBoundingClientRect().left === sibling.getBoundingClientRect().left,
       linked: link.dataset.sourceTab === '100' && link.dataset.targetTab === '200',
-      compact: sibling.offsetHeight === source.offsetHeight,
+      compact: sibling.offsetHeight === 30 && source.offsetHeight === 32,
       noCaption: !sibling.textContent.includes('来自'),
       titleWidth: sibling.querySelector('.tab-title').clientWidth };
   });
@@ -315,7 +321,7 @@ const overlapping = await page.evaluate(() => {
 });
 assert.notEqual(overlapping.firstX, overlapping.secondX, `Overlapping non-chained origins should separate lanes: ${JSON.stringify(overlapping)}`);
 
-checks.push('sibling visual bracket, paired hover, no caption, same depth and row height at 220/320/420px');
+checks.push('sibling visual bracket, paired hover, no caption, same depth and correct root/leaf heights at 220/320/420px');
 checks.push('chained sibling origins share one rail; overlapping non-chained origins still split lanes');
 console.log(JSON.stringify({ passed: checks }, null, 2));
 console.log(await page.screenshot({

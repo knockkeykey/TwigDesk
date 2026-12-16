@@ -1,8 +1,7 @@
 import { createTabDragPreview } from './tabDragPreview';
+import { DRAG_THRESHOLD, trackPointerDrag } from './pointerDrag';
 
-const DRAG_THRESHOLD = 5;
 const DETACH_DISTANCE = 12;
-const SCROLL_EDGE = 30;
 
 function shouldDetach({ clientX, clientY }: PointerEvent) {
   return clientX < -DETACH_DISTANCE || clientY < -DETACH_DISTANCE ||
@@ -38,134 +37,66 @@ export function beginTabPointerDrag(
   onStart: () => void,
   onFinish: (point?: { screenX: number; screenY: number }) => void,
 ): () => void {
-  const { pointerId } = initial;
-  let transfer: DataTransfer | null = null;
-  let preview: ReturnType<typeof createTabDragPreview> | undefined;
-  let target: Element | null = null;
-  let position = initial;
-  let frame = 0;
+  let point: { screenX: number; screenY: number } | undefined;
+  return trackPointerDrag(initial, row, captureTarget, anchor => {
+    const transfer = new DataTransfer();
+    let target: Element | null = null;
+    let position = initial;
+    const origin = row.getBoundingClientRect();
+    const preview = createTabDragPreview(row, scrollRegion, origin, anchor);
+    dispatch(row, 'dragstart', initial);
+    onStart();
+    let atOrigin = true;
 
-  function dispatch(
-    element: Element, type: string, event: PointerEvent, relatedTarget?: Element | null,
-  ): boolean {
-    const { clientX, clientY, screenX, screenY, altKey, ctrlKey, metaKey, shiftKey } = event;
-    return element.dispatchEvent(new DragEvent(type, {
-      bubbles: true, cancelable: true, dataTransfer: transfer, relatedTarget,
-      clientX, clientY, screenX, screenY, altKey, ctrlKey, metaKey, shiftKey,
-    }));
-  }
+    function dispatch(
+      element: Element, type: string, event: PointerEvent, relatedTarget?: Element | null,
+    ): boolean {
+      const { clientX, clientY, screenX, screenY, altKey, ctrlKey, metaKey, shiftKey } = event;
+      return element.dispatchEvent(new DragEvent(type, {
+        bubbles: true, cancelable: true, dataTransfer: transfer, relatedTarget,
+        clientX, clientY, screenX, screenY, altKey, ctrlKey, metaKey, shiftKey,
+      }));
+    }
 
-  function hitTest(event: PointerEvent): Element | null {
-    const next = document.elementFromPoint(event.clientX, event.clientY);
-    if (target && target !== next) dispatch(target, 'dragleave', event, next);
-    target = next;
-    return target;
-  }
+    function hitTest(event: PointerEvent): Element | null {
+      // The next row slides under the pointer when the source lifts. A small
+      // horizontal movement must not immediately nest the tab under that row.
+      if (atOrigin && Math.abs(event.clientY - initial.clientY) < DRAG_THRESHOLD &&
+          event.clientY >= origin.top && event.clientY < origin.bottom &&
+          event.clientX >= origin.left + 4 && event.clientX < origin.right) return null;
+      atOrigin = false;
+      const next = document.elementFromPoint(event.clientX, event.clientY);
+      if (target && target !== next) dispatch(target, 'dragleave', event, next);
+      target = next;
+      return target;
+    }
 
-  function updateTarget() {
-    frame = 0;
-    preview?.move(position, shouldDetach(position));
-    const hovered = hitTest(position);
-    if (!hovered) return;
-    dispatch(hovered, 'dragover', position);
-
-    const dock = hovered.closest<HTMLElement>('.quick-drop-chips');
-    const region = dock ?? scrollRegion;
-    if (!region?.contains(hovered)) return;
-    const { top, bottom } = region.getBoundingClientRect();
-    // Leave the center of the first and last target stable for dropping.
-    const edge = Math.min(dock ? 12 : SCROLL_EDGE, (bottom - top) / 2);
-    if (edge <= 0) return;
-    const speed = Math.max(0, edge - (bottom - position.clientY)) -
-      Math.max(0, edge - (position.clientY - top));
-    if (speed === 0) return;
-    const before = region.scrollTop;
-    region.scrollTop += Math.sign(speed) * Math.max(1, Math.round(Math.abs(speed) / 2));
-    if (region.scrollTop !== before) frame = requestAnimationFrame(updateTarget);
-  }
-
-  function finish(event?: PointerEvent) {
-    window.removeEventListener('pointermove', move, true);
-    window.removeEventListener('pointerup', release, true);
-    window.removeEventListener('pointercancel', cancelPointer, true);
-    window.removeEventListener('keydown', keyDown, true);
-    window.removeEventListener('blur', cancel);
-    window.removeEventListener('dragstart', preventNativeDrag, true);
-    captureTarget.removeEventListener('lostpointercapture', cancelPointer);
-    cancelAnimationFrame(frame);
-    if (captureTarget.hasPointerCapture(pointerId)) captureTarget.releasePointerCapture(pointerId);
-
-    let point: { screenX: number; screenY: number } | undefined;
-    if (transfer) {
-      let dropped = false;
-      if (event) {
-        const dropTarget = hitTest(event);
-        if (dropTarget && !dispatch(dropTarget, 'dragover', event)) {
-          dispatch(dropTarget, 'drop', event);
-          dropped = true;
-        } else if (shouldDetach(event)) {
-          point = { screenX: event.screenX, screenY: event.screenY };
+    return {
+      move(event) {
+        position = event;
+        preview.move(event, shouldDetach(event));
+        const hovered = hitTest(event);
+        if (!hovered) return null;
+        dispatch(hovered, 'dragover', position);
+        return hovered.closest<HTMLElement>('.quick-drop-chips') ??
+          (scrollRegion?.contains(hovered) ? scrollRegion : null);
+      },
+      finish(event) {
+        let dropped = false;
+        if (event) {
+          const dropTarget = hitTest(event);
+          if (dropTarget && !dispatch(dropTarget, 'dragover', event)) {
+            dispatch(dropTarget, 'drop', event);
+            dropped = true;
+          } else if (shouldDetach(event)) {
+            point = { screenX: event.screenX, screenY: event.screenY };
+          }
         }
-      }
-      preview?.finish(point ? 'detach' : dropped ? 'drop' : 'cancel');
-      if (target) dispatch(target, 'dragleave', event ?? position, null);
-      dispatch(row, 'dragend', event ?? position);
-      transfer = null;
-    }
-    onFinish(point);
-  }
-
-  function move(event: PointerEvent) {
-    if (event.pointerId !== pointerId) return;
-    if ((event.buttons & 1) === 0) {
-      cancel();
-      return;
-    }
-    position = event;
-    if (!transfer) {
-      if (Math.hypot(event.clientX - initial.clientX, event.clientY - initial.clientY) < DRAG_THRESHOLD) return;
-      if (!row.isConnected || row.getAttribute('draggable') !== 'true') {
-        cancel();
-        return;
-      }
-      captureTarget.setPointerCapture(pointerId);
-      transfer = new DataTransfer();
-      preview = createTabDragPreview(row, scrollRegion);
-      preview.move(event, shouldDetach(event));
-      dispatch(row, 'dragstart', event);
-      onStart();
-    }
-    if (!frame) frame = requestAnimationFrame(updateTarget);
-  }
-
-  function release(event: PointerEvent) {
-    if (event.pointerId === pointerId) finish(event);
-  }
-
-  function cancelPointer(event: PointerEvent) {
-    if (event.pointerId === pointerId) cancel();
-  }
-
-  function keyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape') cancel();
-  }
-
-  function cancel() {
-    finish();
-  }
-
-  // HTML dragend reports the same drop effect for Escape and a release offsite.
-  // Capture the pointer so only a real mouse release can create a window.
-  function preventNativeDrag(event: DragEvent) {
-    if (event.isTrusted && row.contains(event.target as Node)) event.preventDefault();
-  }
-
-  window.addEventListener('pointermove', move, true);
-  window.addEventListener('pointerup', release, true);
-  window.addEventListener('pointercancel', cancelPointer, true);
-  window.addEventListener('keydown', keyDown, true);
-  window.addEventListener('blur', cancel);
-  window.addEventListener('dragstart', preventNativeDrag, true);
-  captureTarget.addEventListener('lostpointercapture', cancelPointer);
-  return cancel;
+        preview.finish(point ? 'detach' : dropped ? 'drop' : 'cancel');
+        if (target) dispatch(target, 'dragleave', event ?? position, null);
+        transfer.dropEffect = dropped || point ? 'move' : 'none';
+        dispatch(row, 'dragend', event ?? position);
+      },
+    };
+  }, () => onFinish(point));
 }

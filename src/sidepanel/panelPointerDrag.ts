@@ -1,0 +1,88 @@
+import { MOTION_EASE_OUT, prefersReducedMotion } from '../shared/motion';
+import { DRAG_THRESHOLD, trackPointerDrag } from './pointerDrag';
+
+export interface PanelDrag {
+  source: number;
+  slot: number | null;
+  height: number;
+  color?: string;
+}
+
+export function beginPanelPointerDrag(
+  initial: PointerEvent,
+  header: HTMLElement,
+  shell: HTMLElement,
+  content: HTMLElement,
+  onChange: (drag: PanelDrag) => void,
+  onFinish: (source: number, slot: number | null) => void,
+  cleanup: () => void,
+) {
+  return trackPointerDrag(initial, header, shell, anchor => {
+    const cards = Array.from(content.querySelectorAll<HTMLElement>(':scope > [data-flip-key]:not(.flip-removal-ghost)'));
+    const source = cards.findIndex(card => card.contains(header));
+    const card = cards[source];
+    const others = cards.filter(el => el !== card);
+    const rect = header.getBoundingClientRect();
+    const initialScroll = content.scrollTop;
+    const preview = header.cloneNode(true) as HTMLElement;
+    preview.removeAttribute('draggable');
+    preview.querySelector('.ws-header-right, .ungrouped-actions')?.remove();
+    preview.inert = true;
+    preview.classList.add('panel-drag-preview');
+    preview.dataset.wsColor = card.dataset.wsColor;
+    preview.style.width = `${Math.min(216, rect.width)}px`;
+    preview.style.height = `${rect.height}px`;
+    const follow = anchor(preview);
+    content.parentElement!.append(preview);
+    const reduce = prefersReducedMotion();
+    if (!reduce) {
+      preview.animate([{ opacity: 0.4, scale: 0.96 }, { opacity: 1, scale: 1 }],
+        { duration: 140, easing: MOTION_EASE_OUT });
+    }
+
+    let slot: number | null = null;
+    const publish = () => onChange({ source, slot, height: rect.height, color: card.dataset.wsColor });
+    publish();
+
+    // Layout coordinates stay stable as the other cards animate past the pointer.
+    function locate(event: PointerEvent) {
+      const bounds = content.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX >= bounds.right ||
+          event.clientY < bounds.top || event.clientY >= bounds.bottom) return null;
+      if (slot === null && Math.abs(event.clientY - initial.clientY) < DRAG_THRESHOLD) return null;
+      const y = event.clientY - bounds.top + content.scrollTop;
+      const index = others.findIndex(el => y < el.offsetTop + el.offsetHeight / 2);
+      return index === -1 ? others.length : index;
+    }
+
+    return {
+      move(event) {
+        follow(event);
+        const next = locate(event);
+        if (next !== slot) {
+          slot = next;
+          publish();
+        }
+        return slot === null ? null : content;
+      },
+      finish(event) {
+        const index = event ? locate(event) : null;
+        const target = index !== null && index === slot
+          ? content.querySelector('.panel-drop-indicator')?.getBoundingClientRect() : null;
+        if (reduce || !header.isConnected) {
+          preview.remove();
+        } else {
+          const from = preview.getBoundingClientRect();
+          const dx = rect.left - from.left;
+          const dy = (target?.top ?? rect.top + initialScroll - content.scrollTop) - from.top;
+          const animation = preview.animate([
+            { transform: 'none', opacity: 1 },
+            { transform: `translate(${dx}px, ${dy}px) scale(.96)`, opacity: 0 },
+          ], { duration: 180, easing: MOTION_EASE_OUT, fill: 'forwards' });
+          animation.onfinish = animation.oncancel = () => preview.remove();
+        }
+        onFinish(source, index);
+      },
+    };
+  }, cleanup);
+}

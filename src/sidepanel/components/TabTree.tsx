@@ -6,6 +6,7 @@ import {
   Globe,
   Loader2,
   MoreHorizontal,
+  Palette,
   Pencil,
   Pin,
   PinOff,
@@ -20,15 +21,18 @@ import { sendMessage } from '../../shared/runtime';
 import { TabFavicon } from '../../shared/TabFavicon';
 import { getEffectiveTag } from '../../shared/tagEngine';
 import { getTagEmojiLabel, isValidTagEmojiId } from '../../shared/tagEmojis';
-import type { TreeTabItem, WorkspaceTreeRow } from '../../shared/tree';
+import { compareTabOrder, type TreeTabItem, type WorkspaceTreeRow } from '../../shared/tree';
 import type { TabNode, TagTone, WorkspaceDivider, WorkspaceRootEntry, WorkspaceTarget } from '../../shared/types';
+import { visibleTreeColor } from '../../shared/treeColors';
+import { TreeColorContext, TreeColorPicker } from './TreeColorPicker';
+import { TabDetails } from './TabDetails';
 import { TabPopover } from './TabPopover';
 import { TagEmojiIcon, TagEmojiPickerPanel } from './TagEmojiPicker';
-import { useTreeRemovalMotion } from './useTreeRemovalMotion';
+import { treeLayoutKey, useTreeRemovalMotion } from './useTreeRemovalMotion';
 import '../../shared/domainTagging.css';
 
 // Share the rendered geometry with all drag hit areas and insertion indicators.
-const DEFAULT_INDENT_STEP = 12;
+const DEFAULT_INDENT_STEP = 10;
 const MAX_TREE_INDENT = 40;
 const TREE_TOGGLE_CENTER = 13.5;
 
@@ -90,7 +94,7 @@ interface TabTreeProps {
   windowLabelMap?: Map<number, string>;
   showWindowBadge?: boolean;
   locatedTabId: number | null;
-  draggedTabId: number | null;
+  draggedTab: TabNode | null;
   draggedDivider?: { workspaceId: string; dividerId: string } | null;
   forceExpanded?: boolean;
   motionEnabled?: boolean;
@@ -105,11 +109,10 @@ interface TabTreeProps {
 type TabDropTarget = {
   kind: 'tab';
   tabId: number;
-  mode: 'before' | 'after' | 'nest';
   targetDepth: number;
   targetParentTabId: number | null;
   referenceTabId: number;
-};
+} & ({ mode: 'before' | 'after' } | { mode: 'nest'; childIndex: number });
 
 type DropTargetState =
   | TabDropTarget
@@ -133,7 +136,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   windowLabelMap,
   showWindowBadge = false,
   locatedTabId,
-  draggedTabId,
+  draggedTab,
   draggedDivider = null,
   forceExpanded = false,
   motionEnabled = true,
@@ -144,6 +147,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   onDragStartDivider,
   onDragEndDivider,
 }) => {
+  const draggedTabId = draggedTab?.tabId ?? null;
   const treeRef = useRef<HTMLDivElement>(null);
   const [originGroups, setOriginGroups] = useState<OriginGroup[]>([]);
   const [relatedTabId, setRelatedTabId] = useState<number | null>(null);
@@ -153,12 +157,17 @@ export const TabTree: React.FC<TabTreeProps> = ({
   const [tagEmojiDraft, setTagEmojiDraft] = useState<string | null>(null);
   const [tagEditorEmojiOpen, setTagEditorEmojiOpen] = useState(false);
   const [emojiPickerTabId, setEmojiPickerTabId] = useState<number | null>(null);
-  const [dropTarget, setDropTarget] = useState<DropTargetState>(null);
+  const [hoverTarget, setHoverTarget] = useState<DropTargetState>(null);
+  const [landing, setLanding] = useState<{ structure: string; tabId: number; target: DropTargetState } | null>(null);
   const [editingDividerId, setEditingDividerId] = useState<string | null>(null);
   const [dividerDraft, setDividerDraft] = useState('');
   const [menuTabId, setMenuTabId] = useState<number | null>(null);
   const closeMenu = useCallback(() => setMenuTabId(null), []);
-  const [popoverAnchor, setPopoverAnchor] = useState<HTMLButtonElement | null>(null);
+  const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
+  const [detailAnchor, setDetailAnchor] = useState<HTMLElement | null>(null);
+  const closeDetails = useCallback(() => setDetailAnchor(null), []);
+  const { settings: colors, search, titles } = React.useContext(TreeColorContext);
+  const [colorPickerTabId, setColorPickerTabId] = useState<number | null>(null);
 
   const effectiveRows: WorkspaceTreeRow[] =
     rows ?? (items ?? []).map((item) => ({ kind: 'tab', item }));
@@ -172,7 +181,38 @@ export const TabTree: React.FC<TabTreeProps> = ({
   const maxDepthOf = (item: TreeTabItem): number =>
     Math.max(item.depth, ...item.children.map(maxDepthOf));
   const maxDepth = Math.max(1, ...effectiveRows.map((row) => row.kind === 'tab' ? maxDepthOf(row.item) : 0));
-  const indentStep = Math.min(DEFAULT_INDENT_STEP, MAX_TREE_INDENT / maxDepth);
+  // The first three levels stay stable. Share the remaining space only among deeper levels.
+  const indentStep = (MAX_TREE_INDENT - 3 * DEFAULT_INDENT_STEP) / Math.max(1, maxDepth - 3);
+  // Quantize cumulative offsets, not individual steps, to prevent subpixel drift.
+  const offsetAt = (depth: number) =>
+    Math.min(depth, 3) * DEFAULT_INDENT_STEP + Math.round(Math.max(0, depth - 3) * indentStep * 64) / 64;
+  const depthAt = (x: number, limit: number) => {
+    while (limit > 0 && offsetAt(limit) > x + 0.01) limit--;
+    return limit;
+  };
+
+  // Keep the last preview layout until the background publishes the new order.
+  // A no-op or rejected move may never change the tree, so bound the wait.
+  const structure = treeLayoutKey(effectiveRows, forceExpanded, indentStep);
+  const settling = landing?.structure === structure && draggedTabId === null && !draggedDivider;
+  useLayoutEffect(() => {
+    if (!landing) return;
+    if (!settling) {
+      setLanding(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setLanding(null), 200);
+    return () => window.clearTimeout(timer);
+  }, [landing, settling]);
+
+  const dropTarget = settling ? landing.target : hoverTarget;
+  const sourceId = settling ? landing.tabId : draggedTabId;
+  const liftedId = sourceId !== null && visibleNodes.has(sourceId) ? sourceId : null;
+  const slotReference = dropTarget?.kind === 'tab' ? dropTarget.referenceTabId : dropTarget?.dividerId;
+
+  const slotKey = dropTarget
+    ? `${dropTarget.kind}:${slotReference}:${dropTarget.mode}` : '';
+  const dragLayout = liftedId !== null || slotKey ? `${liftedId}|${slotKey}` : '';
 
   // Measure actual visible rows: collapsed subtrees and dividers can sit between siblings.
   useLayoutEffect(() => {
@@ -187,13 +227,14 @@ export const TabTree: React.FC<TabTreeProps> = ({
         if (!source || source.parentTabId !== node.parentTabId || source.workspaceId !== node.workspaceId) continue;
         const sourceRow = tree.querySelector<HTMLElement>(`#tab-row-${source.tabId}`);
         const targetRow = tree.querySelector<HTMLElement>(`#tab-row-${node.tabId}`);
-        if (!sourceRow || !targetRow) continue;
+        if (!sourceRow || !targetRow || sourceRow.closest('.is-lifted') || targetRow.closest('.is-lifted')) continue;
         const a = sourceRow.getBoundingClientRect();
         const b = targetRow.getBoundingClientRect();
         const rowLeft = a.left - bounds.left;
         const isRoot = rowLeft < 1;
         const onRail = !isRoot;
-        const baseX = isRoot ? -5 : Math.round((rowLeft + TREE_TOGGLE_CENTER - indentStep) * 2) / 2;
+        const parentLeft = sourceRow.closest('.tree-children')?.parentElement?.getBoundingClientRect().left;
+        const baseX = isRoot ? -5 : Math.round(((parentLeft ?? a.left) - bounds.left + TREE_TOGGLE_CENTER) * 2) / 2;
         const sourceY = a.top - bounds.top + a.height / 2;
         const targetY = b.top - bounds.top + b.height / 2;
         let entry = grouped.get(source.tabId);
@@ -260,9 +301,9 @@ export const TabTree: React.FC<TabTreeProps> = ({
       observer.disconnect();
       tree.removeEventListener('tree-motion-end', measure);
     };
-  }, [items, rows, forceExpanded, indentStep]);
+  }, [items, rows, forceExpanded, indentStep, dragLayout]);
 
-  useTreeRemovalMotion(treeRef, effectiveRows, forceExpanded, indentStep, motionEnabled);
+  useTreeRemovalMotion(treeRef, effectiveRows, structure, indentStep, motionEnabled, dragLayout);
 
   const activeOrigins = new Set(originGroups.filter(group =>
     group.sourceId === relatedTabId || group.targetIds.includes(relatedTabId ?? -1)
@@ -369,27 +410,89 @@ export const TabTree: React.FC<TabTreeProps> = ({
     return null;
   };
 
+  const finishDrop = (e: React.DragEvent, target: DropTargetState) => {
+    if (e.dataTransfer.types.includes('application/x-tabspace-workspace')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setHoverTarget(null);
+    const dragged = parseDraggedItem(e);
+    if (target && dragged?.kind === 'tab') {
+      setLanding({ structure, tabId: dragged.tabId, target });
+    }
+    if (target?.kind === 'divider') {
+      if (dividerTarget && dragged && !(dragged.kind === 'divider' && dragged.id === target.dividerId)) {
+        sendMessage({
+          type: 'REORDER_WORKSPACE_ITEM',
+          ...dividerTarget,
+          item: dragged,
+          target: { kind: 'divider', id: target.dividerId },
+          position: target.mode,
+        });
+      }
+    } else if (target && dragged) {
+      const useRootOrder = workspaceId !== null || effectiveRows.some(row => row.kind === 'divider');
+      if (target.mode !== 'nest' && target.targetDepth === 0 && dividerTarget &&
+          (dragged.kind === 'divider' || useRootOrder)) {
+        sendMessage({
+          type: 'REORDER_WORKSPACE_ITEM',
+          ...dividerTarget,
+          item: dragged,
+          target: { kind: 'tab', tabId: target.referenceTabId },
+          position: target.mode,
+        });
+      } else if (dragged.kind === 'tab') {
+        sendMessage({
+          type: 'MOVE_TAB',
+          tabId: dragged.tabId,
+          targetWorkspaceId: workspaceId,
+          targetParentTabId: target.targetParentTabId,
+          targetWindowId: visibleNodes.get(target.tabId)?.windowId,
+          ...(target.mode === 'nest' ? {} : { referenceTabId: target.referenceTabId, position: target.mode }),
+        });
+      }
+    }
+    onDragEndTab();
+    onDragEndDivider?.();
+  };
+
+  // Opening a gap can put it directly under the pointer. Accept the same drop
+  // there, even when the reference is an expanded branch or an ancestor.
+  const slot = dropTarget && (
+    <div
+      key="drop-slot"
+      className="tab-drop-indicator"
+      aria-hidden="true"
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onDrop={(e) => finishDrop(e, dropTarget)}
+    />
+  );
+  const withDropSlot = (key: string | number, row: React.ReactElement) => {
+    return (
+      <React.Fragment key={typeof key === 'number' ? key : `div-${key}`}>
+        {slotReference === key && dropTarget?.mode === 'before' && slot}
+        {row}
+        {slotReference === key && dropTarget?.mode === 'after' && slot}
+      </React.Fragment>
+    );
+  };
+
+  const nearestEdge = (e: React.DragEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
+  };
+
   const renderDivider = (divider: WorkspaceDivider) => {
     const isEditing = editingDividerId === divider.id;
-    const isDropBefore =
-      dropTarget?.kind === 'divider' &&
-      dropTarget.dividerId === divider.id &&
-      dropTarget.mode === 'before';
-    const isDropAfter =
-      dropTarget?.kind === 'divider' &&
-      dropTarget.dividerId === divider.id &&
-      dropTarget.mode === 'after';
-
-    return (
+    return withDropSlot(divider.id,
       <div
-        key={`div-${divider.id}`}
         data-tree-motion={`divider:${divider.id}`}
         className={[
           'tree-divider-row',
           divider.label ? 'has-label' : '',
           isEditing ? 'is-editing' : '',
-          isDropBefore ? 'drop-before' : '',
-          isDropAfter ? 'drop-after' : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -404,7 +507,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
           onDragStartDivider?.(dividerScope, divider.id);
         }}
         onDragEnd={() => {
-          setDropTarget(null);
+          setHoverTarget(null);
           onDragEndDivider?.();
         }}
         onDragOver={(e) => {
@@ -416,43 +519,9 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
           e.preventDefault();
           e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const mode = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-          setDropTarget({ kind: 'divider', dividerId: divider.id, mode });
+          setHoverTarget({ kind: 'divider', dividerId: divider.id, mode: nearestEdge(e) });
         }}
-        onDragLeave={() => {
-          if (dropTarget?.kind === 'divider' && dropTarget.dividerId === divider.id) {
-            setDropTarget(null);
-          }
-        }}
-        onDrop={(e) => {
-          if (e.dataTransfer.types.includes('application/x-tabspace-workspace')) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const position = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-          setDropTarget(null);
-          if (!dividerTarget) return;
-          const dragged = parseDraggedItem(e);
-          if (!dragged) {
-            onDragEndTab();
-            onDragEndDivider?.();
-            return;
-          }
-          if (dragged.kind === 'divider' && dragged.id === divider.id) {
-            onDragEndDivider?.();
-            return;
-          }
-          sendMessage({
-            type: 'REORDER_WORKSPACE_ITEM',
-            ...dividerTarget,
-            item: dragged,
-            target: { kind: 'divider', id: divider.id },
-            position,
-          });
-          onDragEndTab();
-          onDragEndDivider?.();
-        }}
+        onDrop={(e) => finishDrop(e, { kind: 'divider', dividerId: divider.id, mode: nearestEdge(e) })}
         onDoubleClick={(e) => {
           e.stopPropagation();
           startEditDivider(divider);
@@ -511,21 +580,19 @@ export const TabTree: React.FC<TabTreeProps> = ({
     e: React.DragEvent<HTMLDivElement>,
     item: TreeTabItem,
     ancestors: TabNode[],
-    sourceTabId: number
+    source: TabNode
   ): TabDropTarget | null => {
+    const sourceTabId = source.tabId;
     const { node, depth } = item;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientY - rect.top) / rect.height;
-    const treeLeft = rect.left - depth * indentStep;
+    const treeLeft = rect.left - offsetAt(depth);
 
     // Dragging a child tab leftwards on its own row => outdent to a shallower sibling level
     if (sourceTabId === node.tabId) {
       if (depth === 0) return null;
       if (e.clientX >= rect.left + 4) return null;
-      const targetDepth = Math.max(
-        0,
-        Math.min(depth - 1, Math.floor((e.clientX - treeLeft) / indentStep))
-      );
+      const targetDepth = depthAt(e.clientX - treeLeft, depth - 1);
       const refNode = ancestors[targetDepth];
       if (!refNode) return null;
       const targetParentTabId = targetDepth === 0 ? null : ancestors[targetDepth - 1].tabId;
@@ -557,10 +624,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
     if (ratio > 0.7 || (depth > 0 && e.clientX < rect.left + 4)) {
       let targetDepth = depth;
       if (depth > 0 && e.clientX < rect.left + 4) {
-        targetDepth = Math.max(
-          0,
-          Math.min(depth, Math.floor((e.clientX - treeLeft) / indentStep))
-        );
+        targetDepth = depthAt(e.clientX - treeLeft, depth);
       }
       // Prevent placing a node inside or relative to its own subtree
       if (ancestors.slice(0, targetDepth + 1).some((a) => a.tabId === sourceTabId)) {
@@ -580,17 +644,20 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
     // Hovering over the middle => nest as a child of `node`
     if (ancestors.some((a) => a.tabId === sourceTabId)) return null;
+    // MOVE_TAB without a sibling reference preserves the source's sort order.
+    const next = item.children.findIndex(child => compareTabOrder(child.node, source) >= 0);
     return {
       kind: 'tab',
       tabId: node.tabId,
       mode: 'nest',
+      childIndex: next < 0 ? item.children.length : next,
       targetDepth: depth + 1,
       targetParentTabId: node.tabId,
       referenceTabId: node.tabId,
     };
   };
 
-  const renderBranch = (item: TreeTabItem, parentAncestors: TabNode[] = []) => {
+  const renderBranch = (item: TreeTabItem, parentAncestors: TabNode[] = [], previous?: WorkspaceTreeRow) => {
     const { node, children, depth } = item;
     const ancestors = [...parentAncestors, node];
     const hasChildren = children.length > 0;
@@ -601,6 +668,11 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const isEditingTag = editingTagTabId === node.tabId;
     const isPickingEmoji = emojiPickerTabId === node.tabId;
     const isMenuOpen = menuTabId === node.tabId;
+    const root = search?.roots.get(node.tabId) ?? ancestors[0];
+    const isGroup = search ? search.parents.has(root.tabId) : hasChildren;
+    const color = depth === 0 ? visibleTreeColor(root, isGroup, colors) : undefined;
+    const continuesGroup = color && previous?.kind === 'tab' && search?.roots.get(previous.item.node.tabId) === root;
+    const isPickingColor = colors.enabled && colorPickerTabId === node.tabId;
     const previewLabel = tagInput.trim();
     const displayedTag = isEditingTag
       ? (previewLabel ? { label: previewLabel, tone: tagTone } : node.domainTag ?? node.autoTag)
@@ -609,21 +681,36 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const sourceTitle = node.createdFrom
       ? visibleNodes.get(node.createdFrom.tabId)?.title || node.createdFrom.title
       : null;
-    const details = [
-      node.title || node.url || '新标签页',
-      node.url,
-      node.positionPinned ? '已固定位置；请在“更多”中解除固定后再移动或关闭' : '',
-      sourceTitle ? `来自：${sourceTitle}` : '',
-      displayedTag ? `标签：${displayedTag.label}` : '',
-      depth > 0 ? ancestors.map((ancestor) => ancestor.title || ancestor.url || '新标签页').join(' › ') : '',
-    ].filter(Boolean).join('\n');
+    const original = node.title || node.url || '新标签页';
+    const showDetails = detailAnchor?.id === `tab-row-${node.tabId}` &&
+      !draggedTab && !draggedDivider && !isMenuOpen && !isEditingTag && !isPickingColor && !isPickingEmoji;
 
-    const activeTabDrop =
-      dropTarget?.kind === 'tab' && dropTarget.tabId === node.tabId ? dropTarget : null;
-    const isNestOver = activeTabDrop?.mode === 'nest';
-    const isDropLine =
-      activeTabDrop !== null && (activeTabDrop.mode === 'before' || activeTabDrop.mode === 'after');
-    const indicatorLeft = isDropLine ? (activeTabDrop.targetDepth - depth) * indentStep : 0;
+    const isNestOver = hoverTarget?.mode === 'nest' && hoverTarget.tabId === node.tabId;
+    const targetForEvent = (e: React.DragEvent<HTMLDivElement>): TabDropTarget | null => {
+      if (depth === 0 && isSameWorkspaceDividerDrag) {
+        return {
+          kind: 'tab',
+          tabId: node.tabId,
+          mode: nearestEdge(e),
+          targetDepth: 0,
+          targetParentTabId: null,
+          referenceTabId: node.tabId,
+        };
+      }
+      return draggedTab && computeTabDropTarget(e, item, ancestors, draggedTab);
+    };
+
+    const dropHandlers = {
+      onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+        const target = targetForEvent(e);
+        if (target) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        setHoverTarget(target);
+      },
+      onDrop: (e: React.DragEvent<HTMLDivElement>) => finishDrop(e, targetForEvent(e)),
+    };
 
     const isSounding = node.audible && !node.muted;
     const isPrimaryActive =
@@ -635,8 +722,18 @@ export const TabTree: React.FC<TabTreeProps> = ({
         ? windowLabelMap?.get(node.windowId)
         : undefined;
 
-    return (
-      <div className="tree-branch" key={node.tabId}>
+    const childRows = hasChildren && (forceExpanded || !node.collapsed)
+      ? children.map(child => renderBranch(child, ancestors)) : [];
+    if (slot && dropTarget?.mode === 'nest' && slotReference === node.tabId) {
+      childRows.splice(dropTarget.childIndex, 0, slot);
+    }
+
+    return withDropSlot(node.tabId,
+      <div className={`tree-branch${node.tabId === liftedId ? ' is-lifted' : ''}`}
+        data-tree-root={(depth === 0 && hasChildren) || undefined}
+        data-tree-color={color?.id}
+        data-tree-continued={continuesGroup || undefined}
+        style={color ? { '--tree-accent': color.accent, '--tree-tint': color.tint } as React.CSSProperties : undefined}>
         <div
           id={`tab-row-${node.tabId}`}
           data-tree-motion={`tab:${node.tabId}`}
@@ -650,15 +747,35 @@ export const TabTree: React.FC<TabTreeProps> = ({
             draggedTabId === node.tabId ? 'is-drag-source' : '',
             isLocated ? 'locate-pulse' : '',
             isNestOver ? 'drag-over-tab' : '',
-            isEditingTag || isMenuOpen ? 'has-popover' : '',
+            isEditingTag || isMenuOpen || isPickingColor ? 'has-popover' : '',
           ]
             .filter(Boolean)
             .join(' ')}
           onMouseEnter={() => setRelatedTabId(node.tabId)}
-          onMouseLeave={() => setRelatedTabId(null)}
-          onFocus={() => setRelatedTabId(node.tabId)}
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setRelatedTabId(null); }}
-          draggable={!isPositionLocked && !isEditingTag && !isMenuOpen}
+          onMouseOver={e => {
+            const target = e.target as Element;
+            if (!e.currentTarget.contains(target)) return;
+            const control = target.closest('button, .tab-tag-wrap, .tab-position-pin, .tab-window-badge');
+            setDetailAnchor(e.buttons || control ? null : e.currentTarget);
+          }}
+          onMouseLeave={() => { setRelatedTabId(null); closeDetails(); }}
+          onFocus={e => {
+            setRelatedTabId(node.tabId);
+            if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) setDetailAnchor(e.currentTarget);
+          }}
+          onBlur={e => {
+            closeDetails();
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setRelatedTabId(null);
+          }}
+          draggable={!isPositionLocked && !isEditingTag && !isMenuOpen && !isPickingColor}
+          onContextMenu={e => {
+            if (!colors.enabled || !e.currentTarget.contains(e.target as Node) || isEditingTag) return;
+            e.preventDefault();
+            setColorPickerTabId(null);
+            setEmojiPickerTabId(null);
+            setPopoverAnchor(e.currentTarget);
+            setMenuTabId(node.tabId);
+          }}
           tabIndex={0}
           aria-label={`${node.title || node.url || '新标签页'}${isSounding ? '（正在播放音频）' : ''}${node.positionPinned ? '（已固定）' : ''}`}
           onKeyDown={(e) => {
@@ -673,127 +790,17 @@ export const TabTree: React.FC<TabTreeProps> = ({
             e.dataTransfer.setData('text/plain', String(node.tabId));
             onDragStartTab(node.tabId);
           }}
-          onDragEnd={() => {
-            setDropTarget(null);
+          onDragEnd={(e) => {
+            if (e.dataTransfer.dropEffect === 'move') {
+              setLanding(current => current ?? { structure, tabId: node.tabId, target: null });
+            }
+            setHoverTarget(null);
             onDragEndTab();
           }}
-          onDragOver={(e) => {
-            if (depth === 0 && isSameWorkspaceDividerDrag) {
-              e.preventDefault();
-              e.stopPropagation();
-              const rect = e.currentTarget.getBoundingClientRect();
-              const mode = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-              setDropTarget({
-                kind: 'tab',
-                tabId: node.tabId,
-                mode,
-                targetDepth: 0,
-                targetParentTabId: null,
-                referenceTabId: node.tabId,
-              });
-              return;
-            }
-            if (draggedTabId !== null) {
-              const target = computeTabDropTarget(e, item, ancestors, draggedTabId);
-              if (target) {
-                e.preventDefault();
-                e.stopPropagation();
-                setDropTarget(target);
-              } else if (dropTarget?.kind === 'tab' && dropTarget.tabId === node.tabId) {
-                setDropTarget(null);
-              }
-            }
-          }}
-          onDragLeave={(e) => {
-            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-            if (dropTarget?.kind === 'tab' && dropTarget.tabId === node.tabId) {
-              setDropTarget(null);
-            }
-          }}
-          onDrop={(e) => {
-            if (e.dataTransfer.types.includes('application/x-tabspace-workspace')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = (e.clientY - rect.top) / rect.height;
-            setDropTarget(null);
-
-            const dragged = parseDraggedItem(e);
-            if (!dragged) {
-              onDragEndTab();
-              onDragEndDivider?.();
-              return;
-            }
-
-            if (dragged.kind === 'divider') {
-              if (depth === 0 && dividerTarget) {
-                const position = ratio < 0.5 ? 'before' : 'after';
-                sendMessage({
-                  type: 'REORDER_WORKSPACE_ITEM',
-                  ...dividerTarget,
-                  item: dragged,
-                  target: { kind: 'tab', tabId: node.tabId },
-                  position,
-                });
-              }
-              onDragEndDivider?.();
-              return;
-            }
-
-            const target = computeTabDropTarget(e, item, ancestors, dragged.tabId);
-            if (!target) {
-              onDragEndTab();
-              return;
-            }
-
-            if (target.mode === 'before' || target.mode === 'after') {
-              if (target.targetDepth === 0 && dividerTarget && (workspaceId !== null || effectiveRows.some(row => row.kind === 'divider'))) {
-                sendMessage({
-                  type: 'REORDER_WORKSPACE_ITEM',
-                  ...dividerTarget,
-                  item: dragged,
-                  target: { kind: 'tab', tabId: target.referenceTabId },
-                  position: target.mode,
-                });
-              } else {
-                sendMessage({
-                  type: 'MOVE_TAB',
-                  tabId: dragged.tabId,
-                  targetWorkspaceId: workspaceId,
-                  targetParentTabId: target.targetParentTabId,
-                  targetWindowId: node.windowId,
-                  referenceTabId: target.referenceTabId,
-                  position: target.mode,
-                });
-              }
-            } else {
-              sendMessage({
-                type: 'MOVE_TAB',
-                tabId: dragged.tabId,
-                targetWorkspaceId: workspaceId,
-                targetParentTabId: target.targetParentTabId,
-                targetWindowId: node.windowId,
-              });
-            }
-            onDragEndTab();
-          }}
+          {...dropHandlers}
           onClick={() => sendMessage({ type: 'ACTIVATE_TAB', tabId: node.tabId })}
         >
           <TabAudioWaveBg active={isSounding} />
-
-          {draggedTabId !== null && depth > 0 && (
-            <div
-              className="tab-row-drag-gutter"
-              style={{ left: -depth * indentStep, width: depth * indentStep }}
-            />
-          )}
-
-          {isDropLine && (
-            <div
-              className={`tab-drop-indicator is-${activeTabDrop.mode}`}
-              style={{ left: indicatorLeft }}
-            />
-          )}
 
           {hasChildren ? (
             <button
@@ -811,7 +818,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               </span>
             </button>
           ) : (
-            <span className="tab-chevron-spacer" title={details} />
+            <span className="tab-chevron-spacer" />
           )}
 
           {node.status === 'loading' ? (
@@ -826,9 +833,17 @@ export const TabTree: React.FC<TabTreeProps> = ({
             } />
           )}
 
-          <span className="tab-title" title={details}>
-            {node.title || node.url || '新标签页'}
-          </span>
+          <span className="tab-title" dir="auto">{titles?.get(node.tabId) ?? original}</span>
+          {showDetails && (
+            <TabDetails anchor={detailAnchor} title={original} url={node.url} onClose={closeDetails}
+              path={parentAncestors.map(a => titles?.get(a.tabId) || a.title || a.url || '新标签页').join(' › ')}
+              notes={[
+                node.positionPinned ? '已固定位置，解除固定后可移动或关闭' : '',
+                sourceTitle ? `来自：${sourceTitle}` : '',
+                displayedTag ? `标签：${displayedTag.label}` : '',
+              ].filter(Boolean)}
+            />
+          )}
 
           {node.positionPinned && (
             <span className="tab-position-pin" role="img" aria-label="已固定位置"
@@ -932,6 +947,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
             </div>
           </div>
 
+          {isPickingColor && popoverAnchor && (
+            <TreeColorPicker root={root} anchor={popoverAnchor} onClose={() => setColorPickerTabId(null)} />
+          )}
+
           {isMenuOpen && popoverAnchor && (
             <TabPopover anchor={popoverAnchor} role="menu" label="标签页操作"
               actionMenu onClose={closeMenu}>
@@ -958,6 +977,12 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 setEditingTagTabId(null);
                 setEmojiPickerTabId(node.tabId);
               }}><SmilePlus size={12} />{activeEmoji ? '更换标签表情' : '添加标签表情'}<kbd className="tab-menu-shortcut" aria-hidden="true">E</kbd></button>
+              {colors.enabled && (
+                <button className="popover-item" role="menuitem" aria-keyshortcuts="G"
+                  onClick={() => { setMenuTabId(null); setColorPickerTabId(node.tabId); }}>
+                  <Palette size={13} />设置分组颜色<kbd className="tab-menu-shortcut" aria-hidden="true">G</kbd>
+                </button>
+              )}
               <button className="popover-item" role="menuitem" aria-keyshortcuts="P"
                 title={node.positionPinned ? '解除后可移动和关闭标签页' : '保留当前树位置，防止在扩展内误移或误删'}
                 onClick={() => {
@@ -1093,11 +1118,22 @@ export const TabTree: React.FC<TabTreeProps> = ({
           )}
         </div>
 
-        {hasChildren && (forceExpanded || !node.collapsed) && (
-          <div className="tree-children">
-            {children.map((child) => renderBranch(child, ancestors))}
+        {/* Hit areas stay at their layout positions while the rows slide underneath. */}
+        {draggedTabId !== null && (
+          <div className="tab-drop-area" aria-hidden="true" {...dropHandlers}>
+            {depth > 0 && (
+              <div
+                className="tab-row-drag-gutter"
+                style={{ left: -offsetAt(depth), width: offsetAt(depth) }}
+              />
+            )}
           </div>
         )}
+
+        {childRows.length > 0 && <div className="tree-children"
+          style={{ '--tree-indent': `${offsetAt(depth + 1) - offsetAt(depth)}px` } as React.CSSProperties}>
+          {childRows}
+        </div>}
       </div>
     );
   };
@@ -1110,7 +1146,16 @@ export const TabTree: React.FC<TabTreeProps> = ({
     : originGroups;
 
   return (
-    <div ref={treeRef} className="tree-list" style={{ '--tree-indent': `${indentStep}px` } as React.CSSProperties}>
+    <div
+      ref={treeRef}
+      className="tree-list"
+      data-tree-intensity={colors.intensity}
+      data-tree-spacing={colors.spacing}
+      onDragOver={() => setHoverTarget(null)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHoverTarget(null);
+      }}
+    >
       <svg className="tab-origin-links" aria-hidden="true">
         {orderedOriginGroups.map(group => {
           const isHighlighted = activeOrigins.has(group.sourceId);
@@ -1142,8 +1187,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
           );
         })}
       </svg>
-      {effectiveRows.map((row) =>
-        row.kind === 'divider' ? renderDivider(row.divider) : renderBranch(row.item, [])
+      {effectiveRows.map((row, index) =>
+        row.kind === 'divider' ? renderDivider(row.divider) : renderBranch(row.item, [], effectiveRows[index - 1])
       )}
     </div>
   );

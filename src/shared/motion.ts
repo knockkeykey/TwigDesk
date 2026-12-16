@@ -119,7 +119,7 @@ export function useFlipList(
   containerRef: RefObject<HTMLElement>,
   signature: string,
   options: FlipListOptions = {}
-): void {
+) {
   const {
     enabled = true,
     maxAnimatedItems = 12,
@@ -308,6 +308,25 @@ export function useFlipList(
     hasMountedRef.current = true;
   }, [signature, enabled, maxAnimatedItems, duration, easing, itemSelector, keyAttr, exitAnimation, enterAnimation]);
 
+  // A card can expand without changing the list order. Sample its actual
+  // position before lifting, including any unfinished movement.
+  function measureLayout() {
+    const container = containerRef.current;
+    if (!container) return;
+    const bounds = container.getBoundingClientRect();
+    for (const [key, snap] of prevRef.current) {
+      if (!snap.el.isConnected) { prevRef.current.delete(key); continue; }
+      const rect = snap.el.getBoundingClientRect();
+      snap.animation?.cancel();
+      prevRef.current.set(key, {
+        ...snap, x: rect.left - bounds.left + container.scrollLeft,
+        y: rect.top - bounds.top + container.scrollTop,
+        width: rect.width, height: rect.height,
+        animation: undefined, dx: undefined, dy: undefined,
+      });
+    }
+  }
+
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!resetOnResize || !container || typeof ResizeObserver === 'undefined') return;
@@ -319,16 +338,7 @@ export function useFlipList(
       // A resize is a new layout baseline, not an insertion/removal. Cancel
       // stale motion before measuring so the next toggle starts on screen.
       for (const snap of prevRef.current.values()) snap.animation?.cancel();
-      for (const [key, snap] of prevRef.current) {
-        if (!snap.el.isConnected) { prevRef.current.delete(key); continue; }
-        const rect = snap.el.getBoundingClientRect();
-        prevRef.current.set(key, {
-          ...snap, x: rect.left - bounds.left + container.scrollLeft,
-          y: rect.top - bounds.top + container.scrollTop,
-          width: rect.width, height: rect.height,
-          animation: undefined, dx: undefined, dy: undefined,
-        });
-      }
+      measureLayout();
     });
     observer.observe(container);
     return () => observer.disconnect();
@@ -345,4 +355,6 @@ export function useFlipList(
       runningGhostsRef.current.clear();
     };
   }, []);
+
+  return measureLayout;
 }

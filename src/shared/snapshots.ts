@@ -257,6 +257,7 @@ export class SnapshotStore {
           JSON.stringify(data.settings) !== JSON.stringify(snapshotSettings(createDefaultSettings()));
         if (!nonempty && reason !== 'manual') return null;
         if (reason !== 'manual' && store.snapshots[0] &&
+            (reason !== 'before-change' || store.snapshots[0].reason === 'before-change') &&
             new Date(store.snapshots[0].createdAt).toDateString() === new Date(now).toDateString() &&
             JSON.stringify(store.snapshots[0].data) === JSON.stringify(data)) {
           await this.status(null); return snapshotSummary(store.snapshots[0]);
@@ -270,11 +271,18 @@ export class SnapshotStore {
         }
         const retained = candidates.filter((s, i) => i < 24 || dailyIds.has(s.id) || ['manual', 'before-change', 'imported'].includes(s.reason) || s.importedAt);
         const budget = await this.budget();
-        let next = { ...store, snapshots: retained };
+        // Frequent worker restarts must not evict the last pre-operation layout.
+        const safety = retained.find(item => item.reason === 'before-change');
+        const next = { ...store, snapshots: retained };
         while ((retained.length > SNAPSHOT_LIMIT || bytes(next) > budget) && retained.length > 1) {
           let drop = -1;
-          for (let i = retained.length - 1; i > 0; i--) { if (!dailyIds.has(retained[i].id)) { drop = i; break; } }
-          retained.splice(drop > 0 ? drop : retained.length - 1, 1); next = { ...store, snapshots: retained };
+          for (let i = retained.length - 1; i > 0; i--) {
+            if (retained[i] === safety) continue;
+            if (drop < 0) drop = i;
+            if (!dailyIds.has(retained[i].id)) { drop = i; break; }
+          }
+          if (drop < 0) break;
+          retained.splice(drop, 1);
         }
         if (bytes(next) > budget) throw new Error('快照空间不足；旧快照已保留，请导出完整备份后释放空间');
         await this.storage.set({ [SNAPSHOT_STORAGE_KEY]: next });
