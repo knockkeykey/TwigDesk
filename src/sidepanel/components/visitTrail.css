@@ -28,11 +28,19 @@
   stroke-linejoin: round;
   stroke: var(--visit-color);
   stroke-dasharray: 4 4.5;
-  stroke-width: 1.4;
-  transition: filter 150ms;
+  stroke-width: 1.2;
+  opacity: var(--visit-trail-opacity, 0.33);
+  transition: opacity 150ms ease, stroke-width 150ms ease, filter 150ms ease;
 }
-.visit-link[data-rank="2"] { stroke-dasharray: 0 4; }
-.visit-link.is-hot { filter: drop-shadow(0 0 1.5px var(--visit-color)); }
+.visit-link[data-rank="2"] {
+  stroke-dasharray: 0 4;
+  opacity: calc(var(--visit-trail-opacity, 0.33) * 0.78);
+}
+.visit-link.is-hot {
+  opacity: 0.92;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 1.5px var(--visit-color));
+}
 @media (prefers-reduced-motion: no-preference) {
   .visit-reveal {
     stroke-dasharray: 1;
@@ -63,14 +71,18 @@
   border: 1.5px solid var(--visit-color);
   background: var(--bg-surface);
   box-shadow: 0 0 0 1px var(--bg-surface);
+  opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 1.6));
+  transition: opacity 150ms ease, scale 150ms ease;
 }
 .visit-point[data-rank="0"] .visit-dot {
   width: 8px;
   height: 8px;
   border: none;
   background: var(--visit-color);
+  opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 2.4));
 }
 .visit-point:is(:hover, :focus-visible) .visit-dot {
+  opacity: 1;
   scale: 1.15;
 }
 .visit-arrow {
@@ -78,8 +90,13 @@
   background: var(--bg-surface);
   border: 1px solid currentColor;
   box-shadow: var(--shadow-sm);
+  opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 2));
+  transition: opacity 150ms ease, background 150ms ease;
 }
-.visit-arrow:hover { background: var(--bg-canvas); }
+.visit-arrow:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: var(--bg-canvas);
+}
 @container (max-width: 300px) {
   .visit-point, .visit-arrow { width: 12px; }
   .visit-arrow { height: 12px; }

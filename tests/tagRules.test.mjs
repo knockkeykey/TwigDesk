@@ -15,9 +15,9 @@ const api = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[
 const defaults = api.createDefaultSettings();
 const label = (url, rules = defaults.tagRules) => api.evaluateTagRules(url, '', rules)?.label ?? null;
 
-test('exactly six default rules are enabled, with no other smart group references', () => {
+test('exactly five default rules are enabled, with no other smart group references', () => {
   assert.deepEqual(defaults.tagRules.map(rule => rule.name),
-    ['ones-缺陷', 'ones-需求', 'ONES', '设计稿', '代码', '哔哩哔哩']);
+    ['ones-缺陷', 'ones-需求', 'ONES', '设计稿', '代码']);
   assert.ok(defaults.tagRules.every(rule => rule.enabled));
   assert.equal(defaults.smartGroupEnabled, false);
   assert.deepEqual(defaults.smartGroupRules.flatMap(group => group.tagRuleIds), defaults.tagRules.map(rule => rule.id));
@@ -29,7 +29,7 @@ test('unfinished rules do not match every page or hide lower-priority tags', () 
   const rules = [draft, { ...draft, id: 'partial', name: '草稿', urlPattern: '  ',
     titlePattern: ' ', domSelector: '.badge', domTextPattern: ' ' }, ...defaults.tagRules];
   assert.equal(label('https://example.com/', rules), null);
-  assert.equal(label('https://www.bilibili.com/video/1', rules), '哔哩哔哩');
+  assert.equal(label('https://www.bilibili.com/video/1', rules), null);
   assert.equal(label('https://github.com/a', rules), '代码');
 });
 
@@ -61,7 +61,7 @@ test('specific pages use their site label and unrelated sites stay untagged', ()
   }
   assert.equal(label('https://www.figma.com/board/abc/demo'), '设计稿');
   assert.equal(label('https://www.figma.com/design/abc/demo'), '设计稿');
-  assert.equal(label('https://member.bilibili.com/platform/home'), '哔哩哔哩');
+  assert.equal(label('https://member.bilibili.com/platform/home'), null);
   for (const url of ['https://example.com/?url=https://github.com/', 'https://github.com.evil.test/',
     'https://notgithub.com/', 'https://github.com@evil.test/', 'file:///github.com/', 'chrome://settings/',
     'https://react.dev/', 'https://dribbble.com/', 'https://chatgpt.com/', 'https://www.youtube.com/']) {
@@ -69,7 +69,7 @@ test('specific pages use their site label and unrelated sites stay untagged', ()
   }
 });
 
-test('unversioned installations keep the six enabled rules without adding presets', () => {
+test('unversioned installations keep the five enabled rules without adding presets', () => {
   const saved = api.createDefaultSettings();
   delete saved.tagRuleCatalogVersion;
   saved.tagRules[0].urlPattern = api.LEGACY_ONES_ISSUE_URL_PATTERN;
@@ -95,11 +95,32 @@ for (const version of [1, 2]) {
     assert.deepEqual(saved, snapshot);
     assert.deepEqual(next.tagRules, [enabled, ones, custom, code]);
     assert.deepEqual(next.smartGroupRules[0].tagRuleIds, [enabled.id, code.id]);
-    assert.equal(next.tagRuleCatalogVersion, 3);
+    assert.equal(next.tagRuleCatalogVersion, 4);
     next.tagRules[0].enabled = false;
     assert.deepEqual(api.migrateSettings(next), next);
   });
 }
+
+test('v4 retires unmodified default bilibili rule and its empty smart group once, preserving customized ones', () => {
+  const defaultBilibili = {
+    id: 'rule-bilibili', name: '哔哩哔哩', tone: 'subtle', enabled: true,
+    urlPattern: 'bilibili\\.com', domSelector: '', domTextPattern: '',
+  };
+  const saved = api.createDefaultSettings();
+  saved.tagRuleCatalogVersion = 3;
+  saved.tagRules = [...saved.tagRules, defaultBilibili];
+  saved.smartGroupRules = [...saved.smartGroupRules, { id: 'sg-bilibili', name: '哔哩哔哩', enabled: true, tagRuleIds: ['rule-bilibili'] }];
+  const migrated = api.migrateSettings(saved);
+  assert.equal(migrated.tagRuleCatalogVersion, 4);
+  assert.equal(migrated.tagRules.some(r => r.id === 'rule-bilibili'), false);
+  assert.equal(migrated.smartGroupRules.some(g => g.id === 'sg-bilibili'), false);
+
+  const customSaved = api.createDefaultSettings();
+  customSaved.tagRuleCatalogVersion = 3;
+  customSaved.tagRules = [...customSaved.tagRules, { ...defaultBilibili, name: 'B站视频' }];
+  const customMigrated = api.migrateSettings(customSaved);
+  assert.equal(customMigrated.tagRules.some(r => r.id === 'rule-bilibili' && r.name === 'B站视频'), true);
+});
 
 test('subsequent loads preserve enabling, edits, deletion, and order without duplicate presets', async () => {
   const settings = api.createDefaultSettings();

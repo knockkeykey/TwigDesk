@@ -666,12 +666,12 @@
 .tree-list {
   position: relative;
   color-scheme: var(--tree-color-scheme);
-  --tree-row-height: 30px;
+  --tree-row-height: 33px;
   --tree-path: color-mix(in srgb, var(--ws-accent) 70%, transparent);
   --tree-row-padding: 6px;
   --tree-chevron-size: 15px;
   --tree-toggle-center: calc(var(--tree-row-padding) + var(--tree-chevron-size) / 2);
-  --tree-color-gap: 8px;
+  --tree-color-gap: 10px;
   --tree-color-strength: 0%;
   display: flex;
   flex-direction: column;
@@ -701,8 +701,8 @@
 }
 
 /* A single background per root, with no changes to indentation or drag coordinates. */
-.tree-list[data-tree-spacing="compact"] { --tree-color-gap: 2px; }
-.tree-list[data-tree-spacing="loose"] { --tree-color-gap: 10px; }
+.tree-list[data-tree-spacing="compact"] { --tree-color-gap: 4px; }
+.tree-list[data-tree-spacing="loose"] { --tree-color-gap: 12px; }
 .tree-list[data-tree-intensity="soft"] { --tree-color-strength: 10%; }
 .tree-list[data-tree-intensity="strong"] { --tree-color-strength: 23%; }
 
@@ -714,11 +714,12 @@
 }
 
 .tree-branch[data-tree-color] {
-  --tree-base: light-dark(color-mix(in srgb, var(--tree-tint) 60%, var(--bg-surface)),
-    color-mix(in srgb, var(--tree-accent) 6%, var(--bg-surface)));
-  --ws-tree-line: color-mix(in srgb, var(--tree-accent) 55%, transparent);
+  --tree-card-max: light-dark(color-mix(in srgb, var(--tree-accent) 28%, var(--bg-surface)),
+    color-mix(in srgb, var(--tree-accent) 26%, var(--bg-surface)));
+  --ws-tree-line: color-mix(in srgb, var(--tree-accent) 26%, transparent);
+  --tree-path: color-mix(in srgb, var(--tree-accent) 72%, transparent);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--tree-accent) var(--tree-color-strength), var(--tree-base));
+  background: color-mix(in srgb, var(--tree-card-max) var(--tree-card-opacity, 33%), var(--bg-surface));
 }
 
 /* A filtered-out parent can leave several consecutive matches from one tree. */
@@ -734,7 +735,7 @@
 .tree-color-label { padding: 5px 8px; color: var(--text-secondary); font-size: 11px; }
 
 .tree-branch[data-tree-root] > :is(.tab-row, .tab-drop-area) {
-  height: 32px;
+  height: 35px;
 }
 
 .tree-branch[data-tree-root] > .tab-row .tab-title {
@@ -1121,11 +1122,12 @@
 }
 
 .tree-branch > .tab-row.is-discarded:not(:hover, :focus-within, .is-active) .tab-title {
-  color: light-dark(#71717a, #aaaab4);
+  color: light-dark(#52525b, #c2c2cc);
 }
 
 .tab-row.is-discarded:not(:hover, :focus-within, .is-active) :is(.tab-favicon, .tab-favicon-fallback) {
-  filter: grayscale(.85);
+  filter: grayscale(.9);
+  opacity: .78;
 }
 
 .tab-row.drag-over-tab::after {
@@ -1189,12 +1191,17 @@
   display: flex;
   align-items: center;
   gap: 0;
-  height: 22px;
+  height: 24px;
+  margin: 10px 0 4px;
   padding: 0 8px;
   border-radius: 6px;
   cursor: grab;
   user-select: none;
   transition: background 0.12s ease;
+}
+
+.tree-list > .tree-divider-row:first-child {
+  margin-top: 2px;
 }
 
 .tree-divider-row:active {
@@ -1214,12 +1221,14 @@
   flex: 1;
   height: 1px;
   background: var(--ws-tree-line);
+  opacity: 0.7;
   border-radius: 99px;
-  transition: background 0.12s ease;
+  transition: background 0.12s ease, opacity 0.12s ease;
 }
 
 .tree-divider-row:hover .tree-divider-line {
   background: rgba(var(--ws-rgb), 0.44);
+  opacity: 1;
 }
 
 .tree-divider-label {
@@ -4416,14 +4425,14 @@
 .tree-list { position: relative; }
 .tab-origin-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 2; color: var(--ws-accent, var(--accent-system)); }
 .tab-origin-links g { transition: opacity 0.16s ease; }
-.tab-origin-links .origin-track { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; opacity: .46; transition: opacity 0.16s ease, stroke-width 0.16s ease; }
+.tab-origin-links .origin-track { fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; opacity: var(--origin-rail-opacity, .33); transition: opacity 0.16s ease, stroke-width 0.16s ease; }
 .tab-origin-links .origin-node-halo { fill: var(--bg-surface); stroke: none; }
-.tab-origin-links .origin-source-dot { fill: var(--bg-surface); stroke: currentColor; stroke-width: 1.4; opacity: .82; transition: opacity 0.16s ease; }
-.tab-origin-links .origin-target-dot { fill: currentColor; stroke: none; opacity: .78; transition: opacity 0.16s ease; }
-.tab-origin-links .is-highlighted .origin-track { opacity: .92; stroke-width: 2; }
+.tab-origin-links .origin-source-dot { fill: var(--bg-surface); stroke: currentColor; stroke-width: 1.3; opacity: min(1, calc(var(--origin-rail-opacity, .33) * 1.8)); transition: opacity 0.16s ease; }
+.tab-origin-links .origin-target-dot { fill: currentColor; stroke: none; opacity: min(1, calc(var(--origin-rail-opacity, .33) * 1.6)); transition: opacity 0.16s ease; }
+.tab-origin-links .is-highlighted .origin-track { opacity: .88; stroke-width: 1.8; }
 .tab-origin-links .is-highlighted .origin-source-dot,
 .tab-origin-links .is-highlighted .origin-target-dot { opacity: 1; }
-.tab-origin-links .is-dimmed { opacity: .16; }
+.tab-origin-links .is-dimmed { opacity: .08; }
 .tab-row.is-origin-related:not(.is-active):not(.is-window-active):not(.drag-over-tab)::after {
   background: rgba(var(--ws-rgb), .045);
 }

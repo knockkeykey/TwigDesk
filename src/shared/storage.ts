@@ -11,6 +11,11 @@ import type { AppState, PanelWidget, Settings, TagRule, Workspace } from './type
 import { normalizePanelOrder, sanitizeWidget } from './widgets';
 import { sanitizeDomainTagging } from './domainTagging';
 import { isValidTagEmojiId, MAX_RECENT_TAG_EMOJIS } from './tagEmojis';
+import {
+  clampPercent,
+  DEFAULT_ORIGIN_RAIL_OPACITY,
+  DEFAULT_VISIT_TRAIL_OPACITY,
+} from './treeColors';
 
 // Only retire known built-ins. Custom rules and previously enabled presets stay in place.
 const RETIRED_TAG_RULE_IDS = new Set([
@@ -55,6 +60,8 @@ export function createDefaultSettings(): Settings {
     ungroupedAppearance: {},
     simplifyTabTitles: true,
     recentVisitRipples: true,
+    originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
+    visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
     autoHideSidePanelOnFullscreen: true,
     smartGroupEnabled: false,
     smartGroupThreshold: 2,
@@ -87,18 +94,40 @@ export function createInitialState(): AppState {
   };
 }
 
+function isDefaultBilibiliRule(rule: TagRule): boolean {
+  return (
+    rule.id === 'rule-bilibili' &&
+    rule.name === '哔哩哔哩' &&
+    rule.urlPattern === 'bilibili\\.com' &&
+    !rule.titlePattern?.trim() &&
+    !rule.domSelector?.trim() &&
+    !rule.domTextPattern?.trim()
+  );
+}
+
 export function migrateSettings(saved: Partial<Settings>): Settings {
   const defaults = createDefaultSettings();
+  const savedVersion = saved.tagRuleCatalogVersion ?? 0;
   const tagRules = Array.isArray(saved.tagRules) ? migrateTagRules(saved.tagRules) : defaults.tagRules;
-  const retired = (saved.tagRuleCatalogVersion ?? 0) < 3
-    ? new Set(tagRules.filter((rule) => !rule.enabled && RETIRED_TAG_RULE_IDS.has(rule.id)).map((rule) => rule.id))
-    : new Set<string>();
+  const retired = new Set<string>();
+  if (savedVersion < 3) {
+    for (const rule of tagRules) {
+      if (!rule.enabled && RETIRED_TAG_RULE_IDS.has(rule.id)) retired.add(rule.id);
+    }
+  }
+  if (savedVersion < 4) {
+    for (const rule of tagRules) {
+      if (isDefaultBilibiliRule(rule)) retired.add(rule.id);
+    }
+  }
   const keptRules = tagRules.filter((rule) => !retired.has(rule.id));
   const smartGroupRules = Array.isArray(saved.smartGroupRules)
-    ? saved.smartGroupRules.map((group) => ({
-        ...group,
-        tagRuleIds: group.tagRuleIds.filter((id) => !retired.has(id)),
-      }))
+    ? saved.smartGroupRules
+        .map((group) => ({
+          ...group,
+          tagRuleIds: group.tagRuleIds.filter((id) => !retired.has(id)),
+        }))
+        .filter((group) => !(savedVersion < 4 && group.id === 'sg-bilibili' && group.tagRuleIds.length === 0))
     : Array.isArray(saved.tagRules)
       ? deriveSmartGroupRulesFromTagRules(keptRules)
       : defaults.smartGroupRules;
@@ -106,6 +135,8 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   return {
     ...defaults,
     ...saved,
+    originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
+    visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
     cleanupNormalizeUrl:
       typeof saved.cleanupNormalizeUrl === 'boolean'
         ? saved.cleanupNormalizeUrl

@@ -13,6 +13,8 @@ test('title display only strips recognized site boilerplate and keeps unread cou
     ['www.google.com/search?q=a', '镜头运动 - Google 搜索', '镜头运动'],
     ['www.xiaohongshu.com/search_result?keyword=arc', 'arc浏览器 - 小红书搜索', 'arc浏览器'],
     ['www.bilibili.com/video/BV12', '如何使用 Claude Code_哔哩哔哩_bilibili', '如何使用 Claude Code'],
+    ['t.bilibili.com/', '动态首页-哔哩哔哩', '动态首页'],
+    ['search.bilibili.com/all?keyword=bcs', '凤骚律师-哔哩哔哩_bilibili', '凤骚律师'],
     ['mail.google.com/mail/u/0', '(2) 收件箱 - Gmail', '(2) 收件箱'],
     ['x.com/name/status/123', '(3) Kōda on X: "GPT Image 2" / X', '(3) Kōda · GPT Image 2'],
   ];

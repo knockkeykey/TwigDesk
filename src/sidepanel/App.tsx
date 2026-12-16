@@ -46,7 +46,13 @@ import { PlayingTabsButton } from './components/PlayingTabsButton';
 import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
 import { displayTitles } from '../shared/tabTitles';
-import { DEFAULT_TREE_COLORS, indexTreeRoots } from '../shared/treeColors';
+import {
+  clampPercent,
+  DEFAULT_ORIGIN_RAIL_OPACITY,
+  DEFAULT_TREE_COLORS,
+  DEFAULT_VISIT_TRAIL_OPACITY,
+  indexTreeRoots,
+} from '../shared/treeColors';
 import { TreeColorContext } from './components/TreeColorPicker';
 import { TabTree } from './components/TabTree';
 import { WorkspaceCard } from './components/WorkspaceCard';
@@ -1387,7 +1393,17 @@ export const App: React.FC<SidePanelAppProps> = ({
         )}
       </header>
 
-      <div className="sp-body-row">
+      <div
+        className="sp-body-row"
+        style={{
+          '--origin-rail-opacity': String(
+            clampPercent(state?.settings.originRailOpacity, DEFAULT_ORIGIN_RAIL_OPACITY) / 100
+          ),
+          '--visit-trail-opacity': String(
+            clampPercent(state?.settings.visitTrailOpacity, DEFAULT_VISIT_TRAIL_OPACITY) / 100
+          ),
+        } as React.CSSProperties}
+      >
         <main className="sp-content" ref={contentRef}>
           {!staticState && <StorageNotice />}
           {loadFailed ? (

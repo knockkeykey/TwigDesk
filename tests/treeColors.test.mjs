@@ -7,8 +7,16 @@ const { outputFiles } = await build({
   entryPoints: [fileURLToPath(new URL('../src/shared/treeColors.ts', import.meta.url))],
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { assignTreeColors, indexTreeRoots, setTreeColor, visibleTreeColor, DEFAULT_TREE_COLORS } =
-  await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
+const {
+  assignTreeColors,
+  clampPercent,
+  DEFAULT_TREE_BACKGROUND_OPACITY,
+  DEFAULT_TREE_COLORS,
+  indexTreeRoots,
+  resolveTreeBackgroundOpacity,
+  setTreeColor,
+  visibleTreeColor,
+} = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
 
 const tab = (tabId, parentTabId = null) => ({ tabId, parentTabId, workspaceId: 'ws', windowId: 1, order: tabId });
 function fixture() {
@@ -66,4 +74,16 @@ test('filtered descendants inherit the original root even if it appears later in
   assert.ok(parents.has(5));
   tabs[4].windowId = 2;
   assert.equal(indexTreeRoots(tabs).roots.get(4), tabs[4]);
+});
+
+test('tree background opacity resolves percentage directly and falls back cleanly from legacy intensity', () => {
+  assert.equal(resolveTreeBackgroundOpacity(undefined), DEFAULT_TREE_BACKGROUND_OPACITY);
+  assert.equal(resolveTreeBackgroundOpacity({ intensity: 'subtle' }), DEFAULT_TREE_BACKGROUND_OPACITY);
+  assert.equal(resolveTreeBackgroundOpacity({ intensity: 'soft' }), 50);
+  assert.equal(resolveTreeBackgroundOpacity({ intensity: 'strong' }), 90);
+  assert.equal(resolveTreeBackgroundOpacity({ intensity: 'strong', backgroundOpacity: 0 }), 0);
+  assert.equal(resolveTreeBackgroundOpacity({ backgroundOpacity: 135 }), 100);
+  assert.equal(clampPercent(-5, 18), 0);
+  assert.equal(clampPercent(42.6, 18), 43);
+  assert.equal(clampPercent(Number.NaN, 18), 18);
 });

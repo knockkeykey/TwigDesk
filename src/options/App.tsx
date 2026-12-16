@@ -1,4 +1,9 @@
-import { TreeColorOptions } from './TreeColorSettings';
+import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
+import {
+  clampPercent,
+  DEFAULT_ORIGIN_RAIL_OPACITY,
+  DEFAULT_VISIT_TRAIL_OPACITY,
+} from '../shared/treeColors';
 import { FeedbackPanel } from './FeedbackPanel';
 import { StorageNotice } from '../shared/StorageNotice';
 import React, { useEffect, useRef, useState } from 'react';
@@ -575,6 +580,24 @@ export const App: React.FC = () => {
                           onClick={() => changeSettings({ ...settings, recentVisitRipples: settings.recentVisitRipples === false })}
                         />
                       </div>
+
+                      {settings.recentVisitRipples !== false && (
+                        <PercentSliderRow
+                          label="右侧访问轨迹深浅"
+                          description="调节右侧蓝色虚线与圆点在平时状态下的颜色深浅（悬停时自动高亮）"
+                          value={clampPercent(settings.visitTrailOpacity, DEFAULT_VISIT_TRAIL_OPACITY)}
+                          defaultValue={DEFAULT_VISIT_TRAIL_OPACITY}
+                          onChange={(visitTrailOpacity) => changeSettings({ ...settings, visitTrailOpacity })}
+                        />
+                      )}
+
+                      <PercentSliderRow
+                        label="左侧来源轨道深浅"
+                        description="调节左侧标签来源连线在平时状态下的颜色深浅（悬停关联页时自动高亮）"
+                        value={clampPercent(settings.originRailOpacity, DEFAULT_ORIGIN_RAIL_OPACITY)}
+                        defaultValue={DEFAULT_ORIGIN_RAIL_OPACITY}
+                        onChange={(originRailOpacity) => changeSettings({ ...settings, originRailOpacity })}
+                      />
 
                       <div className="opt-row">
                         <div>

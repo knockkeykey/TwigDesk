@@ -56,8 +56,8 @@ try {
     await run(w => treeReview.setWidth(w - 16), width);
     const before = await measure();
     assert.ok(before.every(row => row.width >= 60 && row.inBounds && row.clear), JSON.stringify(before));
-    assert.equal(before[0].height, 32);
-    assert.equal(before[8].height, 30);
+    assert.equal(before[0].height, 35);
+    assert.equal(before[8].height, 33);
     assert.ok(before[8].x - before[0].x <= 40);
     assert.deepEqual(before.slice(0, 4).map(row => row.x - before[0].x), [0, 10, 20, 30]);
     const [x, y] = await run(() => {

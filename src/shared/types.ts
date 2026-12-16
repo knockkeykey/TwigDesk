@@ -250,6 +250,8 @@ export interface Settings {
   ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
   recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
+  originRailOpacity?: number; // 0..100, default 33
+  visitTrailOpacity?: number; // 0..100, default 33
   autoHideSidePanelOnFullscreen: boolean;
   smartGroupEnabled: boolean;
   smartGroupThreshold: number; // default 2, configurable to 1

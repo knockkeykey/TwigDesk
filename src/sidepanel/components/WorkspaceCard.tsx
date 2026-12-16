@@ -378,6 +378,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   positionLocks={positionLocks}
                   rows={rows}
                   workspaceId={workspace.id}
+                  workspaceName={workspace.name}
                   currentWindowId={currentWindowId}
                   windowLabelMap={windowLabelMap}
                   showWindowBadge={showTabWindowBadges}

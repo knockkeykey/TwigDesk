@@ -4,7 +4,7 @@ export const LEGACY_ONES_ISSUE_URL_PATTERN = 'ones\\.cn/.*issue/';
 export const ONES_ISSUE_URL_PATTERN = 'ones\\.cn/(?!.*[?&]isHideDialog=1(?:[&#]|$)).*issue/';
 export const ONES_ISSUE_TYPE_DOM_SELECTOR = '.base-task-detail-form a[href*="issueTypeUUID="]';
 
-export const TAG_RULE_CATALOG_VERSION = 3;
+export const TAG_RULE_CATALOG_VERSION = 4;
 
 // Anchor the host so a domain in a path, query, or lookalike hostname cannot match.
 function sitePattern(domains: string[], path = '(?:[/?#]|$)'): string {
@@ -60,15 +60,6 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
     domSelector: '',
     domTextPattern: '',
   },
-  {
-    id: 'rule-bilibili',
-    name: '哔哩哔哩',
-    tone: 'subtle',
-    enabled: true,
-    urlPattern: 'bilibili\\.com',
-    domSelector: '',
-    domTextPattern: '',
-  },
 ];
 
 export const DEFAULT_SMART_GROUP_RULES: SmartGroupRule[] = [
@@ -89,12 +80,6 @@ export const DEFAULT_SMART_GROUP_RULES: SmartGroupRule[] = [
     name: '代码仓库',
     enabled: true,
     tagRuleIds: ['rule-gitlab'],
-  },
-  {
-    id: 'sg-bilibili',
-    name: '哔哩哔哩',
-    enabled: true,
-    tagRuleIds: ['rule-bilibili'],
   },
 ];
 

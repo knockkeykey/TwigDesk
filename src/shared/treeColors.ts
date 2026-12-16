@@ -16,11 +16,33 @@ export interface TreeColorSettings {
   enabled: boolean;
   automatic: boolean;
   intensity: 'subtle' | 'soft' | 'strong';
+  backgroundOpacity?: number; // 0..100
   spacing: 'compact' | 'regular' | 'loose';
 }
+export const DEFAULT_TREE_BACKGROUND_OPACITY = 33;
+export const DEFAULT_ORIGIN_RAIL_OPACITY = 33;
+export const DEFAULT_VISIT_TRAIL_OPACITY = 33;
 export const DEFAULT_TREE_COLORS: TreeColorSettings = {
-  enabled: true, automatic: true, intensity: 'subtle', spacing: 'regular',
+  enabled: true,
+  automatic: true,
+  intensity: 'subtle',
+  backgroundOpacity: DEFAULT_TREE_BACKGROUND_OPACITY,
+  spacing: 'regular',
 };
+
+export function clampPercent(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+export function resolveTreeBackgroundOpacity(settings?: Partial<TreeColorSettings>): number {
+  if (typeof settings?.backgroundOpacity === 'number' && Number.isFinite(settings.backgroundOpacity)) {
+    return clampPercent(settings.backgroundOpacity, DEFAULT_TREE_BACKGROUND_OPACITY);
+  }
+  if (settings?.intensity === 'strong') return 90;
+  if (settings?.intensity === 'soft') return 50;
+  return DEFAULT_TREE_BACKGROUND_OPACITY;
+}
 
 export function setTreeColor(root: TabNode | undefined, choice: TreeColorChoice) {
   if (!root || root.parentTabId != null) return false;

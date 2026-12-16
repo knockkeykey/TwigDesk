@@ -31,8 +31,8 @@ export function displayTitles(tabs: Page[]) {
       text = title.replace(/ - Gmail$/, '');
     } else if (host === 'xiaohongshu.com' && parsed.pathname.startsWith('/search_result')) {
       text = title.replace(/ - 小红书搜索$/, '');
-    } else if (host === 'bilibili.com' || host === 'm.bilibili.com') {
-      text = title.replace(/(?:_| - )哔哩哔哩(?:_bilibili)?$/, '');
+    } else if (host === 'bilibili.com' || host.endsWith('.bilibili.com')) {
+      text = title.replace(/(?:_|\s*-\s*)哔哩哔哩(?:_bilibili)?$/, '');
     } else if ((host === 'x.com' || host === 'twitter.com') && /^\/\w+\/status\/\d+/.test(parsed.pathname)) {
       const post = /^(.+?) on (?:X|Twitter): (.+?)(?: \/ (?:X|Twitter))?$/s.exec(title);
       if (post) text = post[1] + ' · ' + post[2].replace(/^"(.+)"$/s, '$1');

@@ -23,7 +23,7 @@ import { getEffectiveTag } from '../../shared/tagEngine';
 import { getTagEmojiLabel, isValidTagEmojiId } from '../../shared/tagEmojis';
 import { compareTabOrder, type TreeTabItem, type WorkspaceTreeRow } from '../../shared/tree';
 import type { TabNode, TagTone, WorkspaceDivider, WorkspaceRootEntry, WorkspaceTarget } from '../../shared/types';
-import { visibleTreeColor } from '../../shared/treeColors';
+import { resolveTreeBackgroundOpacity, visibleTreeColor } from '../../shared/treeColors';
 import { TreeColorContext, TreeColorPicker } from './TreeColorPicker';
 import { TabDetails } from './TabDetails';
 import { TabPopover } from './TabPopover';
@@ -89,6 +89,7 @@ interface TabTreeProps {
   items?: TreeTabItem[];
   rows?: WorkspaceTreeRow[];
   workspaceId: string | null;
+  workspaceName?: string;
   ungroupedWindowId?: number;
   currentWindowId?: number | null;
   windowLabelMap?: Map<number, string>;
@@ -131,6 +132,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   items,
   rows,
   workspaceId,
+  workspaceName,
   ungroupedWindowId,
   currentWindowId = null,
   windowLabelMap,
@@ -674,9 +676,14 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const continuesGroup = color && previous?.kind === 'tab' && search?.roots.get(previous.item.node.tabId) === root;
     const isPickingColor = colors.enabled && colorPickerTabId === node.tabId;
     const previewLabel = tagInput.trim();
-    const displayedTag = isEditingTag
+    const rawDisplayedTag = isEditingTag
       ? (previewLabel ? { label: previewLabel, tone: tagTone } : node.domainTag ?? node.autoTag)
       : tag;
+    const normalizedWorkspaceName = workspaceName?.trim().toLowerCase() ?? '';
+    const displayedTag = !isEditingTag && rawDisplayedTag && normalizedWorkspaceName &&
+      rawDisplayedTag.label.trim().toLowerCase() === normalizedWorkspaceName
+      ? null
+      : rawDisplayedTag;
     const displayedEmoji = isEditingTag ? tagEmojiDraft : activeEmoji;
     const sourceTitle = node.createdFrom
       ? visibleNodes.get(node.createdFrom.tabId)?.title || node.createdFrom.title
@@ -840,7 +847,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               notes={[
                 node.positionPinned ? '已固定位置，解除固定后可移动或关闭' : '',
                 sourceTitle ? `来自：${sourceTitle}` : '',
-                displayedTag ? `标签：${displayedTag.label}` : '',
+                rawDisplayedTag ? `标签：${rawDisplayedTag.label}` : '',
               ].filter(Boolean)}
             />
           )}
@@ -1151,6 +1158,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
       className="tree-list"
       data-tree-intensity={colors.intensity}
       data-tree-spacing={colors.spacing}
+      style={{ '--tree-card-opacity': `${resolveTreeBackgroundOpacity(colors)}%` } as React.CSSProperties}
       onDragOver={() => setHoverTarget(null)}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHoverTarget(null);
