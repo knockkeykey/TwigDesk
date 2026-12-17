@@ -134,7 +134,7 @@ function OrganizeMenu({
               onClick={() => onToggleUseAi?.(!aiActive)}
             >
               <span className="ws-ai-toggle-label">AI</span>
-              <span className="ws-ai-toggle-track" aria-hidden="true" />
+              <span className="ws-toggle-track" aria-hidden="true" />
             </button>
           )}
         </div>

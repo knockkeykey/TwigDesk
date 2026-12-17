@@ -88,13 +88,13 @@ export function restoreWorkspaceTabs(
   const restored = new Map<number, TabNode>();
   const claimed = new Set<number>();
   const liveIds = new Set(liveTabs.map(tab => tab.id));
-  let nextTemporaryId = Math.min(0, ...(state.ungroupedRecoveryTabs ?? []).map(tab => tab.tabId), ...state.workspaces.flatMap(ws =>
+  let nextTemporaryId = Math.min(0, ...Object.keys(state.tabs).map(Number), ...(state.ungroupedRecoveryTabs ?? []).map(tab => tab.tabId), ...state.workspaces.flatMap(ws =>
     (ws.recoveryTabs ?? []).map(tab => tab.tabId))) - 1;
 
   for (const ws of state.workspaces) {
     const pendingIds = new Set((ws.recoveryTabs ?? []).map(tab => tab.tabId));
     const saved = [...new Map([...(ws.recoveryTabs ?? []), ...Object.values(state.tabs)
-      .filter(tab => tab.workspaceId === ws.id && !(sameBrowserSession && pendingIds.size && tab.workspaceRecoveryUnmatched))]
+      .filter(tab => !tab.virtual && tab.workspaceId === ws.id && !(sameBrowserSession && pendingIds.size && tab.workspaceRecoveryUnmatched))]
       .map(tab => [tab.tabId, tab])).values()];
     if (!saved.length) continue;
     const candidates = liveTabs.filter(tab => {
@@ -180,6 +180,11 @@ export function restoreWorkspaceTabs(
     const remapId = (id: number) => matches.get(id)?.id ?? temporaryIds.get(id) ?? id;
     const retained = new Set(saved.filter(tab => matches.has(tab.tabId) ||
       !sameBrowserSession || pendingIds.has(tab.tabId)).map(tab => tab.tabId));
+    for (const node of Object.values(state.tabs)) {
+      if (!node.virtual || node.workspaceId !== ws.id) continue;
+      retained.add(node.tabId);
+      if (node.parentTabId !== null) node.parentTabId = remapId(node.parentTabId);
+    }
     ws.rootOrder = ws.rootOrder.filter(entry => entry.kind !== 'tab' || retained.has(entry.tabId)).map(entry => entry.kind === 'tab'
       ? { kind: 'tab', tabId: remapId(entry.tabId) } : entry);
     ws.recoveryTabs = [];
@@ -213,7 +218,7 @@ export function splitGroupMembers(state: AppState, tabs: chrome.tabs.Tab[], grou
     const anchors = tabs.filter(t => t.groupId === groupId);
     if (anchors.length !== 1 || anchors[0].id === undefined ||
         state.tabs[anchors[0].id]?.workspaceId !== ws.id) continue;
-    const members = Object.values(state.tabs).filter(t => t.workspaceId === ws.id);
+    const members = Object.values(state.tabs).filter(t => !t.virtual && t.workspaceId === ws.id);
     if (members.length < 2 || !members.every(saved => {
       const tab = live.get(saved.tabId);
       return tab && !tab.pinned && tab.windowId === ws.windowId && saved.windowId === ws.windowId &&

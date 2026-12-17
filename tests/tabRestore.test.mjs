@@ -2154,6 +2154,7 @@ test('explicitly bypassing one failed safety snapshot permits the operation and 
 
 test('restored batches preserve interleaved panel order and global settings are independently selectable', async () => {
   const env = setup({ saved: fixture() }); await env.h.initialize();
+  env.h.state.workspaces[0].todosEnabled = true;
   env.h.state.workspaces[0].collapsed = true; env.h.state.workspaces[0].activeTab = 'todos';
   env.h.state.widgets = [{ id: 'links', type: 'quickLinks', name: '入口', color: 'blue', config: { visibleRows: 2, showLabels: true }, links: [], createdAt: 1, updatedAt: 1 }];
   env.h.state.panelOrder = [{ kind: 'widget', id: 'links' }, { kind: 'workspace', id: 'ws' }, { kind: 'ungrouped', id: 'ungrouped' }];
@@ -2165,6 +2166,7 @@ test('restored batches preserve interleaved panel order and global settings are 
   assert.equal(first.ok, true); assert.equal(env.h.state.settings.theme, 'light');
   assert.deepEqual(copy(env.h.state.panelOrder.slice(-2).map(item => item.kind)), ['widget', 'workspace']);
   const copied = env.h.state.workspaces.find(ws => ws.id === first.workspaceIds[0]);
+  assert.equal(copied.todosEnabled, true);
   assert.equal(copied.collapsed, true); assert.equal(copied.activeTab, 'todos');
   const count = env.h.state.workspaces.length;
   const settingsOnly = await env.h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: snapshot.id, workspaceIds: [], restoreSettings: true });
@@ -2254,4 +2256,73 @@ test('invalid saved layout cannot be replaced by an empty sync', async () => {
     await assert.rejects(env.h.initialize(), /无法读取/);
     assert.deepEqual(env.storage.tabspace_state_v1, saved);
   }
+});
+
+test('legacy data enables todos and closing with completed items or images requires confirmation', async () => {
+  const saved = fixture();
+  const ws = saved.workspaces[0];
+  ws.activeTab = 'todos';
+  saved.workspaces.push(
+    { ...ws, id: 'done', todos: [{ id: 'task', title: '已完成', completed: true }] },
+    { ...ws, id: 'images', stashedImages: [{ id: 'img' }] },
+  );
+  const { h } = setup({ saved });
+  await h.initialize();
+  const get = id => h.state.workspaces.find(w => w.id === id);
+  assert.equal(get('ws').todosEnabled, false);
+  assert.equal(get('ws').activeTab, 'tree');
+  for (const workspaceId of ['done', 'images']) {
+    assert.equal(get(workspaceId).todosEnabled, true);
+    const result = await h.message({ type: 'UPDATE_WORKSPACE', workspaceId, patch: { todosEnabled: false, activeTab: 'tree' } });
+    assert.equal(result.ok, false);
+    assert.equal(get(workspaceId).activeTab, 'todos');
+    assert.equal(get(workspaceId).todosEnabled, true);
+  }
+  const confirmed = await h.message({ type: 'UPDATE_WORKSPACE', workspaceId: 'images', confirmHideTodos: true, patch: { todosEnabled: false } });
+  assert.equal(confirmed.ok, true);
+  assert.equal(get('images').todosEnabled, false);
+  assert.equal(get('images').activeTab, 'tree');
+  assert.equal(get('images').stashedImages[0].id, 'img');
+  assert.equal(get('done').todos[0].completed, true);
+  await h.message({ type: 'DELETE_TODO', workspaceId: 'done', todoId: 'task' });
+  assert.equal(get('done').todosEnabled, true);
+  const off = await h.message({ type: 'UPDATE_WORKSPACE', workspaceId: 'done', patch: { todosEnabled: false } });
+  assert.equal(off.ok, true);
+  assert.equal(get('done').activeTab, 'tree');
+  assert.equal(get('done').todosEnabled, false);
+  await h.message({ type: 'UNDO' });
+  assert.equal(get('done').todosEnabled, true);
+  assert.equal(get('done').activeTab, 'todos');
+  await h.message({ type: 'REDO' });
+  assert.equal(get('done').todosEnabled, false);
+  assert.equal(get('done').activeTab, 'tree');
+});
+
+test('confirmed hide preserves items and visibility across undo, redo, restart and snapshot recovery', async () => {
+  const saved = fixture();
+  const todo = { id: 'todo', title: '选题', completed: false };
+  Object.assign(saved.workspaces[0], { activeTab: 'todos', todos: [todo] });
+  const { h, storage } = setup({ saved });
+  await h.initialize();
+  const ws = () => h.state.workspaces.find(w => w.id === 'ws');
+  const result = await h.message({ type: 'UPDATE_WORKSPACE', workspaceId: 'ws', confirmHideTodos: true, patch: { todosEnabled: false } });
+  assert.equal(result.ok, true);
+  assert.equal(ws().todosEnabled, false);
+  assert.equal(ws().activeTab, 'tree');
+  await h.message({ type: 'UNDO' });
+  assert.equal(ws().todosEnabled, true);
+  assert.equal(ws().activeTab, 'todos');
+  await h.message({ type: 'REDO' });
+  assert.equal(ws().todosEnabled, false);
+  const restarted = setup({ saved: storage.tabspace_state_v1 });
+  await restarted.h.initialize();
+  const loaded = restarted.h.state.workspaces.find(w => w.id === 'ws');
+  assert.equal(loaded.todosEnabled, false);
+  assert.deepEqual(copy(loaded.todos), [todo]);
+  const { snapshot } = await h.message({ type: 'CREATE_SNAPSHOT' });
+  const restore = await h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: snapshot.id, workspaceIds: ['ws'] });
+  const restored = h.state.workspaces.find(w => w.id === restore.workspaceIds[0]);
+  assert.equal(restored.todosEnabled, false);
+  assert.equal(restored.activeTab, 'tree');
+  assert.equal(restored.todos[0].title, todo.title);
 });

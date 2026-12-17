@@ -1,3 +1,4 @@
+import { toolbarOrder, DEFAULT_TOOLBAR } from './toolbar';
 import {
   TAG_RULE_CATALOG_VERSION,
   DEFAULT_SMART_GROUP_RULES,
@@ -8,6 +9,7 @@ import {
   ONES_ISSUE_URL_PATTERN,
 } from './tagEngine';
 import type { AppState, PanelWidget, Settings, TagRule, Workspace } from './types';
+import { workspaceTodoView } from './workspaceTodos';
 import { normalizePanelOrder, sanitizeWidget } from './widgets';
 import { sanitizeDomainTagging } from './domainTagging';
 import { isValidTagEmojiId, MAX_RECENT_TAG_EMOJIS } from './tagEmojis';
@@ -57,6 +59,7 @@ export const STORAGE_KEY = 'tabspace_state_v1';
 export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
+    toolbarOrder: [...DEFAULT_TOOLBAR],
     ungroupedAppearance: {},
     recentVisitRipples: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
@@ -136,6 +139,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   return {
     ...defaults,
     ...current,
+    toolbarOrder: toolbarOrder(saved.toolbarOrder),
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
     cleanupNormalizeUrl:
@@ -164,7 +168,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
 }
 
 export function migrateWorkspace({ archiveRestore, ...workspace }: Workspace & { archiveRestore?: unknown }): Workspace {
-  return workspace;
+  return { ...workspace, ...workspaceTodoView(workspace) };
 }
 
 export async function loadAppState(): Promise<AppState> {

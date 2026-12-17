@@ -31,12 +31,22 @@ async function imageBytes(id, remove = false) {
 try {
   await launch(); console.log('Browser:', (await browser.cdp('Browser.getVersion')).product);
   const { workspace } = await ok('CREATE_WORKSPACE', { name: 'Snapshot-only original' });
-  await ok('UPDATE_WORKSPACE', { workspaceId: workspace.id, patch: { activeTab: 'todos' } });
+  await ok('UPDATE_WORKSPACE', { workspaceId: workspace.id, patch: { todosEnabled: true, activeTab: 'todos' } });
   await until(() => panel.run(id => Boolean(document.querySelector(`#ws-card-${id} .image-stash-file`)), workspace.id), 'image upload');
   const { root } = await panel.cdp('DOM.getDocument');
   const { nodeId } = await panel.cdp('DOM.querySelector', { nodeId: root.nodeId, selector: `#ws-card-${workspace.id} .image-stash-file` });
   await panel.cdp('DOM.setFileInputFiles', { nodeId, files: [resolve('public/icons/icon-128.png')] });
   const image = await until(async () => (await state()).workspaces.find(ws => ws.id === workspace.id)?.stashedImages?.[0], 'saved original');
+  const unconfirmed = await send('UPDATE_WORKSPACE', { workspaceId: workspace.id, patch: { todosEnabled: false } });
+  assert.equal(unconfirmed.ok, false);
+  assert.match(unconfirmed.error, /确认/);
+  await ok('UPDATE_WORKSPACE', { workspaceId: workspace.id, confirmHideTodos: true, patch: { todosEnabled: false } });
+  await browser.close(); browser = undefined;
+  await launch();
+  const hidden = (await state()).workspaces.find(ws => ws.id === workspace.id);
+  assert.equal(hidden.todosEnabled, false);
+  assert.equal(hidden.stashedImages[0].id, image.id);
+  await ok('UPDATE_WORKSPACE', { workspaceId: workspace.id, patch: { todosEnabled: true, activeTab: 'todos' } });
   const original = await imageBytes(image.id);
   const model = await state();
   await ok('UPDATE_SETTINGS', { settings: { ...model.settings, theme: 'dark', deepseekApiKey: 'TEST_SECRET_EXCLUDED' } });
@@ -45,7 +55,9 @@ try {
   await panel.run(() => chrome.storage.local.set({ tabspace_history_v1: { undo: [], redo: [] } }));
   await browser.close(); browser = undefined;
   await launch(); await ok('CREATE_SNAPSHOT');
-  assert.equal((await state()).workspaces.find(ws => ws.id === workspace.id).stashedImages.length, 0);
+  const empty = (await state()).workspaces.find(ws => ws.id === workspace.id);
+  assert.equal(empty.stashedImages.length, 0);
+  assert.equal(empty.todosEnabled, true);
   assert.deepEqual(await imageBytes(image.id), original, 'snapshot alone retains original through GC and restart');
   console.log('PASS only a historical snapshot retains original image bytes after deletion, history clearing, restart and garbage collection');
 

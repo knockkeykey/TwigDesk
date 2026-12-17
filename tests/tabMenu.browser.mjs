@@ -39,9 +39,9 @@ assert.equal(await count(), 0, 'Closed menu does not intercept typing or arrows'
 assert.equal(await page.evaluate(() => document.activeElement.value), 'scdtx');
 await openMenu();
 assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-keyshortcuts')), 'S', 'Click opens and focuses the first item');
-assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map(button => ({
+assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"][aria-keyshortcuts]')].map(button => ({
   shortcut: button.getAttribute('aria-keyshortcuts'), hint: button.querySelector('kbd')?.textContent,
-}))), ['S', 'C', 'D', 'T', 'E', 'G', 'P', 'X', 'Shift+X'].map(shortcut => ({ shortcut, hint: shortcut })));
+}))), ['S', 'C', 'D', 'L', 'T', 'G', 'P', 'X', 'Shift+X'].map(shortcut => ({ shortcut, hint: shortcut })));
 await page.mouse.move(410, 590);
 await page.waitForTimeout(300);
 assert.equal(await page.evaluate(() => document.querySelectorAll('.tab-popover').length), 1, 'Pointer leave keeps the clicked menu open');

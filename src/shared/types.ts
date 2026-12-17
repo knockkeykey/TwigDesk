@@ -1,3 +1,4 @@
+import type { ToolbarAction } from './toolbar';
 import type { TreeColor, TreeColorChoice, TreeColorSettings } from './treeColors';
 export type WorkspaceColorId =
   | 'blue'
@@ -139,6 +140,7 @@ export interface Workspace {
   chromeGroupId: number | null;
   collapsed: boolean;
   activeTab: 'tree' | 'todos';
+  todosEnabled?: boolean;
   todos: TodoItem[];
   stashedImages?: StashedImage[];
   dividers: WorkspaceDivider[];
@@ -150,6 +152,7 @@ export interface Workspace {
 }
 
 export interface TabNode {
+  virtual?: true;
   tabId: number;
   windowId: number;
   workspaceId: string | null; // null => ungrouped
@@ -245,6 +248,7 @@ export interface SmartGroupRule {
 }
 
 export interface Settings {
+  toolbarOrder?: ToolbarAction[];
   treeColors?: TreeColorSettings;
   ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
@@ -324,9 +328,9 @@ export type RuntimeMessage = (
   | { type: 'RETRY_SAVE' }
   | { type: 'UNDO' | 'REDO' }
   | { type: 'CREATE_WORKSPACE_WITH_TAB'; tabId: number; windowId?: number }
-  | { type: 'CREATE_WORKSPACE'; name?: string; color?: WorkspaceColorId; windowId?: number }
+  | { type: 'CREATE_WORKSPACE'; name?: string; color?: WorkspaceColorId; windowId?: number; withNewTab?: boolean }
   | { type: 'UPDATE_UNGROUPED'; patch: Partial<Pick<Workspace, 'name' | 'color'>> }
-  | { type: 'UPDATE_WORKSPACE'; workspaceId: string; patch: Partial<Pick<Workspace, 'name' | 'color' | 'collapsed' | 'activeTab'>> }
+  | { type: 'UPDATE_WORKSPACE'; workspaceId: string; confirmHideTodos?: boolean; patch: Partial<Pick<Workspace, 'name' | 'color' | 'collapsed' | 'activeTab' | 'todosEnabled'>> }
   | { type: 'MOVE_WORKSPACE_TO_WINDOW'; workspaceId: string; targetWindowId: number }
   | {
       type: 'REORDER_WORKSPACE';
@@ -420,6 +424,8 @@ export type RuntimeMessage = (
   | { type: 'RETURN_TO_RECENT_TAB'; windowId: number; tabId?: number }
   | { type: 'CREATE_WORKSPACE_TAB'; workspaceId: string | null; windowId?: number }
   | { type: 'CREATE_SIBLING_TAB'; sourceTabId: number }
+  | ({ type: 'CREATE_VIRTUAL_TAB' } & import('./virtualTabs').VirtualCreation)
+  | { type: 'RENAME_VIRTUAL_TAB'; tabId: number; title: string }
   | { type: 'CREATE_CHILD_TAB'; parentTabId: number }
   | { type: 'DUPLICATE_TAB'; tabId: number }
   | { type: 'SET_TAB_POSITION_PINNED'; tabId: number; pinned: boolean }

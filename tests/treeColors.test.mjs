@@ -39,7 +39,7 @@ test('initial colors use workspace order and survive reordering', () => {
 
 test('new roots avoid both neighbors, including manual colors', () => {
   const state = fixture();
-  setTreeColor(state.tabs[5], 'purple');
+  setTreeColor(state.tabs, 5, 'purple');
   state.tabs[1].autoTreeColor = 'orange';
   assignTreeColors(state);
   assert.equal(state.tabs[3].autoTreeColor, 'blue');
@@ -47,22 +47,46 @@ test('new roots avoid both neighbors, including manual colors', () => {
   assert.equal(state.tabs[1].autoTreeColor, 'orange');
 });
 
-test('last child closing hides only automatic blocks and preserves the automatic choice', () => {
+test('losing the last child hides both colors and keeps the choices for the next child', () => {
   const state = fixture();
   assignTreeColors(state);
   const root = state.tabs[5];
   const color = (children, settings = {}) => visibleTreeColor(root, children, { ...DEFAULT_TREE_COLORS, ...settings })?.id;
   assert.equal(color(false), undefined);
   assert.equal(color(true, { automatic: false }), undefined);
-  setTreeColor(root, 'pink');
-  assert.equal(color(false, { automatic: false }), 'pink');
-  assert.equal(color(false, { enabled: false }), undefined);
-  setTreeColor(root, 'none');
+  assert.equal(setTreeColor(state.tabs, 5, 'pink'), true);
+  delete state.tabs[6];
+  assert.equal(color(false), undefined);
+  assert.equal(color(false, { automatic: false }), undefined);
+  assert.equal(setTreeColor(state.tabs, 5, 'auto'), false);
+  assert.equal(setTreeColor(state.tabs, 5, 'blue'), false);
+  state.tabs[7] = tab(7, 5);
+  assert.equal(color(true, { automatic: false }), 'pink');
+  assert.equal(color(true, { enabled: false }), undefined);
+  setTreeColor(state.tabs, 5, 'none');
   assert.equal(color(true), undefined);
-  setTreeColor(root, 'auto');
+  setTreeColor(state.tabs, 5, 'auto');
   assert.equal(color(true), 'green');
-  assert.equal(setTreeColor(root, 'invalid'), false);
-  assert.equal(setTreeColor(state.tabs[6], 'pink'), false);
+  assert.equal(setTreeColor(state.tabs, 5, 'invalid'), false);
+  assert.equal(setTreeColor(state.tabs, 7, 'pink'), false);
+});
+
+test('a saved color on a standalone tab does not affect neighboring trees', () => {
+  const state = fixture();
+  delete state.tabs[6];
+  state.tabs[5].treeColor = 'green';
+  assignTreeColors(state);
+  assert.equal(state.tabs[3].autoTreeColor, 'green');
+  assert.equal(state.tabs[1].autoTreeColor, 'purple');
+});
+
+test('a child in another window or workspace cannot enable tree colors', () => {
+  const { tabs } = fixture();
+  tabs[6].windowId = 2;
+  assert.equal(setTreeColor(tabs, 5, 'blue'), false);
+  tabs[6].windowId = 1;
+  tabs[6].workspaceId = null;
+  assert.equal(setTreeColor(tabs, 5, 'blue'), false);
 });
 
 test('filtered descendants inherit the original root even if it appears later in the tab map', () => {
@@ -86,4 +110,20 @@ test('tree background opacity resolves percentage directly and falls back cleanl
   assert.equal(clampPercent(-5, 18), 0);
   assert.equal(clampPercent(42.6, 18), 43);
   assert.equal(clampPercent(Number.NaN, 18), 18);
+});
+
+test('empty virtual blocks can be colored and nested blocks inherit until explicitly recolored', () => {
+  const block = { ...tab(-2), virtual: true, autoTreeColor: 'orange' };
+  const tabs = { 1: tab(1), '-2': block };
+  const visible = () => visibleTreeColor(block, false, DEFAULT_TREE_COLORS)?.id;
+  assert.equal(visible(), 'orange');
+  assert.ok(setTreeColor(tabs, -2, 'blue'));
+  assert.equal(visible(), 'blue');
+  block.parentTabId = 1;
+  assert.ok(setTreeColor(tabs, -2, 'purple'));
+  assert.equal(visible(), 'purple');
+  assert.ok(setTreeColor(tabs, -2, 'auto'));
+  assert.equal(visible(), undefined);
+  block.parentTabId = null;
+  assert.equal(visible(), 'orange');
 });

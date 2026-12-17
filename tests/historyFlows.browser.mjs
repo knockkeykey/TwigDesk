@@ -452,7 +452,8 @@ test('R08 窄停靠侧栏保留工作区名称、九层树标题和操作入口'
 test('R09 紧凑工具栏和待办月历在窄侧栏内完整显示', async t => {
   const { panel, run, workspace, click } = await setup(t);
   const root = '#' + card(await workspace('项目排期'));
-  await click(root + ' .ws-seg-btn:last-child');
+  await click(root + ' [aria-label="更多操作"]');
+  await click(root + ' .ws-more-menu [role="switch"]');
   await until(() => run(sel => !!document.querySelector(sel + ' .todo-view-toggle'), root), 'todos');
   await click(root + ' .todo-view-toggle-btn:last-child');
   await until(() => run(sel => !!document.querySelector(sel + ' .todo-cal-grid'), root), 'calendar');
@@ -585,7 +586,7 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 220, height: 760, deviceScaleFactor: 1, mobile: false });
   await open();
   assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')].map(x => x.textContent), menu),
-    ['重命名', '添加分隔线']);
+    ['重命名', '新建虚拟标签页', '添加分隔线']);
   await key('Escape', 27);
   await until(() => run(sel => !document.querySelector(sel), menu), 'menu dismissed');
   await open();
@@ -939,4 +940,108 @@ test('R18 加载失败时显示重试，恢复后显示已保存的工作区', a
   await run(() => { window.allowReads = true; document.querySelector('.ws-empty[role=alert] button').click(); });
   await until(() => run(tab => !!document.querySelector('#tab-row-' + tab) &&
     !document.querySelector('.ws-empty[role=alert]'), tabId), 'retry restores rows');
+});
+
+test('R19 待办按工作区开关，有数据时二次确认，重新开启保留内容', async t => {
+  const { panel, run, workspace, click, command, check } = await setup(t);
+  const id = await workspace('选题');
+  const other = await workspace('哔哩哔哩');
+  const root = '#' + card(id);
+  const more = root + ' [aria-label="更多操作"]';
+  const toggle = root + ' .ws-more-menu [role="switch"][aria-label="待办"]';
+  const open = async () => {
+    await click(more);
+    await until(() => run(sel => document.querySelector(sel)?.closest('.ws-more-menu').dataset.presence === 'open', toggle), 'toggle visible');
+  };
+  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 220, height: 760, deviceScaleFactor: 1, mobile: false });
+  await open();
+  assert.equal(await run(sel => document.querySelector(sel).getAttribute('aria-checked'), toggle), 'false');
+  assert.equal(await run(() => document.querySelectorAll('.ws-segmented').length), 0);
+  await click(toggle);
+  await until(() => run(sel => !!document.querySelector(sel + ' .todo-view-toggle') && !document.querySelector('.ws-more-menu'), root), 'todo view');
+  await command('ADD_TODO', { workspaceId: id, title: '已完成选题' });
+  const todoId = (await command('GET_STATE')).state.workspaces.find(ws => ws.id === id).todos[0].id;
+  await command('UPDATE_TODO', { workspaceId: id, todoId, patch: { completed: true } });
+  await open();
+  assert.ok(await run(sel => {
+    const btn = document.querySelector(sel);
+    const menu = btn.closest('.ws-more-menu');
+    return !btn.disabled && btn.getAttribute('aria-checked') === 'true' &&
+      menu.getBoundingClientRect().left >= 0 && menu.scrollWidth <= menu.clientWidth;
+  }, toggle));
+  assert.equal(await run(sel => !!document.querySelector(sel + ' .ws-segmented'), '#' + card(other)), false);
+  const dialog = root + ' .ws-hide-todos[open]';
+  await click(toggle);
+  await until(() => run(sel => {
+    const el = document.querySelector(sel);
+    return el?.textContent.includes('选题') && el.textContent.includes('1 条待办') && el.scrollWidth <= el.clientWidth;
+  }, dialog), 'close confirmation fits');
+  await click(dialog + ' .confirm-btn-cancel');
+  await until(() => run(sel => !document.querySelector(sel) && !document.querySelector('.ws-more-menu'), dialog), 'cancel');
+  assert.equal((await command('GET_STATE')).state.workspaces.find(ws => ws.id === id).todosEnabled, true);
+  await open();
+  await click(toggle);
+  await click(dialog + ' .smart-dialog-confirm');
+  await check('confirmed hide keeps completed item', data => {
+    const ws = data.workspaces.find(w => w.id === id);
+    assert.equal(ws.todosEnabled, false);
+    assert.equal(ws.activeTab, 'tree');
+    assert.equal(ws.todos[0].id, todoId);
+    assert.equal(ws.todos[0].completed, true);
+  });
+  await until(() => run(() => !document.querySelector('.ws-segmented, .ws-more-menu')), 'hidden');
+  await open();
+  await click(toggle);
+  await click(root + ' .todo-completed-section .todo-cal-unscheduled-trigger');
+  await until(() => run(sel => document.querySelector(sel + ' .todo-item')?.textContent.includes('已完成选题') &&
+    !document.querySelector('.ws-more-menu'), root), 'reopened with saved item');
+  await command('DELETE_TODO', { workspaceId: id, todoId });
+  await open();
+  await click(toggle);
+  await check('empty workspace closes without confirmation', data => {
+    const ws = data.workspaces.find(w => w.id === id);
+    assert.equal(ws.todosEnabled, false);
+    assert.equal(ws.activeTab, 'tree');
+  });
+  await until(() => run(sel => !!document.querySelector(sel + ' .ws-empty') && !document.querySelector('.ws-segmented') &&
+    document.querySelector(sel + ' .ws-count').clientWidth > 0, root), 'tree only with count');
+});
+
+test('R20 工具栏新建工作区时选中唯一的新标签页，并可一步撤销', async t => {
+  const { create, workspace, command, check, panel, click } = await setup(t);
+  const original = await workspace('Existing');
+  const anchor = await create('anchor', original);
+  await click('.sp-search-input');
+  await panel.cdp('Input.insertText', { text: 'anchor' });
+  const before = await check('search active', data => assert.equal(data.search, 'anchor'));
+  await click('[data-toolbar-key="add"] > button');
+  await click('.sp-add-menu .popover-item:nth-child(2)');
+  const created = await check('new workspace and focused first tab', data => {
+    assert.equal(data.workspaces.length, before.workspaces.length + 1);
+    const ws = data.workspaces.at(-1);
+    const added = data.native.filter(tab => !before.tabs[tab.id]);
+    assert.equal(added.length, 1);
+    const tab = added[0];
+    assert.equal(tab.active, true);
+    assert.equal(tab.windowId, before.tabs[anchor].windowId);
+    assert.equal(data.tabs[tab.id].workspaceId, ws.id);
+    assert.equal(data.tabs[tab.id].parentTabId, null);
+    assert.equal(data.search, '');
+    assert.deepEqual(rows(data, original), [anchor]);
+    assert.deepEqual(rows(data, ws.id), [tab.id]);
+    assert.ok(data.rows.some(row => row.id === tab.id && row.active && row.visible));
+  });
+  await command('UNDO');
+  await check('one undo restores original workspace and tabs', data => {
+    assert.deepEqual(ids(data.native), ids(before.native));
+    assert.deepEqual(data.workspaces.map(ws => ws.id), before.workspaces.map(ws => ws.id));
+    assert.deepEqual(rows(data, original), [anchor]);
+  });
+  await command('REDO');
+  await check('redo restores one workspace with one tab', data => {
+    assert.deepEqual(data.workspaces.map(ws => ws.id), created.workspaces.map(ws => ws.id));
+    assert.equal(data.native.length, created.native.length);
+    assert.equal(rows(data, created.workspaces.at(-1).id).length, 1);
+    assert.deepEqual(rows(data, original), [anchor]);
+  });
 });

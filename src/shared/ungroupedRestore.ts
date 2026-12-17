@@ -15,6 +15,7 @@ export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: s
     if (tab.createdFrom) referenced.add(tab.createdFrom.tabId);
   }
   return tabs.filter(tab => {
+    if (tab.virtual) return false;
     if (extensionId && tab.url.startsWith(`chrome-extension://${extensionId}/`)) return false;
     return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.treeColor || tab.tagEmoji || tab.ungroupedDividers ||
       tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
@@ -123,6 +124,11 @@ export function restoreUngroupedTabs(
   const retained = saved.filter(tab => matches.has(tab.tabId) || !sameBrowserSession || pendingById.has(tab.tabId));
   const ids = new Map(retained.map(tab => [tab.tabId, matches.get(tab.tabId)?.id ?? temporaryId--]));
   const remap = (id: number) => ids.get(id) ?? id;
+  for (const node of Object.values(state.tabs)) {
+    if (!node.virtual || node.workspaceId !== null) continue;
+    node.windowId = windowMap.get(node.windowId) ?? node.windowId;
+    if (node.parentTabId !== null) node.parentTabId = remap(node.parentTabId);
+  }
   const pending: UngroupedRecoveryTab[] = [];
   for (const previous of retained) {
     const match = matches.get(previous.tabId);

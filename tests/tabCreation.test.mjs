@@ -504,3 +504,26 @@ test('native ungroup directly after completed grouping wins over delayed interna
   assert.equal(h.state.tabs[10].parentTabId, null);
   assert.equal(h.state.tabs[1].workspaceId, 'ws');
 });
+
+test('creating a workspace with its first tab excludes concurrent native tabs from undo', async () => {
+  const { h, calls } = setup({ interleavedTab: { id: 20, windowId: 1, index: 9, groupId: 7,
+    url: 'https://example.org/', active: false } });
+  const result = await h.message({ type: 'CREATE_WORKSPACE', withNewTab: true, windowId: 1 });
+  assert.equal(result.ok, true);
+  assert.equal(result.tabId, 10);
+  assert.equal(calls[0].active, true);
+  assert.equal(calls[0].windowId, 1);
+  assert.deepEqual(visibleTabRows(h, result.workspace.id), [10]);
+  assert.equal(h.state.tabs[20].workspaceId, 'ws');
+  assert.equal(h.history.undo.length, 1);
+  assert.deepEqual(Array.from(h.history.undo[0].tabs, change => change.id), ['10']);
+  assert.deepEqual(Array.from(h.history.undo[0].workspaces, change => change.id), [result.workspace.id]);
+});
+
+test('a rejected first tab leaves no empty workspace or undo step', async () => {
+  const { h } = setup({ fail: true });
+  const result = await h.message({ type: 'CREATE_WORKSPACE', withNewTab: true, windowId: 1 });
+  assert.equal(result.ok, false);
+  assert.deepEqual(Array.from(h.state.workspaces, ws => ws.id), ['ws']);
+  assert.equal(h.history.undo.length, 0);
+});

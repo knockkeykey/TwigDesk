@@ -11,7 +11,16 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
   if (icon) card.append(icon.cloneNode(true));
   const title = document.createElement('span');
   title.className = 'tab-title';
-  title.textContent = row.querySelector('.tab-title')?.textContent || '新标签页';
+  const isVirtual = row.classList.contains('is-virtual');
+  title.textContent = row.querySelector('.tab-title')?.textContent || (isVirtual ? '' : '新标签页');
+  if (isVirtual) {
+    card.classList.add('is-virtual');
+    card.style.minHeight = `${origin.height}px`;
+    const header = getComputedStyle(row, '::after');
+    const fill = header.backgroundColor;
+    card.style.border = header.border;
+    card.style.background = `linear-gradient(${fill}, ${fill}), var(--bg-surface)`;
+  }
   const hint = document.createElement('span');
   hint.className = 'tab-drag-hint';
   hint.textContent = '松开以移至新窗口';

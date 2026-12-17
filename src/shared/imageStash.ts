@@ -115,12 +115,14 @@ export async function updateImageStash(state: AppState, msg: StashMessage, persi
   const workspace = state.workspaces.find(ws => ws.id === msg.workspaceId);
   if (!workspace) return { ok: false, error: '工作区已不存在，图片未保存' };
   const previous = workspace.stashedImages;
+  const previousEnabled = workspace.todosEnabled;
   const updatedAt = workspace.updatedAt;
   try {
     if (msg.type === 'ADD_STASH_IMAGES') {
       if (!Array.isArray(msg.images) || !msg.images.length) throw new Error('没有可保存的图片');
       await commitImageBlobs(msg.images);
       const existing = new Set((previous ?? []).map(image => image.id));
+      workspace.todosEnabled = true;
       workspace.stashedImages = [...(previous ?? []), ...msg.images.filter(image => !existing.has(image.id))];
     } else {
       workspace.stashedImages = (previous ?? []).filter(image => image.id !== msg.imageId);
@@ -129,6 +131,7 @@ export async function updateImageStash(state: AppState, msg: StashMessage, persi
     await persist(); // Acknowledgement means both image bytes and references are durable.
     return { ok: true };
   } catch (error) {
+    workspace.todosEnabled = previousEnabled;
     workspace.stashedImages = previous;
     workspace.updatedAt = updatedAt;
     return { ok: false, error: error instanceof Error ? error.message : '图片保存失败，请重试' };

@@ -1,0 +1,48 @@
+import React, { useRef } from 'react';
+import { sendMessage } from '../../shared/runtime';
+import type { WorkspaceTarget } from '../../shared/types';
+import type { VirtualPlacement } from '../../shared/virtualTabs';
+
+type Result = { ok: boolean; error?: string; tabId?: number };
+
+export async function addVirtualTab(target: WorkspaceTarget, onError: (text: string) => void,
+  placement: VirtualPlacement = { mode: 'root' }) {
+  try {
+    const result = await sendMessage<Result>({ type: 'CREATE_VIRTUAL_TAB', ...target, placement, title: '' });
+    if (!result?.ok) return onError(result?.error || '虚拟标签页创建失败');
+    requestAnimationFrame(() => document.getElementById('tab-row-' + result.tabId)?.scrollIntoView({ block: 'nearest' }));
+  } catch { onError('虚拟标签页创建失败，请重试'); }
+}
+
+type Props = {
+  tabId: number;
+  title: string;
+  onFinish: () => void;
+  onError: (text: string) => void;
+};
+
+export function VirtualTabEditor({ tabId, title, onFinish, onError }: Props) {
+  const finished = useRef(false);
+  const finish = async (value: string) => {
+    if (finished.current) return;
+    finished.current = true;
+    const next = value.trim();
+    if (next === title) return onFinish();
+    try {
+      const result = await sendMessage<Result>({ type: 'RENAME_VIRTUAL_TAB', tabId, title: next });
+      if (!result?.ok) onError(result?.error || '虚拟标签页保存失败');
+    } catch { onError('虚拟标签页保存失败，请重试'); }
+    finally { onFinish(); }
+  };
+  return <input className="tab-title-editor" aria-label="虚拟标签页名称"
+    placeholder="名称（可选）" defaultValue={title} maxLength={150}
+    autoFocus onFocus={e => e.currentTarget.select()}
+    onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
+    onBlur={e => void finish(e.currentTarget.value)}
+    onKeyDown={e => {
+      e.stopPropagation();
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === 'Escape') void finish(title);
+      if (e.key === 'Enter') void finish(e.currentTarget.value);
+    }} />;
+}

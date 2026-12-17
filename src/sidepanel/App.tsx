@@ -1,3 +1,4 @@
+import { toolbarOrder, type ToolbarAction } from '../shared/toolbar';
 import { StorageNotice } from '../shared/StorageNotice';
 import { positionLockedTabIds } from '../shared/tabProtection';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -56,6 +57,8 @@ import {
   indexTreeRoots,
 } from '../shared/treeColors';
 import { TreeColorContext } from './components/TreeColorPicker';
+import { descendantCounts, realTabCount, searchTree } from '../shared/virtualTabs';
+import { addVirtualTab } from './components/VirtualTabEditor';
 import { TabTree } from './components/TabTree';
 import { WorkspaceCard } from './components/WorkspaceCard';
 import { UngroupedHeader } from './components/UngroupedHeader';
@@ -129,12 +132,14 @@ export const App: React.FC<SidePanelAppProps> = ({
   const lastToastRef = useRef<string>('');
   if (toast) lastToastRef.current = toast;
   const toastPresence = usePresence(Boolean(toast), 140);
+  const actions = toolbarOrder(state?.settings.toolbarOrder);
   const toolbarLayoutRef = useRef<HTMLDivElement>(null);
   const playingPresence = usePresence(Object.values(state?.tabs ?? {}).some(tab =>
     (tab.audible && !tab.muted) || (tab.muted && tab.mutedByExtension)), 140);
+  const toolbarSignature = `${actions.join(',')}:${playingPresence.mounted}`;
   // Measure from the stable header, since the right-aligned toolbar changes
   // width and position when the audio button mounts or finishes exiting.
-  useFlipList(toolbarLayoutRef, String(playingPresence.mounted), {
+  useFlipList(toolbarLayoutRef, toolbarSignature, {
     itemSelector: '.sp-actions > [data-toolbar-key]',
     keyAttr: 'toolbarKey',
     duration: 200,
@@ -153,6 +158,10 @@ export const App: React.FC<SidePanelAppProps> = ({
   } | null>(null);
   const [panelPreview, setPanelDrag] = useState<(PanelDrag & { order: string }) | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const hasAddButton = actions.includes('add');
+  useEffect(() => {
+    if (!hasAddButton) setAddMenuOpen(false);
+  }, [hasAddButton]);
   const showAddMenu = addMenuOpen || (demoMode && forceOpenAddMenu);
   const addMenuPresence = usePresence(showAddMenu, 120);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
@@ -446,6 +455,22 @@ export const App: React.FC<SidePanelAppProps> = ({
   }, [draggedTabId, state]);
 
 
+  // The New button can now sit at either end of a narrow panel.
+  React.useLayoutEffect(() => {
+    const anchor = addMenuRef.current;
+    const menu = anchor?.querySelector<HTMLElement>('.sp-add-menu');
+    const header = toolbarLayoutRef.current;
+    if (!anchor || !menu || !header) return;
+    const align = () => {
+      const available = anchor.offsetLeft + anchor.offsetWidth - header.offsetLeft;
+      menu.style.right = `${Math.min(0, available - menu.offsetWidth)}px`;
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [addMenuPresence.mounted, toolbarSignature]);
+
   useEffect(() => {
     if (!addMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
@@ -525,7 +550,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         const arr = map.get(node.workspaceId) ?? [];
         arr.push(node);
         map.set(node.workspaceId, arr);
-        counts.set(node.workspaceId, arr.length);
+        counts.set(node.workspaceId, (counts.get(node.workspaceId) ?? 0) + Number(!node.virtual));
       } else {
         ungrouped.push(node);
       }
@@ -545,7 +570,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const titles = useMemo(() => state ? displayTitles(Object.values(state.tabs), titleView) : undefined, [state, titleView]);
   const treeColors = useMemo(() => ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
-    titles, titleView, runTitle,
+    titles, titleView, runTitle, counts: state ? descendantCounts(Object.values(state.tabs)) : undefined,
     search: isSearching && state ? indexTreeRoots(state.tabs) : undefined,
   }), [isSearching, state, titles, titleView, runTitle]);
 
@@ -574,7 +599,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const scopedUngroupedTabs = useMemo(() => {
     if (isSearching) {
       const matched = ungroupedName.toLowerCase().includes(normalizedQuery)
-        ? ungroupedTabs : ungroupedTabs.filter((t) => matchesTabQuery(t, normalizedQuery, titleView));
+        ? ungroupedTabs : searchTree(ungroupedTabs, (t) => matchesTabQuery(t, normalizedQuery, titleView));
       if (currentWindowId !== null && isMultiWindow) {
         return [...matched].sort((a, b) => {
           const aRank = a.windowId === currentWindowId ? 0 : 1;
@@ -624,14 +649,14 @@ export const App: React.FC<SidePanelAppProps> = ({
             kind: 'workspace',
             ws,
             tabs: allWsTabs,
-            totalCount: allWsTabs.length,
+            totalCount: realTabCount(allWsTabs),
           });
         } else {
           const nameMatched = ws.name.toLowerCase().includes(normalizedQuery);
           const matchedTabs = nameMatched
             ? allWsTabs
-            : allWsTabs.filter((t) => matchesTabQuery(t, normalizedQuery, titleView));
-          const todoMatched = ws.todos.some((td) =>
+            : searchTree(allWsTabs, (t) => matchesTabQuery(t, normalizedQuery, titleView));
+          const todoMatched = ws.todosEnabled !== false && ws.todos.some((td) =>
             td.title.toLowerCase().includes(normalizedQuery)
           );
           if (nameMatched || matchedTabs.length > 0 || todoMatched) {
@@ -639,13 +664,13 @@ export const App: React.FC<SidePanelAppProps> = ({
               kind: 'workspace',
               ws,
               tabs: matchedTabs,
-              totalCount: allWsTabs.length,
+              totalCount: realTabCount(allWsTabs),
               forceActiveTab: matchedTabs.length === 0 && todoMatched ? 'todos' : 'tree',
             });
           }
         }
       } else if (ref.kind === 'ungrouped') {
-        if (scopedUngroupedTabs.length > 0) result.push({ kind: 'ungrouped' });
+        if (!isSearching || scopedUngroupedTabs.length > 0) result.push({ kind: 'ungrouped' });
       } else {
         const widget = widgetById.get(ref.id);
         if (!widget) continue;
@@ -1003,7 +1028,19 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const handleCreateWorkspace = async () => {
     setAddMenuOpen(false);
-    await sendMessage({ type: 'CREATE_WORKSPACE', windowId: effectiveActionWindowId });
+    try {
+      const result = await sendMessage<{ ok: boolean; tabId?: number; error?: string }>({
+        type: 'CREATE_WORKSPACE', withNewTab: true, windowId: effectiveActionWindowId,
+      });
+      if (!result?.ok || result.tabId === undefined) {
+        showToast(result?.error || '新建工作区失败，请重试');
+        return;
+      }
+      setSearchQuery('');
+      setPendingCreatedTabId(result.tabId);
+    } catch {
+      showToast('新建工作区失败，请重试');
+    }
   };
 
   const handleCreateWidget = async (widgetType: WidgetType) => {
@@ -1111,7 +1148,8 @@ export const App: React.FC<SidePanelAppProps> = ({
     isDraggingSelf: boolean,
     showTabBadges = false
   ) => {
-    if (tabs.length === 0) return null;
+    if (tabs.length === 0 && targetWindowId === undefined) return null;
+    const count = realTabCount(tabs);
     const collapsed = isUngroupedCollapsed(winKey);
     const windowId = targetWindowId ?? (tabs.every(tab => tab.windowId === tabs[0].windowId) ? tabs[0].windowId : undefined);
     return (
@@ -1152,8 +1190,8 @@ export const App: React.FC<SidePanelAppProps> = ({
           <UngroupedHeader
             name={ungroupedName}
             color={ungroupedColor}
-            count={isSearching && tabs.length !== totalUngroupedCount
-              ? `${tabs.length}/${totalUngroupedCount}` : String(tabs.length)}
+            count={isSearching && count !== totalUngroupedCount
+              ? `${count}/${totalUngroupedCount}` : String(count)}
             collapsed={!isSearching && collapsed}
             searching={isSearching}
             windowId={windowId}
@@ -1161,6 +1199,11 @@ export const App: React.FC<SidePanelAppProps> = ({
             smartBusy={smartBusy}
             onToggle={() => toggleUngroupedCollapsedFor(winKey)}
             onExpand={() => setUngroupedCollapsedFor(winKey, false)}
+            onAddVirtual={() => {
+              if (windowId === undefined) return;
+              setUngroupedCollapsedFor(winKey, false);
+              void addVirtualTab({ workspaceId: null, windowId }, showToast);
+            }}
             onCreate={() => void handleCreateTab(null, targetWindowId)}
             onSmart={() => previewSmartOrganize(targetWindowId)}
             onShowToast={showToast}
@@ -1171,6 +1214,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           <div className="ws-body">
             <TabTree
               positionLocks={positionLocks}
+              onShowToast={showToast}
               rows={buildUngroupedRows(tabs, isSearching)}
               ungroupedWindowId={isSearching ? undefined : windowId}
               draggedDivider={draggedDivider}
@@ -1213,7 +1257,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (entry.kind === 'ungrouped') {
       return renderUngroupedSection(
         scopedUngroupedTabs,
-        isSearching ? ungroupedTabs.length : scopedUngroupedTabs.length,
+        realTabCount(isSearching ? ungroupedTabs : scopedUngroupedTabs),
         effectiveActionWindowId, currentUngroupedKey, lifted, isSearching && isMultiWindow
       );
     }
@@ -1227,6 +1271,97 @@ export const App: React.FC<SidePanelAppProps> = ({
         style={{ height }} data-ws-color={color} />
     );
   }
+
+  const toolbarButtons: Record<ToolbarAction, React.ReactNode> = {
+    undo: (
+      <button
+        data-toolbar-key="undo"
+        className="icon-btn"
+        aria-label={state?.history?.undoLabel ? `撤回：${state.history.undoLabel}` : '撤回'}
+        title={state?.history?.undoLabel ? `撤回：${state.history.undoLabel} (⌘Z / Ctrl+Z)` : '暂无可撤回的操作'}
+        disabled={!state?.history?.undoLabel || state.history.busy || historyPending}
+        onClick={() => void handleHistory('UNDO')}
+      ><Undo2 size={15} /></button>
+    ),
+    redo: (
+      <button
+        data-toolbar-key="redo"
+        className="icon-btn"
+        aria-label={state?.history?.redoLabel ? `重做：${state.history.redoLabel}` : '重做'}
+        title={state?.history?.redoLabel ? `重做：${state.history.redoLabel} (⌘⇧Z / Ctrl+Shift+Z)` : '暂无可重做的操作'}
+        disabled={!state?.history?.redoLabel || state.history.busy || historyPending}
+        onClick={() => void handleHistory('REDO')}
+      ><Redo2 size={15} /></button>
+    ),
+    collapse: (
+      <button
+        data-toolbar-key="collapse"
+        className="icon-btn"
+        title={hasExpandedSections ? '全部折叠工作区' : '全部展开工作区'}
+        onClick={handleToggleCollapseAll}
+      >
+        {hasExpandedSections ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
+      </button>
+    ),
+    playing: (
+      <PlayingTabsButton tabs={state?.tabs} presence={playingPresence} onShowToast={showToast} />
+    ),
+    locate: (
+      <button
+        data-toolbar-key="locate"
+        className="icon-btn"
+        title="定位当前标签所在工作区"
+        onClick={handleLocate}
+      >
+        <LocateFixed size={15} />
+      </button>
+    ),
+    recent: (
+      <RecentTabsButton
+        ungroupedName={ungroupedName}
+        recentTabIds={currentWindowId === null ? undefined : state?.recentReturnTabs?.[currentWindowId]}
+        tabs={state?.tabs}
+        workspaces={state?.workspaces}
+        currentWindowId={currentWindowId}
+        onShowToast={showToast}
+      />
+    ),
+    add: (
+      <div className="sp-add-wrap" ref={addMenuRef} data-toolbar-key="add">
+        <button
+          className={`icon-btn ${showAddMenu ? 'is-active' : ''}`}
+          title="新建标签页、工作区或小组件"
+          onClick={() => setAddMenuOpen((v) => !v)}
+        >
+          <Plus size={16} />
+        </button>
+        {addMenuPresence.mounted && (
+          <div className="popover-menu sp-add-menu" data-presence={addMenuPresence.state}>
+            <button className="popover-item" onClick={() => void handleCreateTab(null)}>
+              <Plus size={13} />
+              <span>新建标签页</span>
+            </button>
+            <button className="popover-item" onClick={handleCreateWorkspace}>
+              <FolderPlus size={13} />
+              <span>新建工作区</span>
+            </button>
+            <div className="popover-divider" />
+            <div className="popover-section-label">小组件</div>
+            {WIDGET_CATALOG.map((item) => (
+              <button
+                key={item.type}
+                className="popover-item"
+                onClick={() => handleCreateWidget(item.type)}
+              >
+                {item.type === 'quickLinks' ? <Link2 size={13} /> : <PersonStanding size={13} />}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    ),
+  };
 
   return (
     <div
@@ -1276,80 +1411,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           </div>
 
           <div className="sp-actions">
-            <button
-              data-toolbar-key="undo"
-              className="icon-btn"
-              aria-label={state?.history?.undoLabel ? `撤回：${state.history.undoLabel}` : '撤回'}
-              title={state?.history?.undoLabel ? `撤回：${state.history.undoLabel} (⌘Z / Ctrl+Z)` : '暂无可撤回的操作'}
-              disabled={!state?.history?.undoLabel || state.history.busy || historyPending}
-              onClick={() => void handleHistory('UNDO')}
-            ><Undo2 size={15} /></button>
-            <button
-              data-toolbar-key="redo"
-              className="icon-btn"
-              aria-label={state?.history?.redoLabel ? `重做：${state.history.redoLabel}` : '重做'}
-              title={state?.history?.redoLabel ? `重做：${state.history.redoLabel} (⌘⇧Z / Ctrl+Shift+Z)` : '暂无可重做的操作'}
-              disabled={!state?.history?.redoLabel || state.history.busy || historyPending}
-              onClick={() => void handleHistory('REDO')}
-            ><Redo2 size={15} /></button>
-            <button
-              data-toolbar-key="collapse"
-              className="icon-btn"
-              title={hasExpandedSections ? '全部折叠工作区' : '全部展开工作区'}
-              onClick={handleToggleCollapseAll}
-            >
-              {hasExpandedSections ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
-            </button>
-            <PlayingTabsButton tabs={state?.tabs} presence={playingPresence} onShowToast={showToast} />
-            <button
-              data-toolbar-key="locate"
-              className="icon-btn"
-              title="定位当前标签所在工作区"
-              onClick={handleLocate}
-            >
-              <LocateFixed size={15} />
-            </button>
-            <RecentTabsButton
-              ungroupedName={ungroupedName}
-              recentTabIds={currentWindowId === null ? undefined : state?.recentReturnTabs?.[currentWindowId]}
-              tabs={state?.tabs}
-              workspaces={state?.workspaces}
-              currentWindowId={currentWindowId}
-              onShowToast={showToast}
-            />
-            <div className="sp-add-wrap" ref={addMenuRef} data-toolbar-key="add">
-              <button
-                className={`icon-btn ${showAddMenu ? 'is-active' : ''}`}
-                title="新建标签页、工作区或小组件"
-                onClick={() => setAddMenuOpen((v) => !v)}
-              >
-                <Plus size={16} />
-              </button>
-              {addMenuPresence.mounted && (
-                <div className="popover-menu sp-add-menu" data-presence={addMenuPresence.state}>
-                  <button className="popover-item" onClick={() => void handleCreateTab(null)}>
-                    <Plus size={13} />
-                    <span>新建标签页</span>
-                  </button>
-                  <button className="popover-item" onClick={handleCreateWorkspace}>
-                    <FolderPlus size={13} />
-                    <span>新建工作区</span>
-                  </button>
-                  <div className="popover-divider" />
-                  <div className="popover-section-label">小组件</div>
-                  {WIDGET_CATALOG.map((item) => (
-                    <button
-                      key={item.type}
-                      className="popover-item"
-                      onClick={() => handleCreateWidget(item.type)}
-                    >
-                      {item.type === 'quickLinks' ? <Link2 size={13} /> : <PersonStanding size={13} />}
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            {actions.map(key => <React.Fragment key={key}>{toolbarButtons[key]}</React.Fragment>)}
             <button
               className="icon-btn"
               title="设置"
@@ -1479,6 +1541,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       {smartPlan && (
         <SmartOrganizeDialog
           plan={smartPlan}
+          tabsById={state?.tabs}
           windowLabel={isMultiWindow ? windowLabelMap.get(smartPlan[0].windowId) : undefined}
           onClose={() => setSmartPlan(null)}
           onConfirm={confirmSmartOrganize}

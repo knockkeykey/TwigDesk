@@ -1,3 +1,4 @@
+import { indexTreeRoots } from './treeColors';
 import { positionLockedTabIds } from './tabProtection';
 import type { AppState } from './types';
 import { deriveSmartGroupRulesFromTagRules, getEffectiveTag } from './tagEngine';
@@ -39,9 +40,13 @@ export function planSmartOrganize(
     }
   }
   const locked = positionLockedTabIds(state.tabs);
+  // Manual virtual branches must stay together, including any real ancestors.
+  const { roots } = indexTreeRoots(state.tabs);
+  const manual = new Set(Object.values(state.tabs).filter(t => t.virtual).map(t => roots.get(t.tabId)));
   const buckets = new Map<string, SmartOrganizeGroup>();
   for (const tab of Object.values(state.tabs)) {
-    if (locked.has(tab.tabId) || tab.workspaceId !== null || (windowId !== undefined && tab.windowId !== windowId)) continue;
+    if (manual.has(roots.get(tab.tabId)) || locked.has(tab.tabId) || tab.workspaceId !== null ||
+        (windowId !== undefined && tab.windowId !== windowId)) continue;
     const tag = getEffectiveTag(tab);
     let ruleName = tag && ((tag.ruleId ? byId.get(tag.ruleId) : undefined) ?? byLabel.get(tag.label));
     if (!ruleName && domainMatchers.length > 0 && isTrackableUrl(tab.url)) {

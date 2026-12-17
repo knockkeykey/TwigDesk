@@ -37,7 +37,7 @@ export function locationOf(state: AppState, id: number) {
   const node = state.tabs[id];
   if (!node) return alias('T', id);
   const order = Number.isInteger(node.order) ? node.order : '—';
-  return [alias('T', id), alias('W', node.workspaceId), '父级 ' + alias('T', node.parentTabId),
+  return [node.virtual ? '虚拟 ' + alias('T', id) : alias('T', id), alias('W', node.workspaceId), '父级 ' + alias('T', node.parentTabId),
     '位置 ' + order, ...(node.windowId == null ? [] : [alias('N', node.windowId)])].join(' · ');
 }
 
@@ -76,7 +76,9 @@ function intent(msg: RuntimeMessage) {
     }
     case 'MOVE_WORKSPACE_TO_WINDOW': return '目标 ' + alias('N', msg.targetWindowId);
     case 'SET_TAB_POSITION_PINNED': return msg.pinned ? '固定' : '解除';
+    case 'CREATE_VIRTUAL_TAB': return msg.placement.mode === 'wrap' ? '归组 ' + msg.placement.tabIds.length + ' 项' : msg.placement.mode;
     case 'CLOSE_TAB': return msg.includeSubtree ? '包含子树' : '仅当前';
+    case 'UPDATE_WORKSPACE': return msg.patch.todosEnabled === undefined ? '' : msg.patch.todosEnabled ? '开启待办' : '关闭待办';
     case 'DELETE_WORKSPACE': return msg.closeTabs ? '同时关闭标签' : '保留标签';
     case 'RESTORE_SNAPSHOT': return '选中工作区 ' + (Array.isArray(msg.workspaceIds) ? msg.workspaceIds.length : 0);
     case 'UPDATE_SETTINGS': return msg.settings?.dedupEnabled ? '自动去重开' : '自动去重关';

@@ -65,3 +65,14 @@ test('old panel layouts keep ungrouped last; empty ungrouped retains a saved mid
     { kind: 'workspace', id: 'a' }, ungrouped, { kind: 'workspace', id: 'b' },
   ]);
 });
+
+test('toolbar migration preserves explicit empty layouts and filters stale or duplicate actions', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const layout = toolbarOrder => [...context.storage.migrateSettings({ toolbarOrder }).toolbarOrder];
+  const defaults = ['undo', 'redo', 'collapse', 'playing', 'locate', 'recent', 'add'];
+  assert.deepEqual(layout(undefined), defaults);
+  assert.deepEqual(layout('invalid'), defaults);
+  assert.deepEqual(layout([]), []);
+  assert.deepEqual(layout(['add', 'settings', 'unknown', 'undo', 'add', null]), ['add', 'undo']);
+});

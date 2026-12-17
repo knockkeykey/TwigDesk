@@ -1,3 +1,4 @@
+import { ToolbarSettings } from './ToolbarSettings';
 import { AiTitleSettings } from './AiTitleSettings';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
 import {
@@ -46,6 +47,7 @@ type SettingsCategory = 'general' | 'tags' | 'organize' | 'ai' | 'backup';
 
 function categoryFromHash(hash: string): SettingsCategory | null {
   switch (hash.replace(/^#/, '')) {
+    case 'toolbar':
     case 'appearance':
     case 'dedup':
     case 'todo-reminders':
@@ -612,6 +614,9 @@ export const App: React.FC = () => {
                       </div>
                     </div>
                   </section>
+
+                  <ToolbarSettings value={settings.toolbarOrder}
+                    onChange={toolbarOrder => changeSettings({ ...settings, toolbarOrder })} />
 
                   <TreeColorOptions value={settings.treeColors}
                     onChange={treeColors => changeSettings({ ...settings, treeColors })} />

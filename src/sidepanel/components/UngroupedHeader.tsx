@@ -18,13 +18,14 @@ interface Props {
   onToggle: () => void;
   onExpand: () => void;
   onCreate: () => void;
+  onAddVirtual: () => void;
   onSmart: () => void;
   onShowToast: (text: string) => void;
 }
 
 export function UngroupedHeader({
   name, color, windowId, windowLabel, count, collapsed, searching, smartBusy,
-  onToggle, onExpand, onCreate, onSmart, onShowToast,
+  onToggle, onExpand, onCreate, onAddVirtual, onSmart, onShowToast,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -55,7 +56,8 @@ export function UngroupedHeader({
       <div className="ungrouped-actions">
         {!searching && (
           <>
-            <button className="icon-btn icon-btn-sm" title="在未分组中新建标签页" onClick={onCreate}>
+            <button className="icon-btn icon-btn-sm" title="在未分组中新建标签页" aria-description="右键新建虚拟标签页" onClick={onCreate}
+              onContextMenu={e => { e.preventDefault(); onAddVirtual(); }}>
               <Plus size={14} />
             </button>
             <OrganizeButton
@@ -68,7 +70,7 @@ export function UngroupedHeader({
             />
           </>
         )}
-        <WorkspaceMoreButton titleTarget={target}
+        <WorkspaceMoreButton titleTarget={target} onAddVirtual={!searching && target ? onAddVirtual : undefined}
           open={menuOpen}
           setOpen={setMenuOpen}
           color={color}

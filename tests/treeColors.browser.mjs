@@ -33,6 +33,25 @@ const row = id => '#tab-row-' + id;
 const color = id => panel.run(id => document.getElementById('tab-row-' + id)?.closest('[data-tree-color]')?.dataset.treeColor ?? null, id);
 const expectColor = (id, expected) => until(async () => await color(id) === expected, 'tab ' + id + ' color ' + expected);
 const click = (selector, button = 'left') => clickElement(panel, selector, { button });
+const exists = selector => panel.run(sel => !!document.querySelector(sel), selector);
+const colorAction = '[role=menuitem][aria-keyshortcuts=G]';
+const picker = '[role=dialog][aria-label="树颜色"]';
+async function press(key) {
+  for (const type of ['keyDown', 'keyUp']) await panel.cdp('Input.dispatchKeyEvent', { type, key });
+}
+async function checkStandalone(id, more = false) {
+  await until(() => exists(row(id)), 'standalone tab');
+  await expectColor(id, null);
+  if (more) await click(row(id) + ' [aria-label="更多操作"]');
+  else await click(row(id), 'right');
+  await until(() => exists('.tab-popover[role=menu]'), 'standalone menu');
+  assert.equal(await exists(colorAction), false);
+  if (more) await screenshot('standalone-menu');
+  await press('g');
+  assert.equal(await exists('.tab-popover[role=menu]'), true);
+  await press('Escape');
+  await until(async () => !await exists('.tab-popover[role=menu]'), 'standalone menu dismissed');
+}
 async function create(name, title, parentTabId, workspaceId = null) {
   const { tabId } = parentTabId ? await command('CREATE_CHILD_TAB', { parentTabId })
     : await command('CREATE_WORKSPACE_TAB', { workspaceId });
@@ -80,7 +99,7 @@ try {
   await expectColor(a, 'green');
   await expectColor(d, 'purple');
   await expectColor(f, 'green');
-  assert.equal(await color(single), null);
+  await checkStandalone(single);
   assert.equal(await color(c), 'green');
   const settings = (await state()).settings;
   await command('UPDATE_SETTINGS', { settings: { ...settings, theme: 'light' } });
@@ -94,9 +113,15 @@ try {
   console.log('PASS nested trees, both workspace types, automatic colors');
   await click(row(c), 'right');
   await until(() => panel.run(() => !!document.querySelector('[role=menuitem][aria-keyshortcuts=G]')), 'color action');
+  assert.equal(await panel.run(sel => document.querySelector(sel).textContent, colorAction), '树颜色G');
+  await screenshot('tree-menu');
   assert.deepEqual(await panel.run(() => [...document.querySelectorAll('.tab-popover [role=menuitem]')]
-    .map(el => el.getAttribute('aria-keyshortcuts'))), ['S', 'C', 'D', 'T', 'E', 'G', 'P', 'X', 'Shift+X']);
-  await click('[role=menuitem][aria-keyshortcuts=G]');
+    .map(el => el.getAttribute('aria-keyshortcuts') ?? el.textContent)), [
+      'S', 'C', '在上方插入虚拟父标签页',
+      'D', 'L', 'T', 'E', 'G', 'P', 'X', 'Shift+X',
+    ]);
+  await press('g');
+  await until(() => exists(picker), 'tree color picker');
   await click('.color-dot-pick[aria-label="杏橙"]');
   await expectColor(a, 'orange');
   await command('UNDO');
@@ -137,15 +162,37 @@ try {
   await expectColor(a, 'purple');
   await command('MOVE_TAB', { tabId: a, targetWorkspaceId: null, targetParentTabId: null });
   await expectColor(a, 'blue');
-  await command('SET_TREE_COLOR', { tabId: single, color: 'pink' });
+  const child = await create('child', 'Child', single);
+  await until(() => color(single), 'automatic color on first child');
+  await click(row(child), 'right');
+  await click(colorAction);
+  await click('.color-dot-pick[aria-label="樱花粉"]');
   await expectColor(single, 'pink');
-  await command('SET_TREE_COLOR', { tabId: single, color: 'auto' });
-  await expectColor(single, null);
+  await click(row(single), 'right');
+  await click(colorAction);
+  await until(() => exists(picker), 'picker open before last child closes');
+  await panel.run(id => chrome.tabs.remove(id), child);
+  await until(async () => !await exists(picker), 'picker closes with last child');
+  await checkStandalone(single, true);
+  await click('.sp-search-input');
+  await panel.cdp('Input.insertText', { text: 'OneTab' });
+  await until(async () => !await exists(row(a)), 'filtered standalone');
+  await checkStandalone(single);
+  await click('.sp-search-clear');
+  const rejected = await panel.run(tabId => chrome.runtime.sendMessage({ type: 'SET_TREE_COLOR', tabId, color: 'blue' }), single);
+  assert.equal(rejected.ok, false);
+  assert.equal((await state()).tabs[single].treeColor, 'pink');
+  const nextChild = await create('next-child', 'Next child', single);
+  await expectColor(nextChild, 'pink');
+  assert.equal(await exists(picker), false);
+  await command('MOVE_TAB', { tabId: nextChild, targetWorkspaceId: null, targetParentTabId: null });
+  await checkStandalone(single);
+  console.log('PASS standalone menus, search, stale request, last child closed or moved, color restored on new child');
   await command('SET_TREE_COLOR', { tabId: d, color: 'none' });
   await expectColor(e, null);
   await command('SET_TREE_COLOR', { tabId: d, color: 'auto' });
   await expectColor(e, 'purple');
-  console.log('PASS nesting and promoting, manual singleton, remove and restore');
+  console.log('PASS nesting and promoting, remove and restore');
   const options = await browser.page('options.html');
   const setting = selector => clickElement(options, '#tree-colors ' + selector);
   await until(() => options.run(() => !!document.querySelector('#tree-colors')), 'color settings');
@@ -153,20 +200,20 @@ try {
   const opacity = value => until(() => panel.run(expected =>
     document.querySelector('.tree-list')?.style.getPropertyValue('--tree-card-opacity') === expected, value), value);
   await opacity('33%');
-  await setting('input[aria-label="树卡片底色浓度"]');
+  await setting('input[aria-label="底色浓度"]');
   await opacity('50%');
-  await setting('[aria-label="恢复树卡片底色浓度默认值"]');
+  await setting('[aria-label="恢复底色浓度默认值"]');
   await opacity('33%');
-  await setting('input[aria-label="树卡片底色浓度"]');
+  await setting('input[aria-label="底色浓度"]');
   await opacity('50%');
-  await setting('[aria-label="色块间距"] button:nth-child(3)');
+  await setting('[aria-label="树间距"] button:nth-child(3)');
   await until(() => panel.run(() => !!document.querySelector('[data-tree-spacing=loose][data-tree-intensity=soft]')), 'appearance');
   await setting('[aria-label="自动分配颜色"]');
   await expectColor(d, null);
   await expectColor(a, 'blue');
-  await setting('[aria-label="显示标签树色块"]');
+  await setting('[aria-label="显示树颜色"]');
   await expectColor(a, null);
-  await setting('[aria-label="显示标签树色块"]');
+  await setting('[aria-label="显示树颜色"]');
   await setting('[aria-label="自动分配颜色"]');
   await expectColor(d, 'purple');
   console.log('PASS all appearance settings');
@@ -179,6 +226,11 @@ try {
       root('reading')?.autoTreeColor === 'green' && await color(root('mail').tabId) === 'blue' &&
       await color(root('trending').tabId) === 'purple';
   }, 'colors after Chrome restart', 20000);
+  const restored = Object.values((await state()).tabs).find(t => t.url === pages.url('one'));
+  assert.equal(restored.treeColor, 'pink');
+  await checkStandalone(restored.tabId);
+  const restoredChild = await create('after-restart', 'After restart', restored.tabId);
+  await expectColor(restoredChild, 'pink');
   await opacity('50%');
   console.log('PASS automatic and manual colors after browser restart');
 } finally {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, History, RotateCcw, X } from 'lucide-react';
 import { sendMessage } from '../shared/runtime';
+import { realTabCount } from '../shared/virtualTabs';
 import { snapshotTabs, type Snapshot, type SnapshotList } from '../shared/snapshots';
 import { buildWorkspaceRootRows, type TreeTabItem } from '../shared/tree';
 
@@ -117,7 +118,7 @@ export const SnapshotSettings: React.FC<{ beforeRestore?: () => Promise<void>; a
     });
   };
   const count = preview ? preview.data.workspaces.filter(ws => selected.has(ws.id))
-    .reduce((n, ws) => n + snapshotTabs(preview.data, ws.id).length, ungrouped ? snapshotTabs(preview.data, null).length : 0) : 0;
+    .reduce((n, ws) => n + realTabCount(snapshotTabs(preview.data, ws.id)), ungrouped ? realTabCount(snapshotTabs(preview.data, null)) : 0) : 0;
   const renderBranch = (item: TreeTabItem, depth = 0): React.ReactNode => (
     <React.Fragment key={item.node.tabId}>
       <div className="snapshot-link" style={{ paddingLeft: 12 + depth * 16 }} title={item.node.url}>
@@ -181,7 +182,7 @@ export const SnapshotSettings: React.FC<{ beforeRestore?: () => Promise<void>; a
         {preview.data.workspaces.map(ws => <div className="snapshot-preview-workspace" key={ws.id}>
           <label className="snapshot-choice"><input type="checkbox" checked={selected.has(ws.id)} disabled={busy || restoredIds !== null}
             onChange={event => setSelected(previous => { const next = new Set(previous); if (event.target.checked) next.add(ws.id); else next.delete(ws.id); return next; })} />
-            <strong>{ws.name}</strong><span>{snapshotTabs(preview.data, ws.id).length} 个链接 · {ws.dividers.length} 条分隔线 · {ws.todos.length} 个待办</span></label>
+            <strong>{ws.name}</strong><span>{realTabCount(snapshotTabs(preview.data, ws.id))} 个链接 · {ws.dividers.length} 条分隔线 · {ws.todos.length} 个待办</span></label>
           <details><summary>查看链接树与待办</summary>
             {buildWorkspaceRootRows(snapshotTabs(preview.data, ws.id), ws.dividers, ws.rootOrder).map(row => row.kind === 'divider'
               ? <div className="snapshot-divider" key={row.divider.id}>{row.divider.label || '分隔线'}</div> : renderBranch(row.item))}
@@ -190,7 +191,7 @@ export const SnapshotSettings: React.FC<{ beforeRestore?: () => Promise<void>; a
           </details>
         </div>)}
         {snapshotTabs(preview.data, null).length > 0 && <label className="snapshot-choice"><input type="checkbox" checked={ungrouped} disabled={busy || restoredIds !== null} onChange={e => setUngrouped(e.target.checked)} />
-          未分组链接（{snapshotTabs(preview.data, null).length}）</label>}
+          未分组（{realTabCount(snapshotTabs(preview.data, null))} 个链接）</label>}
         {preview.data.widgets.length > 0 && <label className="snapshot-choice"><input type="checkbox" checked={widgets} disabled={busy || restoredIds !== null} onChange={e => setWidgets(e.target.checked)} />恢复小组件（{preview.data.widgets.length}）</label>}
         <label className="snapshot-choice"><input type="checkbox" checked={restoreSettings} disabled={busy || restoredIds !== null} onChange={e => setRestoreSettings(e.target.checked)} />恢复全局设置与域名标签（影响所有工作区，保留当前 API Key）</label>
         {missingCount > 0 && <p className="snapshot-error" role="alert">所选内容有 {missingCount} 张原图缺失或损坏，恢复前需要确认；原快照会保留。</p>}

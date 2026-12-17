@@ -44,8 +44,11 @@ export function resolveTreeBackgroundOpacity(settings?: Partial<TreeColorSetting
   return DEFAULT_TREE_BACKGROUND_OPACITY;
 }
 
-export function setTreeColor(root: TabNode | undefined, choice: TreeColorChoice) {
-  if (!root || root.parentTabId != null) return false;
+export function setTreeColor(tabs: AppState['tabs'], tabId: number, choice: TreeColorChoice) {
+  const root = tabs[tabId];
+  if (!root || (!root.virtual && root.parentTabId != null)) return false;
+  if (!root.virtual && !Object.values(tabs).some(child => child.parentTabId === tabId &&
+      child.workspaceId === root.workspaceId && child.windowId === root.windowId)) return false;
   if (choice === 'auto') delete root.treeColor;
   else if (choice === 'none' || TREE_COLORS.some(c => c.id === choice)) root.treeColor = choice;
   else return false;
@@ -53,8 +56,9 @@ export function setTreeColor(root: TabNode | undefined, choice: TreeColorChoice)
 }
 
 export function visibleTreeColor(root: TabNode, hasChildren: boolean, settings: TreeColorSettings) {
-  if (!settings.enabled || root.treeColor === 'none') return;
-  const id = root.treeColor ?? (settings.automatic && hasChildren ? root.autoTreeColor : undefined);
+  if (!settings.enabled || (!hasChildren && !root.virtual) || root.treeColor === 'none') return;
+  // Nested blocks inherit through the tree unless explicitly recolored.
+  const id = root.treeColor ?? (settings.automatic && root.parentTabId == null ? root.autoTreeColor : undefined);
   return TREE_COLORS.find(color => color.id === id);
 }
 
@@ -75,8 +79,8 @@ export function assignTreeColors({ tabs, workspaces, settings }: AppState) {
   for (const [id, members] of pending) {
     const workspace = workspaces.find(ws => ws.id === id);
     const roots = buildWorkspaceRootRows(members, [], workspace?.rootOrder)
-      .flatMap(row => row.kind === 'tab' && row.item.node.treeColor !== 'none' &&
-        (row.item.children.length || row.item.node.treeColor) ? [row.item.node] : []);
+      .flatMap(row => row.kind === 'tab' && row.item.children.length && row.item.node.treeColor !== 'none'
+        ? [row.item.node] : []);
     const colorAt = (i: number) => roots[i]?.treeColor ?? roots[i]?.autoTreeColor;
     roots.forEach((root, i) => {
       if (colorAt(i)) return;

@@ -7,6 +7,7 @@ import { TabPopover } from './TabPopover';
 
 export const TreeColorContext = React.createContext<{
   settings: typeof DEFAULT_TREE_COLORS;
+  counts?: Map<number, number>;
   titles?: Map<number, string>;
   titleView?: import('../../shared/tabTitles').TitleView;
   runTitle?: (action: import('../../shared/tabTitles').TitleAction) => Promise<boolean>;
@@ -19,15 +20,16 @@ export function TreeColorPicker({ root, anchor, onClose }: {
   onClose: () => void;
 }) {
   const { settings } = React.useContext(TreeColorContext);
+  const nested = root.parentTabId != null;
   const choose = (color: TreeColorChoice) => {
     onClose();
     anchor.focus({ preventScroll: true });
     void sendMessage({ type: 'SET_TREE_COLOR', tabId: root.tabId, color });
   };
   return (
-    <TabPopover anchor={anchor} role="dialog" label="设置分组颜色" onClose={onClose}>
-      <div className="tree-color-label">整棵标签树 · {root.treeColor === 'none' ? '无色块' :
-        root.treeColor ? '手动' : settings.automatic ? '自动' : '自动配色已关闭'}</div>
+    <TabPopover anchor={anchor} role="dialog" label="树颜色" onClose={onClose}>
+      <div className="tree-color-label">树颜色 · {root.treeColor === 'none' ? '无' :
+        root.treeColor ? '手动' : nested ? '跟随上层' : settings.automatic ? '自动' : '自动配色已关闭'}</div>
       <div className="color-dots-row">
         {TREE_COLORS.map(color => (
           <button key={color.id} title={color.label} aria-label={color.label}
@@ -38,9 +40,9 @@ export function TreeColorPicker({ root, anchor, onClose }: {
       </div>
       <div className="popover-divider" />
       <button className="popover-item" onClick={() => choose('auto')}>
-        <RotateCcw size={13} />{settings.automatic ? '恢复自动配色' : '跟随全局设置'}
+        <RotateCcw size={13} />{nested ? '跟随上层颜色' : settings.automatic ? '恢复自动配色' : '跟随全局设置'}
       </button>
-      <button className="popover-item" onClick={() => choose('none')}><Ban size={13} />移除色块</button>
+      {!nested && <button className="popover-item" onClick={() => choose('none')}><Ban size={13} />移除颜色</button>}
     </TabPopover>
   );
 }

@@ -39,19 +39,44 @@ try {
     const rows = [...document.querySelectorAll('.tab-row')];
     return rows.map(row => {
       const title = row.querySelector('.tab-title').getBoundingClientRect();
-      const tag = row.querySelector('.tab-tag-wrap').getBoundingClientRect();
+      const tag = row.querySelector('.tab-tag-wrap')?.getBoundingClientRect();
+      const icon = row.querySelector('.tab-favicon, .tab-favicon-fallback').getBoundingClientRect();
       const box = row.getBoundingClientRect();
-      const actions = row.querySelector('.tab-hover-actions-inner').getBoundingClientRect();
-      return { x: box.left, height: box.height, left: title.left, width: title.width, tag: tag.left,
-        clear: !tag.width || actions.right <= tag.left, inBounds: box.right <= innerWidth };
+      const more = row.querySelector('[aria-label="更多操作"]').getBoundingClientRect();
+      const close = row.querySelector('.tab-quick-close').getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(row).columnGap);
+      return { x: box.left, height: box.height, left: title.left, width: title.width, tag: tag?.width || 0,
+        clear: tag?.width ? icon.right + gap === tag.left && tag.right + gap === title.left
+          : icon.right + gap === title.left,
+        more: more.left, close: close.left, inBounds: box.right <= innerWidth };
     });
   });
-  for (const width of [220, 260, 320, 420]) {
+  for (const width of [200, 220, 260, 320, 420]) {
     await move(2, 1);
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 520, deviceScaleFactor: 2, mobile: false });
     await run(w => treeReview.setWidth(w - 16), width);
     const before = await measure();
     assert.ok(before.every(row => row.width >= 60 && row.inBounds && row.clear), JSON.stringify(before));
+    assert.equal(before[0].tag > 0, width - 16 > 260);
+    assert.ok(before[8].tag > 0, 'emoji stays visible even when the label is hidden');
+    assert.equal(before[0].close > 0, width - 16 > 190);
+    assert.ok(before.every(row => row.more === before[0].more && row.close === before[0].close),
+      'action columns align across tree depths');
+    await move(before[1].left + 2, 60);
+    await until(() => run(() => document.querySelector('#tab-row-101').matches(':hover')), 'hover pinned row');
+    const pinned = (await measure())[1];
+    assert.equal(pinned.more, before[8].more);
+    assert.equal(pinned.close, before[8].close);
+    assert.ok(await run(() => {
+      const row = document.querySelector('#tab-row-101');
+      const buttons = row.querySelector('.tab-hover-actions-inner').getBoundingClientRect();
+      return [...row.querySelectorAll('.tab-position-pin, .tab-window-badge')].every(badge =>
+        badge.getBoundingClientRect().right <= buttons.left);
+    }), 'status badges stay to the left of actions');
+    if (width === 420) {
+      await delay(180);
+      await capture('pinned');
+    }
     assert.equal(before[0].height, 35);
     assert.equal(before[8].height, 33);
     assert.ok(before[8].x - before[0].x <= 40);
@@ -82,8 +107,26 @@ try {
     }
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await until(() => run(() => !document.querySelector('[role=tooltip]')), 'escape');
+    await move(2, 1);
+    await run(() => document.querySelector('#tab-row-101').focus());
+    assert.ok(await run(() => document.querySelector('#tab-row-101').matches(':focus-visible')));
+    assert.deepEqual((await measure())[1], pinned, 'keyboard focus and hover reserve the same space');
+    await run(() => document.activeElement.blur());
   }
+  const activeActions = () => run(() => {
+    const row = document.querySelector('#tab-row-108.is-active');
+    return {
+      focused: row === document.activeElement,
+      visibility: getComputedStyle(row.querySelector('.tab-hover-actions')).visibility,
+      masked: getComputedStyle(row.querySelector('.tab-title')).maskImage !== 'none',
+    };
+  });
+  await clickElement(page, '#tab-row-108 .tab-title');
+  assert.deepEqual(await activeActions(), { focused: true, visibility: 'visible', masked: true });
   await move(2, 1);
+  await delay(200);
+  assert.deepEqual(await activeActions(), { focused: true, visibility: 'hidden', masked: false },
+    'Mouse focus alone must not obscure the active title');
   // Exercise the compressed gutter using the actual fifth ancestor's x position.
   const promoted = await run(async () => {
     const row = document.getElementById('tab-row-108');
@@ -123,7 +166,14 @@ try {
   });
   await until(() => run(() => !document.querySelector('#tab-row-108, .tree-list.is-removing')), 'short tree');
   assert.equal(await run(() => document.querySelector('#tab-row-200 .tab-title').textContent), '镜头运动标注分镜提示词 - Google 搜索');
-  await move(108, 86);
+  const short = await measure();
+  assert.ok(short.every(row => row.clear && row.more === short[0].more && row.close === short[0].close));
+  assert.ok(short[2].tag && !short[3].tag);
+  await move(short[2].left + 6, 86);
+  if (process.env.TREE_SCREENSHOTS) {
+    await delay(180);
+    await capture('left-tags');
+  }
   await until(() => run(() => document.querySelector('[role=tooltip] strong')?.textContent.startsWith('Ciao1019')), 'repository title');
   await delay(180);
   await capture('hover');
@@ -139,7 +189,7 @@ try {
     const axis = row.getBoundingClientRect().left + parseFloat(elbow.left) + .5;
     return Math.abs(axis - toggle.left - toggle.width / 2) < .5;
   })), 'rounded guides stay on their parent axes');
-  console.log('PASS title switch, deep tree, hover, title and badge geometry, original details at 220/260/320/420');
+  console.log('PASS title switch, deep tree, left tags, action alignment and details at 200/220/260/320/420');
 } finally {
   await browser?.close({ graceful: false });
   await vite.close();

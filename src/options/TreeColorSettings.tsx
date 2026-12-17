@@ -83,14 +83,14 @@ export function TreeColorOptions({ value, onChange }: {
   );
   return (
     <section className="opt-section" id="tree-colors">
-      <h2 className="opt-section-title-lg">标签树色块</h2>
+      <h2 className="opt-section-title-lg">树颜色</h2>
       <div className="opt-card">
-        {toggle('enabled', '显示标签树色块', '在所有工作区和未分组中显示。右键点击标签页可设置整棵树的颜色。')}
+        {toggle('enabled', '显示树颜色', '有父子关系的标签页才显示底色。右键点击树中任一标签页，可修改整棵树的颜色。')}
         {settings.enabled && <>
           {toggle('automatic', '自动分配颜色', '为有子页面的标签树分配颜色，保留手动设置。')}
           <PercentSliderRow
-            label="树卡片底色浓度"
-            description="按百分比调节树卡片底色深浅（0% 为无底色，默认 33%）"
+            label="底色浓度"
+            description="调节整棵树的底色深浅（0% 为无底色，默认 33%）"
             value={backgroundOpacity}
             defaultValue={DEFAULT_TREE_BACKGROUND_OPACITY}
             onChange={(next) =>
@@ -101,7 +101,7 @@ export function TreeColorOptions({ value, onChange }: {
               })
             }
           />
-          {segments('spacing', '色块间距', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
+          {segments('spacing', '树间距', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
         </>}
       </div>
     </section>

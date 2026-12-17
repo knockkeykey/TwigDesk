@@ -1,3 +1,4 @@
+import { updateWorkspace } from '../shared/workspaceTodos';
 import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { collectSubtreeIds, removeTabFromTree } from '../shared/tree';
@@ -134,7 +135,8 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
       case 'UPDATE_WORKSPACE': {
         const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
         if (ws) {
-          Object.assign(ws, msg.patch, { updatedAt: Date.now() });
+          const error = updateWorkspace(ws, msg);
+          if (error) return { ok: false, error } as T;
           emitState();
         }
         return { ok: true } as T;
@@ -167,6 +169,12 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         state.panelOrder = normalizePanelOrder(state.panelOrder, state.workspaces, state.widgets);
         state.workspaces.push(ws);
         state.panelOrder.push({ kind: 'workspace', id: ws.id });
+        if (msg.withNewTab) {
+          const result = await executeMessage<{ ok: boolean; tabId: number }>({
+            type: 'CREATE_WORKSPACE_TAB', workspaceId: ws.id,
+          });
+          return { ...result, workspace: ws } as T;
+        }
         emitState();
         return { ok: true, workspace: ws } as unknown as T;
       }
@@ -366,7 +374,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
       }
 
       case 'SET_TREE_COLOR': {
-        const ok = setTreeColor(state.tabs[msg.tabId], msg.color);
+        const ok = setTreeColor(state.tabs, msg.tabId, msg.color);
         if (ok) emitState();
         return { ok } as T;
       }
@@ -434,6 +442,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
       case 'ADD_TODO': {
         const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
         if (ws) {
+          ws.todosEnabled = true;
           ws.todos.unshift({
             id: `td_${Date.now().toString(36)}`,
             title: msg.title,

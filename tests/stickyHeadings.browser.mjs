@@ -43,7 +43,10 @@ try {
     const head = card.firstElementChild;
     const rect = head.getBoundingClientRect();
     const title = head.querySelector('.ws-title');
+    const style = getComputedStyle(head);
     return {
+      topRadius: style.borderTopLeftRadius,
+      bottomRadii: [style.borderBottomLeftRadius, style.borderBottomRightRadius],
       top: rect.top - panel.getBoundingClientRect().top,
       offset: panel.scrollTop - card.offsetTop,
       shadow: getComputedStyle(head, '::before').boxShadow,
@@ -106,11 +109,14 @@ try {
     await click(sel + ' .ws-collapse-btn');
     await until(() => run(s => !document.querySelector(s + ' .tab-row'), sel), 'fold');
     const folded = await measure(sel);
+    assert.notEqual(folded.topRadius, '0px');
+    assert.deepEqual(folded.bottomRadii, [folded.topRadius, folded.topRadius], sel + ' rounded when folded');
     if (sel === a) assert.ok(Math.abs(folded.top) <= 1, JSON.stringify(folded));
     else assert.ok(folded.top >= 0 && folded.hit, 'last card stays accessible at scroll limit');
     await click(sel + ' .ws-collapse-btn');
     await until(() => run(s => !!document.querySelector(s + ' .tab-row'), sel), 'expand');
     await delay(300);
+    assert.deepEqual((await measure(sel)).bottomRadii, ['0px', '0px'], sel + ' flush with expanded body');
   }
   console.log('PASS sticky headings, widths, boundaries, rename, click, fold');
   await scroll(a, 420);
@@ -120,7 +126,21 @@ try {
     const item = document.querySelector('.ws-more-menu .popover-item');
     const rect = item.getBoundingClientRect();
     return item.contains(document.elementFromPoint(rect.x + 12, rect.y + 10));
-  }), 'menu is above later cards');
+  }), 'menu item is clickable');
+  // Align the next sticky heading with the toggle, as happens with short cards.
+  await run(() => {
+    const toggle = document.querySelector('.ws-more-menu [role="switch"]').getBoundingClientRect();
+    const next = document.querySelector('#ws-card-b .ws-header').getBoundingClientRect();
+    document.querySelector('.sp-content').scrollTop += next.top + next.height / 2 - toggle.top - toggle.height / 2;
+  });
+  await settle();
+  assert.ok(await run(() => {
+    const toggle = document.querySelector('.ws-more-menu [role="switch"]');
+    const rect = toggle.getBoundingClientRect();
+    const next = document.querySelector('#ws-card-b .ws-header').getBoundingClientRect();
+    const y = rect.top + rect.height / 2;
+    return y > next.top && y < next.bottom && toggle.contains(document.elementFromPoint(rect.right - 16, y));
+  }), 'next heading cannot cover the todo toggle');
   await click(a + ' [aria-label="更多操作"]');
   await run(() => {
     document.documentElement.dataset.theme = 'dark';

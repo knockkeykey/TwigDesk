@@ -9,11 +9,12 @@ export const TabPopover: React.FC<{
   label: string;
   autoFocus?: boolean;
   actionMenu?: boolean;
+  extraShortcuts?: Record<string, () => void>;
   onClose: () => void;
   onMouseEnter?: React.MouseEventHandler<HTMLDivElement>;
   onMouseLeave?: React.MouseEventHandler<HTMLDivElement>;
   children: React.ReactNode;
-}> = ({ anchor, className = '', role, label, autoFocus = true, actionMenu = false, onClose, onMouseEnter, onMouseLeave, children }) => {
+}> = ({ anchor, className = '', role, label, autoFocus = true, actionMenu = false, extraShortcuts, onClose, onMouseEnter, onMouseLeave, children }) => {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -59,11 +60,16 @@ export const TabPopover: React.FC<{
   }, [anchor, autoFocus, actionMenu]);
 
   useEffect(() => {
-    const popup = ref.current;
-    if (!actionMenu || !popup) return;
+    if (!actionMenu) return;
     const closeOtherMenu = () => onClose();
     document.dispatchEvent(new Event('tabspace-menu-open'));
     document.addEventListener('tabspace-menu-open', closeOtherMenu);
+    return () => document.removeEventListener('tabspace-menu-open', closeOtherMenu);
+  }, [actionMenu, onClose]);
+
+  useEffect(() => {
+    const popup = ref.current;
+    if (!actionMenu || !popup) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Escape') {
@@ -88,18 +94,16 @@ export const TabPopover: React.FC<{
       }
       const shortcut = `${event.shiftKey ? 'Shift+' : ''}${event.key.toUpperCase()}`;
       const button = buttons.find(button => button.getAttribute('aria-keyshortcuts') === shortcut);
-      if (button) {
+      const action = button ? () => button.click() : extraShortcuts?.[shortcut];
+      if (action) {
         event.preventDefault();
         event.stopPropagation();
-        button.click();
+        action();
       }
     };
     document.addEventListener('keydown', keydown, true);
-    return () => {
-      document.removeEventListener('tabspace-menu-open', closeOtherMenu);
-      document.removeEventListener('keydown', keydown, true);
-    };
-  }, [anchor, actionMenu, onClose]);
+    return () => document.removeEventListener('keydown', keydown, true);
+  }, [anchor, actionMenu, extraShortcuts, onClose]);
 
   useEffect(() => {
     const dismiss = (e: PointerEvent) => {

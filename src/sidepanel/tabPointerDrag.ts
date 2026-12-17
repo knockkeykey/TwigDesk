@@ -37,6 +37,7 @@ export function beginTabPointerDrag(
   onStart: () => void,
   onFinish: (point?: { screenX: number; screenY: number }) => void,
 ): () => void {
+  const canDetach = !row.classList.contains('is-virtual');
   let point: { screenX: number; screenY: number } | undefined;
   return trackPointerDrag(initial, row, captureTarget, anchor => {
     const transfer = new DataTransfer();
@@ -74,7 +75,7 @@ export function beginTabPointerDrag(
     return {
       move(event) {
         position = event;
-        preview.move(event, shouldDetach(event));
+        preview.move(event, canDetach && shouldDetach(event));
         const hovered = hitTest(event);
         if (!hovered) return null;
         dispatch(hovered, 'dragover', position);
@@ -88,7 +89,7 @@ export function beginTabPointerDrag(
           if (dropTarget && !dispatch(dropTarget, 'dragover', event)) {
             dispatch(dropTarget, 'drop', event);
             dropped = true;
-          } else if (shouldDetach(event)) {
+          } else if (canDetach && shouldDetach(event)) {
             point = { screenX: event.screenX, screenY: event.screenY };
           }
         }

@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { WorkspaceHeading } from './WorkspaceHeading';
+import { addVirtualTab } from './VirtualTabEditor';
+import { hasTodoData, workspaceTodoView } from '../../shared/workspaceTodos';
+import { realTabCount } from '../../shared/virtualTabs';
 import { WorkspaceMoreButton } from './WorkspaceMoreButton';
 import { Collapsible } from '../../shared/Collapsible';
 import { usePresence } from '../../shared/motion';
@@ -200,8 +203,33 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       setAiApplying(false);
     }
   };
+  const addVirtual = () => void addVirtualTab({ workspaceId: workspace.id }, onShowToast);
   const isCollapsed = forceExpanded ? false : workspace.collapsed;
-  const currentActiveTab = forceActiveTab ?? workspace.activeTab;
+  const { todosEnabled, activeTab } = workspaceTodoView(workspace);
+  const currentActiveTab = !todosEnabled ? 'tree' : forceActiveTab ?? activeTab;
+  const [confirmHide, setConfirmHide] = useState(false);
+  const hideDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!confirmHide) return;
+    const dialog = hideDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [confirmHide]);
+
+  const setTodosEnabled = async (enabled: boolean, confirmHideTodos = false) => {
+    try {
+      const result = await sendMessage<{ ok: boolean; error?: string }>({
+        type: 'UPDATE_WORKSPACE',
+        workspaceId: workspace.id,
+        confirmHideTodos,
+        patch: enabled ? { todosEnabled: true, collapsed: false, activeTab: 'todos' } : { todosEnabled: false },
+      });
+      if (!result?.ok) onShowToast(result?.error || '待办设置未保存，请重试');
+    } catch {
+      onShowToast('待办设置未保存，请重试');
+    }
+  };
+  const count = realTabCount(tabs);
   const prevActiveTabRef = useRef(currentActiveTab);
   const [animateViewSwitch, setAnimateViewSwitch] = useState(false);
 
@@ -212,9 +240,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     }
   }, [currentActiveTab]);
   const countLabel =
-    totalTabCount !== undefined && totalTabCount !== tabs.length
-      ? `${tabs.length}/${totalTabCount}`
-      : String(tabs.length);
+    totalTabCount !== undefined && totalTabCount !== count
+      ? `${count}/${totalTabCount}`
+      : String(count);
 
   const isHeaderDraggable = canDragWorkspace && !renaming && !menuOpen;
   return (
@@ -223,6 +251,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       data-flip-key={`ws:${workspace.id}`}
       className={[
         'ws-card',
+        todosEnabled ? 'has-todos' : '',
         dragOverCard ? 'drag-over-card' : '',
         isDraggingSelf ? 'is-dragging-ws' : '',
         locatedWorkspaceId === workspace.id ? 'locate-pulse' : '',
@@ -283,7 +312,8 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         <div className="ws-header-right">
           <button
             className="icon-btn icon-btn-sm"
-            title="在工作区中新建标签页"
+            title="在工作区中新建标签页" aria-description="右键新建虚拟标签页"
+            onContextMenu={e => { e.preventDefault(); addVirtual(); }}
             onClick={onCreateTab}
           >
             <Plus size={14} />
@@ -300,12 +330,19 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             onToggleUseAi={onToggleUseAiOrganize}
             onOpenAiSettings={onOpenAiSettings}
           />
-          <WorkspaceMoreButton titleTarget={{ workspaceId: workspace.id }}
+          <WorkspaceMoreButton onAddVirtual={addVirtual} titleTarget={{ workspaceId: workspace.id }}
             open={menuOpen || forceMenuOpen}
             setOpen={setMenuOpen}
             color={workspace.color}
             onColor={color => sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: workspace.id, patch: { color } })}
             onRename={() => setRenaming(true)}
+            todos={{
+              enabled: todosEnabled,
+              onToggle: () => {
+                if (todosEnabled && hasTodoData(workspace)) setConfirmHide(true);
+                else void setTodosEnabled(!todosEnabled);
+              },
+            }}
             onAddDivider={() => sendMessage({ type: 'ADD_DIVIDER', workspaceId: workspace.id })}
             onMoveToCurrentWindow={onMoveToCurrentWindow}
             onDissolve={() => {
@@ -318,44 +355,47 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       </div>
 
       <Collapsible open={!isCollapsed}>
-        <div className="ws-segmented-wrap">
-          <div className="ws-segmented" data-active={currentActiveTab}>
-            <button
-              aria-pressed={currentActiveTab === 'tree'}
-              className={`ws-seg-btn ${currentActiveTab === 'tree' ? 'active' : ''}`}
-              onClick={() =>
-                sendMessage({
-                  type: 'UPDATE_WORKSPACE',
-                  workspaceId: workspace.id,
-                  patch: { activeTab: 'tree' },
-                })
-              }
-            >
-              <span>链接树</span>
-              <span className="ws-seg-badge">{countLabel}</span>
-            </button>
-            <button
-              aria-pressed={currentActiveTab === 'todos'}
-              className={`ws-seg-btn ${currentActiveTab === 'todos' ? 'active' : ''}`}
-              onClick={() =>
-                sendMessage({
-                  type: 'UPDATE_WORKSPACE',
-                  workspaceId: workspace.id,
-                  patch: { activeTab: 'todos' },
-                })
-              }
-            >
-              <span>待办</span>
-              {pendingTodos > 0 && <span className="ws-seg-badge">{pendingTodos}</span>}
-            </button>
+        {todosEnabled && (
+          <div className="ws-segmented-wrap">
+            <div className="ws-segmented" data-active={currentActiveTab}>
+              <button
+                aria-pressed={currentActiveTab === 'tree'}
+                className={`ws-seg-btn ${currentActiveTab === 'tree' ? 'active' : ''}`}
+                onClick={() =>
+                  sendMessage({
+                    type: 'UPDATE_WORKSPACE',
+                    workspaceId: workspace.id,
+                    patch: { activeTab: 'tree' },
+                  })
+                }
+              >
+                <span>链接树</span>
+                <span className="ws-seg-badge">{countLabel}</span>
+              </button>
+              <button
+                aria-pressed={currentActiveTab === 'todos'}
+                className={`ws-seg-btn ${currentActiveTab === 'todos' ? 'active' : ''}`}
+                onClick={() =>
+                  sendMessage({
+                    type: 'UPDATE_WORKSPACE',
+                    workspaceId: workspace.id,
+                    patch: { activeTab: 'todos' },
+                  })
+                }
+              >
+                <span>待办</span>
+                {pendingTodos > 0 && <span className="ws-seg-badge">{pendingTodos}</span>}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="ws-body">
           <div key={currentActiveTab} className={animateViewSwitch ? 'view-panel-enter' : undefined}>
             {currentActiveTab === 'tree' ? (
               <>
                 <TabTree
+                  onShowToast={onShowToast}
                   positionLocks={positionLocks}
                   rows={rows}
                   workspaceId={workspace.id}
@@ -390,6 +430,32 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         </div>
       </Collapsible>
 
+      {confirmHide && (
+        <dialog
+          ref={hideDialog}
+          className="smart-dialog ws-hide-todos"
+          aria-labelledby="hide-todos-title"
+          aria-describedby="hide-todos-desc"
+          onCancel={() => setConfirmHide(false)}
+        >
+          <div id="hide-todos-title" className="confirm-title">关闭「{workspace.name}」的待办？</div>
+          <div id="hide-todos-desc" className="confirm-desc">
+            {[
+              workspace.todos.length > 0 && `${workspace.todos.length} 条待办`,
+              !!workspace.stashedImages?.length && `${workspace.stashedImages.length} 张暂存图片`,
+            ].filter(Boolean).join('和')}会保留，重新开启后即可查看。
+            {pendingTodos > 0 && '已设置的提醒仍然有效。'}
+          </div>
+          <div className="confirm-actions">
+            <button className="confirm-btn-cancel" onClick={() => setConfirmHide(false)}>取消</button>
+            <button className="smart-dialog-button smart-dialog-confirm" onClick={() => {
+              setConfirmHide(false);
+              void setTodosEnabled(false, true);
+            }}>确认关闭</button>
+          </div>
+        </dialog>
+      )}
+
       {dissolvePresence.mounted && (
         <div
           className="confirm-overlay"
@@ -405,7 +471,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           >
             <div className="confirm-title">确定解散「{workspace.name}」？</div>
             <div className="confirm-desc">
-              当前包含 {tabs.length} 个标签页。
+              当前包含 {count} 个标签页。
               {workspace.todos.length > 0 && `解散后 ${workspace.todos.length} 条待办将被清空。`}
               请选择标签页的处理方式。
             </div>
@@ -413,7 +479,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
               <label className="dissolve-option">
                 <input type="radio" name={`dissolve-${workspace.id}`} checked={dissolveCloseTabs}
                   disabled={dissolveBusy} onChange={() => setDissolveCloseTabs(true)} />
-                <span>删除工作区并关闭标签<small>同时关闭工作区中的全部 {tabs.length} 个浏览器标签页。</small></span>
+                <span>删除工作区并关闭标签<small>同时关闭工作区中的全部 {count} 个浏览器标签页。</small></span>
               </label>
               <label className="dissolve-option">
                 <input type="radio" name={`dissolve-${workspace.id}`} checked={!dissolveCloseTabs}

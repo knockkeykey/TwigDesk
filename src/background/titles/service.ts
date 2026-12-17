@@ -1,3 +1,4 @@
+import { realTabCount } from '../../shared/virtualTabs';
 import { nextTrace, tabAlias } from '../operationLog';
 import { failureCode, logEvent } from '../../shared/diagnostics';
 import { allowedUrl, pageIdentity, stableTitle, titleConfig, unread, TITLE_REFRESH,
@@ -241,7 +242,7 @@ export class TitleService {
       this.lastPrune = now;
     }
     this.meta.usage.hits += hits;
-    const report = [next.size, Object.keys(state.tabs).length, this.meta.queue.length, this.meta.progress.done].join('/');
+    const report = [next.size, realTabCount(Object.values(state.tabs)), this.meta.queue.length, this.meta.progress.done].join('/');
     if (force || hits || changed.length || next.size !== oldSize || this.dirty.size || report !== this.lastReport) {
       this.lastReport = report;
       if (cfg.enabled) log('检查', '候选 ' + next.size + ' · 命中 ' + hits + ' · 待处理 ' + this.meta.queue.length);
@@ -265,7 +266,7 @@ export class TitleService {
       if (config.enabled) rows[p.id] = { identity: p.identity, ai, custom: r?.custom,
         display: r?.original ? undefined : r?.custom || ai, original: r?.original };
     }
-    const total = Object.keys(state.tabs).length;
+    const total = realTabCount(Object.values(state.tabs));
     const points = this.points.map(({ data, ...summary }) => summary);
     return { points, config, rows, decided, error: this.storageError || error || (config.enabled && !this.apiKey ? '请配置 DeepSeek API Key' : ''),
       usage, progress, pending, total, excluded: total - this.pages.size, cached: this.records.size,

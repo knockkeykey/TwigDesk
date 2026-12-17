@@ -172,7 +172,7 @@ try {
     }
     return snapshots;
   };
-  const toggle = '.ws-collapse-btn';
+  const toggle = `#ws-card-${workspace.id} .ws-collapse-btn`;
   await clickElement(panel, toggle);
   const merged = '.visit-point[data-rank="1"][aria-label*="上上次访问"]';
   await visible(merged);

@@ -1,6 +1,6 @@
 import { TreeColorContext } from './TreeColorPicker';
 import React from 'react';
-import { ArrowRightLeft, MoreHorizontal, Pencil, Sparkles, SeparatorHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, ListTodo, RectangleHorizontal, MoreHorizontal, Pencil, Sparkles, SeparatorHorizontal, Trash2 } from 'lucide-react';
 import { WORKSPACE_COLORS } from '../../shared/colors';
 import { useWorkspaceMenu } from './useWorkspaceMenu';
 import type { WorkspaceColorId } from '../../shared/types';
@@ -11,14 +11,16 @@ interface Props {
   color: WorkspaceColorId;
   onColor: (color: WorkspaceColorId) => void;
   onRename: () => void;
+  onAddVirtual?: () => void;
   onAddDivider?: () => void;
   onMoveToCurrentWindow?: () => void;
   titleTarget?: { workspaceId: string | null; windowId?: number };
+  todos?: { enabled: boolean; onToggle: () => void };
   onDissolve?: () => void;
 }
 
 export function WorkspaceMoreButton({
-  titleTarget, open, setOpen, color, onColor, onRename, onAddDivider, onMoveToCurrentWindow, onDissolve,
+  todos, onAddVirtual, titleTarget, open, setOpen, color, onColor, onRename, onAddDivider, onMoveToCurrentWindow, onDissolve,
 }: Props) {
   const { titleView, runTitle } = React.useContext(TreeColorContext);
   const { presence, trigger, menu, run } = useWorkspaceMenu(open, setOpen);
@@ -53,9 +55,26 @@ export function WorkspaceMoreButton({
           <button className="popover-item" onClick={() => run(onRename)}>
             <Pencil size={13} />重命名
           </button>
+          {onAddVirtual && <button className="popover-item" onClick={() => run(onAddVirtual)}>
+            <RectangleHorizontal size={13} />新建虚拟标签页
+          </button>}
           {onAddDivider && (
             <button className="popover-item" onClick={() => run(onAddDivider)}>
               <SeparatorHorizontal size={13} />添加分隔线
+            </button>
+          )}
+          {todos && (
+            <button
+              className="popover-item ws-todos-toggle"
+              role="switch"
+              aria-label="待办"
+              aria-checked={todos.enabled}
+              title={todos.enabled ? '关闭待办' : '开启待办'}
+              onClick={() => run(todos.onToggle)}
+            >
+              <ListTodo size={13} />
+              <span>待办</span>
+              <span className="ws-toggle-track" aria-hidden="true" />
             </button>
           )}
           {titleTarget && titleView?.config.enabled && runTitle && (
