@@ -362,7 +362,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (demoMode || staticState || panelDrag || !(e.target instanceof Element)) return;
     const header = e.target.closest<HTMLElement>('.ws-header.is-draggable, .ungrouped-header.is-draggable');
     if (header && contentRef.current?.contains(header)) {
-      if (e.target.closest('button:not(.ungrouped-title):not(.ws-collapse-btn), input, .popover-menu, .ws-header-right, .ungrouped-actions')) return;
+      if (e.target.closest('button:not(.ws-title):not(.ws-collapse-btn), input, .popover-menu, .ws-header-right, .ungrouped-actions')) return;
       pointerDrag.current = beginPanelPointerDrag(e.nativeEvent, header, e.currentTarget, contentRef.current,
         drag => {
           if (!suppressDragClick.current) measurePanelLayout();

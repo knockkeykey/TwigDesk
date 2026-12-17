@@ -352,10 +352,16 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 8px 12px 24px;
+  padding: 0 12px 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Use the flex gap above the first card without insetting the sticky edge. */
+.sp-content::before {
+  content: '';
+  flex: none;
 }
 
 .flip-removal-ghost {
@@ -379,6 +385,37 @@
   background: linear-gradient(var(--ws-bg-tint), transparent 68px), var(--bg-surface);
   border: 1px solid var(--border-hairline);
   transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+
+/* Each card bounds its own sticky title. Widgets share .ws-header but scroll normally. */
+.sp-content > .ws-card > .ws-header:not(.widget-header),
+.sp-content > .ungrouped-card > .ungrouped-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  container: workspace-heading / scroll-state;
+  background: linear-gradient(var(--ws-bg-tint), transparent 68px), var(--bg-surface);
+  border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
+}
+
+.sp-content > section > :is(.ws-header, .ungrouped-header):has(.popover-menu) {
+  z-index: 110;
+}
+
+@container workspace-heading scroll-state(stuck: top) {
+  :is(.ws-header, .ungrouped-header)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    background: inherit;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ws-header .ws-count {
+    display: inline;
+  }
 }
 
 .ws-card.drag-over-card {
@@ -496,7 +533,7 @@
   }
 }
 
-.ws-collapse-btn[aria-expanded="true"] ~ .ws-count {
+:where(.ws-header .ws-collapse-btn[aria-expanded="true"]) ~ .ws-count {
   display: none;
 }
 
@@ -558,7 +595,7 @@
     padding-inline: 6px;
   }
 
-  .ws-header .ws-header-left,
+  .ws-header-left,
   .ws-header .ws-collapse-btn,
   .ungrouped-header .ungrouped-title {
     gap: 2px;
@@ -2809,26 +2846,9 @@
   flex-shrink: 0;
 }
 
-.ungrouped-header.is-draggable .ungrouped-title {
-  cursor: grab;
-}
-
-.ungrouped-title {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-  color: var(--ws-ink);
-}
-
-.ungrouped-title .disclosure-chevron,
 .ws-collapse-btn .disclosure-chevron {
   width: 20px;
   flex-shrink: 0;
-}
-
-.ungrouped-title .ws-title {
-  cursor: inherit;
 }
 
 .smart-btn {

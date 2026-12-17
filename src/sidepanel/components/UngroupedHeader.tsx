@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { WorkspaceFolder } from './WorkspaceFolder';
+import { WorkspaceHeading } from './WorkspaceHeading';
 import { sendMessage } from '../../shared/runtime';
 import type { WorkspaceColorId } from '../../shared/types';
 import { OrganizeButton } from './OrganizeButton';
-import { WorkspaceMoreButton, WorkspaceNameInput } from './WorkspaceMoreButton';
+import { WorkspaceMoreButton } from './WorkspaceMoreButton';
 
 interface Props {
   name: string;
@@ -38,18 +38,20 @@ export function UngroupedHeader({
 
   return (
     <>
-      {renaming ? (
-        <WorkspaceNameInput name={name} onFinish={value => {
+      <WorkspaceHeading
+        ungrouped
+        name={name}
+        count={count}
+        collapsed={collapsed}
+        searching={searching}
+        renaming={renaming}
+        onToggle={onToggle}
+        onRename={() => setRenaming(true)}
+        onFinish={value => {
           setRenaming(false);
           if (value !== name) void sendMessage({ type: 'UPDATE_UNGROUPED', patch: { name: value } });
-        }} />
-      ) : (
-        <button className="ungrouped-title" aria-expanded={!collapsed} onClick={onToggle}>
-          <WorkspaceFolder open={!collapsed} />
-          <span className="ws-title" title={name}>{name}</span>
-          <span className="ws-count">{count}</span>
-        </button>
-      )}
+        }}
+      />
       <div className="ungrouped-actions">
         {!searching && (
           <>

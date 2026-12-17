@@ -24,6 +24,10 @@ export function beginPanelPointerDrag(
     const others = cards.filter(el => el !== card);
     const rect = header.getBoundingClientRect();
     const initialScroll = content.scrollTop;
+    // A pinned header can be hundreds of rows below the card's start. Lift
+    // from that start so hiding the card exposes its immediate neighbours.
+    const pinned = initialScroll > card.offsetTop && getComputedStyle(header).position === 'sticky';
+    if (pinned) content.scrollTop = card.offsetTop;
     const preview = header.cloneNode(true) as HTMLElement;
     preview.removeAttribute('draggable');
     preview.querySelector('.ws-header-right, .ungrouped-actions')?.remove();
@@ -74,7 +78,7 @@ export function beginPanelPointerDrag(
         } else {
           const from = preview.getBoundingClientRect();
           const dx = rect.left - from.left;
-          const dy = (target?.top ?? rect.top + initialScroll - content.scrollTop) - from.top;
+          const dy = (target?.top ?? (pinned ? rect.top : rect.top + initialScroll - content.scrollTop)) - from.top;
           const animation = preview.animate([
             { transform: 'none', opacity: 1 },
             { transform: `translate(${dx}px, ${dy}px) scale(.96)`, opacity: 0 },
@@ -82,6 +86,9 @@ export function beginPanelPointerDrag(
           animation.onfinish = animation.oncancel = () => preview.remove();
         }
         onFinish(source, index);
+        if (pinned && (index === null || index === source)) {
+          requestAnimationFrame(() => { content.scrollTop = initialScroll; });
+        }
       },
     };
   }, cleanup);

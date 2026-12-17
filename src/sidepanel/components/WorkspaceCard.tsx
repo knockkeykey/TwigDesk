@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { WorkspaceFolder } from './WorkspaceFolder';
-import { WorkspaceMoreButton, WorkspaceNameInput } from './WorkspaceMoreButton';
+import { WorkspaceHeading } from './WorkspaceHeading';
+import { WorkspaceMoreButton } from './WorkspaceMoreButton';
 import { Collapsible } from '../../shared/Collapsible';
 import { usePresence } from '../../shared/motion';
 import { sendMessage } from '../../shared/runtime';
@@ -260,45 +260,26 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         draggable={isHeaderDraggable}
         onDragStart={e => e.preventDefault()}
       >
-        <div className="ws-header-left">
-          <button
-            className="ws-collapse-btn"
-            aria-expanded={!isCollapsed}
-            aria-label={isCollapsed ? '展开工作区' : '折叠工作区'}
-            onClick={() =>
-              sendMessage({
-                type: 'UPDATE_WORKSPACE',
-                workspaceId: workspace.id,
-                patch: { collapsed: !workspace.collapsed },
-              })
+        <WorkspaceHeading
+          name={workspace.name}
+          count={countLabel}
+          windowBadge={windowBadge}
+          collapsed={isCollapsed}
+          searching={!!forceExpanded}
+          renaming={renaming}
+          onToggle={() => sendMessage({
+            type: 'UPDATE_WORKSPACE',
+            workspaceId: workspace.id,
+            patch: { collapsed: !workspace.collapsed },
+          })}
+          onRename={() => setRenaming(true)}
+          onFinish={name => {
+            setRenaming(false);
+            if (name !== workspace.name) {
+              void sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: workspace.id, patch: { name } });
             }
-          >
-            <WorkspaceFolder open={!isCollapsed} />
-          </button>
-          {renaming ? (
-            <WorkspaceNameInput name={workspace.name} onFinish={name => {
-              setRenaming(false);
-              if (name !== workspace.name) {
-                void sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: workspace.id, patch: { name } });
-              }
-            }} />
-          ) : (
-            <span
-              className="ws-title"
-              title={`${workspace.name}（双击重命名）`}
-              onDoubleClick={() => setRenaming(true)}
-            >
-              {workspace.name}
-            </span>
-          )}
-          <span className="ws-count">{countLabel}</span>
-          {windowBadge && (
-            <span className="ws-window-badge" title={`位于 ${windowBadge}`}>
-              {windowBadge}
-            </span>
-          )}
-        </div>
-
+          }}
+        />
         <div className="ws-header-right">
           <button
             className="icon-btn icon-btn-sm"
