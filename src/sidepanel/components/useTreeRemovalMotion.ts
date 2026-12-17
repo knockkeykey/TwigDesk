@@ -235,14 +235,14 @@ export function useTreeRemovalMotion(
               { opacity: 0, transform: 'none' },
             ]
           : [
-              { opacity: snapshot.opacity, transform: 'none' },
-              { opacity: 0, transform: 'scale(0.97)' },
+              { opacity: snapshot.opacity, transform: 'translateX(0)' },
+              { opacity: 0, transform: 'translateX(32%)' },
             ];
         play(
           ghost,
           exitFrames,
           {
-            duration: reduceMotion ? 90 : 130,
+            duration: reduceMotion ? 90 : 180,
             delay: stagger,
             easing: reduceMotion ? 'ease-out' : MOTION_EASE_OUT,
             fill: 'forwards',

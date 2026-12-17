@@ -1,9 +1,10 @@
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronRight, Sparkles, RotateCcw,
   Copy,
   CornerDownRight,
   Globe,
+  Link2,
   Loader2,
   MoreHorizontal,
   Palette,
@@ -26,7 +27,7 @@ import { compareTabOrder, type TreeTabItem, type WorkspaceTreeRow } from '../../
 import type { TabNode, TagTone, WorkspaceDivider, WorkspaceRootEntry, WorkspaceTarget } from '../../shared/types';
 import { resolveTreeBackgroundOpacity, visibleTreeColor } from '../../shared/treeColors';
 import { TreeColorContext, TreeColorPicker } from './TreeColorPicker';
-import { TabDetails } from './TabDetails';
+import { TabDetails, copyUrlToClipboard } from './TabDetails';
 import { TabPopover } from './TabPopover';
 import { TagEmojiIcon, TagEmojiPickerPanel } from './TagEmojiPicker';
 import { treeLayoutKey, useTreeRemovalMotion } from './useTreeRemovalMotion';
@@ -168,7 +169,25 @@ export const TabTree: React.FC<TabTreeProps> = ({
   const closeMenu = useCallback(() => setMenuTabId(null), []);
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
   const [detailAnchor, setDetailAnchor] = useState<HTMLElement | null>(null);
-  const closeDetails = useCallback(() => setDetailAnchor(null), []);
+  const detailCloseTimerRef = useRef<number | null>(null);
+  const cancelCloseDetails = useCallback(() => {
+    if (detailCloseTimerRef.current !== null) {
+      window.clearTimeout(detailCloseTimerRef.current);
+      detailCloseTimerRef.current = null;
+    }
+  }, []);
+  const closeDetails = useCallback(() => {
+    cancelCloseDetails();
+    setDetailAnchor(null);
+  }, [cancelCloseDetails]);
+  const scheduleCloseDetails = useCallback((delayMs: number) => {
+    cancelCloseDetails();
+    detailCloseTimerRef.current = window.setTimeout(() => {
+      detailCloseTimerRef.current = null;
+      setDetailAnchor(null);
+    }, delayMs);
+  }, [cancelCloseDetails]);
+  useEffect(() => cancelCloseDetails, [cancelCloseDetails]);
   const [editingTitle, setEditingTitle] = useState<{ id: number; identity: string }>();
   const { settings: colors, search, titles, titleView, runTitle } = React.useContext(TreeColorContext);
   const [colorPickerTabId, setColorPickerTabId] = useState<number | null>(null);
@@ -768,15 +787,24 @@ export const TabTree: React.FC<TabTreeProps> = ({
             const target = e.target as Element;
             if (!e.currentTarget.contains(target)) return;
             const control = target.closest('button, .tab-tag-wrap, .tab-position-pin, .tab-window-badge');
-            setDetailAnchor(e.buttons || control ? null : e.currentTarget);
+            if (e.buttons || control) {
+              closeDetails();
+            } else {
+              cancelCloseDetails();
+              setDetailAnchor(e.currentTarget);
+            }
           }}
-          onMouseLeave={() => { setRelatedTabId(null); closeDetails(); }}
+          onMouseLeave={() => { setRelatedTabId(null); scheduleCloseDetails(150); }}
           onFocus={e => {
             setRelatedTabId(node.tabId);
-            if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) setDetailAnchor(e.currentTarget);
+            if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) {
+              cancelCloseDetails();
+              setDetailAnchor(e.currentTarget);
+            }
           }}
           onBlur={e => {
-            closeDetails();
+            const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+            if (!related?.closest('.tab-details')) closeDetails();
             if (!e.currentTarget.contains(e.relatedTarget as Node)) setRelatedTabId(null);
           }}
           draggable={!editing && !isPositionLocked && !isEditingTag && !isMenuOpen && !isPickingColor}
@@ -859,7 +887,16 @@ export const TabTree: React.FC<TabTreeProps> = ({
               }
             }} /> : <span className="tab-title" dir="auto">{titles?.get(node.tabId) ?? original}</span>}
           {showDetails && (
-            <TabDetails anchor={detailAnchor} display={titles?.get(node.tabId)} custom={Boolean(titleRow?.custom)} title={original} url={node.url} onClose={closeDetails}
+            <TabDetails
+              anchor={detailAnchor}
+              display={titles?.get(node.tabId)}
+              custom={Boolean(titleRow?.custom)}
+              title={original}
+              url={node.url}
+              favIconUrl={node.favIconUrl}
+              onClose={closeDetails}
+              onCardMouseEnter={cancelCloseDetails}
+              onCardMouseLeave={() => scheduleCloseDetails(120)}
               path={parentAncestors.map(a => titles?.get(a.tabId) || a.title || a.url || '新标签页').join(' › ')}
               notes={[
                 node.positionPinned ? '已固定位置，解除固定后可移动或关闭' : '',
@@ -993,6 +1030,13 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 popoverAnchor.focus();
                 sendMessage({ type: 'DUPLICATE_TAB', tabId: node.tabId });
               }}><Copy size={12} />复制副本<kbd className="tab-menu-shortcut" aria-hidden="true">D</kbd></button>
+              {node.url && (
+                <button className="popover-item" role="menuitem" aria-keyshortcuts="L" onClick={() => {
+                  setMenuTabId(null);
+                  popoverAnchor.focus();
+                  void copyUrlToClipboard(node.url);
+                }}><Link2 size={13} />复制链接<kbd className="tab-menu-shortcut" aria-hidden="true">L</kbd></button>
+              )}
               <button className="popover-item" role="menuitem" aria-keyshortcuts="T" onClick={() =>
                 openTagEditor(node.tabId, tag?.label ?? '', tag?.tone ?? 'medium', activeEmoji)
               }><Tag size={12} />手动设置标签<kbd className="tab-menu-shortcut" aria-hidden="true">T</kbd></button>

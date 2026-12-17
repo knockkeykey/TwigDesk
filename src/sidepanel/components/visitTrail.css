@@ -93,9 +93,21 @@
   opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 2));
   transition: opacity 150ms ease, background 150ms ease;
 }
+.visit-arrow[data-rank="0"] {
+  color: var(--bg-surface);
+  background: var(--visit-color);
+  border-color: var(--visit-color);
+  opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 2.4));
+}
+.visit-arrow[data-rank="2"] {
+  opacity: min(1, calc(var(--visit-trail-opacity, 0.33) * 1.6));
+}
 .visit-arrow:is(:hover, :focus-visible) {
   opacity: 1;
   background: var(--bg-canvas);
+}
+.visit-arrow[data-rank="0"]:is(:hover, :focus-visible) {
+  background: var(--visit-color);
 }
 @container (max-width: 300px) {
   .visit-point, .visit-arrow { width: 12px; }

@@ -10,8 +10,10 @@ export const TabPopover: React.FC<{
   autoFocus?: boolean;
   actionMenu?: boolean;
   onClose: () => void;
+  onMouseEnter?: React.MouseEventHandler<HTMLDivElement>;
+  onMouseLeave?: React.MouseEventHandler<HTMLDivElement>;
   children: React.ReactNode;
-}> = ({ anchor, className = '', role, label, autoFocus = true, actionMenu = false, onClose, children }) => {
+}> = ({ anchor, className = '', role, label, autoFocus = true, actionMenu = false, onClose, onMouseEnter, onMouseLeave, children }) => {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -113,6 +115,8 @@ export const TabPopover: React.FC<{
       className={`popover-menu tab-popover ${className}`}
       role={role}
       aria-label={label}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onBlur={(e) => {

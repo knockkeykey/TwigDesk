@@ -1609,30 +1609,224 @@
 }
 
 .tab-popover.tab-details {
-  width: min(316px, calc(100vw - 16px));
-  gap: 4px;
-  padding: 12px;
-  pointer-events: none;
+  width: min(296px, calc(100vw - 16px));
+  gap: 8px;
+  padding: 10px;
+  pointer-events: auto;
   color: var(--text-secondary);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   overflow: hidden;
 }
 
 .tab-details > * { flex-shrink: 0; }
-.tab-details strong { color: var(--text-primary); font-size: 13px; font-weight: 600; }
-.tab-details > bdi { font-weight: 600; }
-/* Preserve the entire title. Let long paths and URLs use remaining viewport space. */
-.tab-details-url, .tab-details-path {
-  flex-shrink: 1;
-  min-height: 1.45em;
+
+.tab-details-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tab-details-favicon,
+.tab-details-favicon-fallback {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  flex: none;
+  margin-top: 1.5px;
+}
+
+.tab-details-favicon {
+  object-fit: contain;
+}
+
+.tab-details-favicon-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-hover);
+  color: var(--text-tertiary);
+}
+
+.tab-details-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tab-details-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tab-details-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.tab-details-badge {
+  flex: none;
+  margin-top: 1.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  background: rgba(var(--ws-rgb, 0, 122, 255), 0.12);
+  color: var(--ws-accent, var(--accent-system));
+}
+
+.tab-details-badge.is-custom {
+  background: var(--bg-segmented);
+  color: var(--text-secondary);
+}
+
+.tab-details-original {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tab-details-url-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.tab-details-url-bar:hover {
+  background: var(--bg-segmented);
+  border-color: var(--border-strong);
+}
+
+.tab-details-url-bar:active {
+  transform: scale(0.99);
+}
+
+.tab-details-url-bar:focus-visible {
+  outline: 2px solid var(--ws-accent, var(--accent-system));
+  outline-offset: 1px;
+}
+
+.tab-details-url-bar.is-copied {
+  border-color: rgba(42, 180, 78, 0.35);
+  background: rgba(42, 180, 78, 0.09);
+}
+
+.tab-details-url-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.tab-details-host {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.tab-details-url-rest {
+  color: var(--text-secondary);
+}
+
+.tab-details-copy-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  transition: color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
+}
+
+.tab-details-url-bar:hover .tab-details-copy-icon {
+  color: var(--text-primary);
+}
+
+.tab-details-url-bar.is-copied .tab-details-copy-icon {
+  color: #28a745;
+}
+
+:root[data-theme="dark"] .tab-details-url-bar.is-copied,
+[data-theme="dark"] .tab-details-url-bar.is-copied {
+  border-color: rgba(48, 209, 88, 0.4);
+  background: rgba(48, 209, 88, 0.14);
+}
+
+:root[data-theme="dark"] .tab-details-url-bar.is-copied .tab-details-copy-icon,
+[data-theme="dark"] .tab-details-url-bar.is-copied .tab-details-copy-icon {
+  color: #30d158;
+}
+
+.tab-details-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 0.5px solid var(--border-hairline);
+  padding-top: 7px;
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.tab-details-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.tab-details-note {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
 .tab-details-path {
-  border-top: 1px solid var(--border-hairline);
-  padding-top: 6px;
-  margin-top: 2px;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .popover-divider {

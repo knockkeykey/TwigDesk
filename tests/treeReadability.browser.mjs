@@ -74,7 +74,7 @@ try {
         fits: r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
     });
     assert.ok(tooltip.fits && tooltip.path === 8 && tooltip.text.includes('标签：代码') &&
-      tooltip.text.includes('Ciao1019/ArcMD:') && tooltip.text.includes('https://github.com/'), JSON.stringify(tooltip));
+      tooltip.text.includes('Ciao1019/ArcMD:') && tooltip.text.includes('github.com/Ciao1019/ArcMD'), JSON.stringify(tooltip));
     if (width === 420) {
       assert.ok(await run(() => document.querySelector('#tab-row-108 .tag-pill-emoji-btn img')?.naturalWidth > 0));
       await delay(180);

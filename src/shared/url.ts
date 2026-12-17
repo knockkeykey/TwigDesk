@@ -88,3 +88,41 @@ export function getDomainLabel(rawUrl: string): string {
     return '';
   }
 }
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
+  }
+}
+
+export interface ReadableUrlParts {
+  host: string;
+  rest: string;
+}
+
+/**
+ * Format a URL for compact human-readable display:
+ * - Decodes percent-encoded UTF-8 (e.g. Chinese query terms)
+ * - Highlights clean host (without https://www.) and trims bare trailing slash
+ */
+export function formatReadableUrl(rawUrl: string): ReadableUrlParts {
+  if (!rawUrl) return { host: '', rest: '' };
+  try {
+    const u = new URL(rawUrl);
+    const rawRest = `${u.pathname}${u.search}${u.hash}`;
+    const rest = rawRest === '/' ? '' : safeDecode(rawRest);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      const hostname = u.hostname.replace(/^www\./, '');
+      const host = u.port ? `${hostname}:${u.port}` : hostname;
+      return { host, rest };
+    }
+    if (u.host) {
+      return { host: `${u.protocol}//${u.host}`, rest };
+    }
+    return { host: '', rest: safeDecode(rawUrl) };
+  } catch {
+    return { host: '', rest: safeDecode(rawUrl) };
+  }
+}

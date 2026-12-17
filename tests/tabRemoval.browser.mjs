@@ -69,7 +69,7 @@ const motion = await page.evaluate(() => ({
     x: el.getBoundingClientRect().x, y: el.getBoundingClientRect().y, position: getComputedStyle(el).position,
   })),
 }));
-assert(motion.effects.some(effect => effect.key === 'exit' && effect.duration === 130));
+assert(motion.effects.some(effect => effect.key === 'exit' && effect.duration === 180));
 for (const key of ['tab:2', 'tab:3', 'tab:4', 'tab:20', 'divider:line']) {
   assert(motion.effects.some(effect => effect.key === key), `Movement exists for ${key}`);
   assert(Math.abs(motion.start[key].x - before[key].x) < 0.5 && Math.abs(motion.start[key].y - before[key].y) < 0.5,
@@ -79,6 +79,12 @@ assert(motion.inertGhost);
 assert(motion.ghost.every(ghost => ghost.position === 'absolute' && Math.abs(ghost.x - before['tab:1'].x) < 0.5 &&
   Math.abs(ghost.y - before['tab:1'].y) < 0.5), 'Exit stays at the deleted row, outside document flow');
 await page.evaluate(() => window.motionReview.animations.forEach(({ animation }) => { animation.currentTime = 95; }));
+const duringGhost = await page.evaluate(() => {
+  const el = document.querySelector('.tree-removal-ghost');
+  return { x: el.getBoundingClientRect().x, opacity: Number(getComputedStyle(el).opacity) };
+});
+assert(duringGhost.x > before['tab:1'].x + 20, 'Exit slides out to the right');
+assert(duringGhost.opacity < 0.5, 'Exit fades out while sliding right');
 console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-removal-during.png',
   clip: { x: 0, y: 0, width: 320, height: 440 } }));
 await settle();
