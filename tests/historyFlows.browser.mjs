@@ -1276,3 +1276,40 @@ test('R25 开关两种状态下，新建同级标签和副本都紧跟来源分�
     }
   }
 });
+
+test('R26 未分组虚拟标签的行内和菜单加号均在已有多层树前插入，明确新建同级仍在树后', async t => {
+  const { create, command, click, check, run } = await setup(t);
+  const first = await create('first');
+  const leaf = await create('leaf', null, first);
+  const last = await create('last');
+  const { id: windowId } = await run(() => chrome.windows.getCurrent());
+  const { tabId: parent } = await command('CREATE_VIRTUAL_TAB', {
+    workspaceId: null, windowId,
+    title: '', placement: { mode: 'wrap', tabIds: [first, last] },
+  });
+  const row = '#tab-row-' + parent;
+  const branch = data => rows(data, null).slice(rows(data, null).indexOf(parent));
+  const initial = await check('wrapped tree', data => assert.deepEqual(branch(data), [parent, first, leaf, last]));
+  const expected = [parent, first, leaf, last];
+  async function add(selector, index, sibling = false) {
+    const before = await check('before click');
+    if (selector.startsWith('[role')) await click(row + ' [aria-label="更多操作"]');
+    await click(selector);
+    const result = await check(selector, data => {
+      const added = data.native.filter(tab => !before.tabs[tab.id]);
+      assert.equal(added.length, 1);
+      const [tab] = added;
+      assert.equal(tab.groupId, -1);
+      assert.equal(data.tabs[tab.id].parentTabId, sibling ? null : parent);
+      assert.deepEqual(branch(data), [...expected.slice(0, index), tab.id, ...expected.slice(index)]);
+    });
+    expected.splice(index, 0, branch(result)[index]);
+  }
+  const plus = row + ' .tab-hover-actions button:has(.lucide-plus)';
+  await add(plus, 1);
+  await add(plus, 1);
+  await add('[role="menuitem"]:has(.lucide-plus)', 1);
+  await command('UPDATE_SETTINGS', { settings: { ...initial.settings, newChildFirst: false } });
+  await add(plus, expected.length);
+  await add('[role="menuitem"][aria-keyshortcuts="S"]', expected.length, true);
+});

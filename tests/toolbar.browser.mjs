@@ -64,9 +64,19 @@ try {
   }
 
   await check(defaults);
+  assert.ok(await options.run(() =>
+    !document.body.textContent.includes('修改即时生效') &&
+    !document.querySelector('[aria-label="撤销设置修改"], [aria-label="重做设置修改"]') &&
+    document.querySelector('.opt-status').textContent === ''));
   await screenshot('toolbar-default');
   await click(tile('locate') + ' .toolbar-badge');
   await check(defaults.filter(k => k !== 'locate'));
+  await until(() => options.run(() => {
+    const toast = document.querySelector('.opt-status');
+    const rect = toast.getBoundingClientRect();
+    return toast.textContent === '设置已保存' && rect.height > 0 && rect.bottom <= innerHeight &&
+      rect.top >= 0 && getComputedStyle(toast).pointerEvents === 'none';
+  }), 'visible save notification');
   await screenshot('toolbar-removed');
   await drag('locate', tile('undo'), .2);
   const first = ['locate', ...defaults.filter(k => k !== 'locate')];
@@ -82,9 +92,11 @@ try {
     const rect = menu?.getBoundingClientRect();
     return rect && rect.left >= 0 && rect.right <= innerWidth;
   }), 'New menu inside narrow panel');
-  await click('[aria-label="撤销设置修改"]');
-  await check(first);
-  await click('[aria-label="重做设置修改"]');
+  assert.ok(await options.run(() => [
+    { key: 'z', metaKey: true }, { key: 'z', metaKey: true, shiftKey: true },
+    { key: 'z', ctrlKey: true }, { key: 'y', ctrlKey: true },
+  ].every(keys => document.body.dispatchEvent(new KeyboardEvent('keydown', { ...keys, bubbles: true, cancelable: true })))));
+  await until(() => options.run(() => !document.querySelector('.opt-status').textContent), 'save notification clears', 4000);
   await check(moved);
   await options.cdp('Page.reload');
   await until(() => options.run(() => document.readyState === 'complete' && !!document.querySelector('.toolbar-strip'))
@@ -94,7 +106,7 @@ try {
   await check(moved.filter(k => k !== 'redo'));
   await click(tile('redo') + ' .toolbar-tool');
   await check([...moved.filter(k => k !== 'redo'), 'redo']);
-  console.log('PASS narrow panel menu, undo, redo, reload, drag to stash and click to add');
+  console.log('PASS narrow panel menu, transient save notice, no settings shortcuts, reload, drag to stash and click to add');
   // Mute a silent fixture in this profile to test the conditional restore button.
   const silentTab = await options.run(async () => {
     const tab = await chrome.tabs.create({ url: 'chrome://version/', active: false });

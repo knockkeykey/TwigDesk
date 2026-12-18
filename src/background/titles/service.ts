@@ -69,6 +69,13 @@ export class TitleService {
       this.hits.clear();
       this.measure();
       this.meta = this.damaged ? fresh() : saved.meta;
+      // Older workers persisted one generic error for both interrupted reads and
+      // invalid replies. Keep the pause and queued jobs until the user resumes.
+      if (this.meta.error === 'AI 返回格式异常') {
+        this.meta.error = '';
+        this.meta.progress.paused = true;
+        log('恢复旧版暂停状态', '待处理 ' + this.meta.queue.length + ' · 未发送请求');
+      }
       this.variant = await this.version();
       this.apiKey = (this.state().settings.deepseekApiKey || '').trim();
       this.initialized = true;

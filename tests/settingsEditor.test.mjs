@@ -24,8 +24,8 @@ function setup(write) {
   return { editor, initial, writes, published, notices };
 }
 
-test('edits publish immediately, persist without save, and undo/redo restore all settings', async () => {
-  const { editor, initial, writes, published } = setup();
+test('edits publish immediately and notify only after the write succeeds', async () => {
+  const { editor, initial, writes, published, notices } = setup();
   const next = structuredClone(initial);
   next.theme = 'dark';
   next.dedupEnabled = true;
@@ -34,66 +34,45 @@ test('edits publish immediately, persist without save, and undo/redo restore all
   next.smartGroupRules = [];
   editor.update(next);
   assert.deepEqual(published.at(-1), next);
-  assert.equal(editor.canUndo, true);
-  assert.equal(editor.canRedo, false);
+  assert.deepEqual(notices, []);
   await editor.flush();
-  assert.deepEqual(writes.at(-1), next);
-  editor.undo();
-  assert.deepEqual(editor.current, initial);
-  assert.equal(editor.canRedo, true);
-  await editor.flush();
-  assert.deepEqual(writes.at(-1), initial);
-  editor.redo();
-  await editor.flush();
-  assert.deepEqual(writes.at(-1), next);
+  assert.deepEqual(writes, [next]);
+  assert.deepEqual(notices, ['设置已保存']);
 });
 
-test('rapid edits and undo stay ordered with slow persistence', async () => {
+test('rapid edits stay ordered and notify only for the latest saved settings', async () => {
   let release;
   const blocked = new Promise((resolve) => { release = resolve; });
   let calls = 0;
-  const { editor, initial, writes } = setup(async () => { if (++calls === 1) await blocked; });
+  const { editor, writes, notices } = setup(async () => { if (++calls === 1) await blocked; });
   editor.update({ ...editor.current, theme: 'dark' });
   editor.update({ ...editor.current, dedupEnabled: true });
-  editor.undo();
-  assert.equal(editor.current.theme, 'dark');
-  assert.equal(editor.current.dedupEnabled, initial.dedupEnabled);
   await Promise.resolve();
   assert.equal(calls, 1);
+  assert.deepEqual(notices, []);
   release();
   await editor.flush();
-  assert.deepEqual(writes.map((settings) => [settings.theme, settings.dedupEnabled]), [['dark', false], ['dark', true], ['dark', false]]);
+  assert.deepEqual(writes.map((settings) => [settings.theme, settings.dedupEnabled]), [['dark', false], ['dark', true]]);
+  assert.deepEqual(notices, ['设置已保存']);
 });
 
-test('continuous typing is one undo step; blur or a different field starts another', async () => {
-  const { editor, initial } = setup();
-  for (const value of ['a', 'ab', 'abc']) {
-    editor.update({ ...editor.current, tagRules: editor.current.tagRules.map((rule, i) => i === 0 ? { ...rule, name: value } : rule) }, 'tag-name');
-  }
-  editor.breakGroup();
-  editor.update({ ...editor.current, todoReminderLeadMinutes: 20 }, 'minutes');
-  editor.undo();
-  assert.equal(editor.current.tagRules[0].name, 'abc');
-  editor.undo();
-  assert.deepEqual(editor.current, initial);
-  editor.redo();
-  assert.equal(editor.current.tagRules[0].name, 'abc');
+test('unchanged settings do not write or notify', async () => {
+  const { editor, initial, writes, published, notices } = setup();
+  editor.update(structuredClone(initial));
   await editor.flush();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(published, []);
+  assert.deepEqual(notices, []);
 });
 
-test('no-ops preserve redo, new edits clear redo, and callers cannot mutate snapshots', async () => {
-  const { editor, initial } = setup();
-  const next = structuredClone(initial);
-  next.theme = 'dark';
+test('callers cannot mutate pending settings', async () => {
+  const { editor, initial, writes } = setup();
+  const next = { ...initial, theme: 'dark' };
   editor.update(next);
   next.theme = 'light';
   assert.equal(editor.current.theme, 'dark');
-  editor.undo();
-  editor.update(structuredClone(editor.current));
-  assert.equal(editor.canRedo, true);
-  editor.update({ ...editor.current, dedupEnabled: true });
-  assert.equal(editor.canRedo, false);
   await editor.flush();
+  assert.equal(writes[0].theme, 'dark');
 });
 
 test('failed writes restore the last confirmed snapshot without poisoning future edits', async () => {
@@ -106,7 +85,7 @@ test('failed writes restore the last confirmed snapshot without poisoning future
   editor.update({ ...editor.current, todoReminderLeadMinutes: 30 });
   await editor.flush();
   assert.deepEqual(editor.current, writes.at(-1));
-  assert.equal(editor.canUndo, false);
+  assert.equal(notices.length, 2);
   assert.match(notices.at(-1), /未能生效/);
   fail = false;
   editor.update({ ...editor.current, theme: 'light' });
@@ -125,35 +104,14 @@ test('a later successful full snapshot recovers an earlier failed write', async 
   assert.deepEqual(writes.at(-1), editor.current);
 });
 
-test('restoring defaults is undoable; imported settings clear only local settings history', async () => {
-  const { editor, initial } = setup();
+test('restored settings become the new rollback point without a save notification', async () => {
+  const { editor, notices } = setup(async () => { throw new Error('offline'); });
+  const restored = { ...editor.current, theme: 'light' };
+  editor.replace(restored);
+  assert.deepEqual(editor.current, restored);
+  assert.deepEqual(notices, []);
   editor.update({ ...editor.current, theme: 'dark' });
-  editor.update(initial);
-  editor.undo();
-  assert.equal(editor.current.theme, 'dark');
   await editor.flush();
-  const imported = { ...editor.current, theme: 'light' };
-  editor.replace(imported);
-  assert.deepEqual(editor.current, imported);
-  assert.equal(editor.canUndo, false);
-  assert.equal(editor.canRedo, false);
-});
-
-test('history is bounded to the existing 50-step limit', async () => {
-  const { editor } = setup();
-  for (let i = 1; i <= 60; i++) editor.update({ ...editor.current, todoReminderLeadMinutes: i });
-  let undos = 0;
-  while (editor.canUndo) { editor.undo(); undos++; }
-  assert.equal(undos, 50);
-  assert.equal(editor.current.todoReminderLeadMinutes, 10);
-  await editor.flush();
-});
-
-test('native text undo returning to the original value leaves no empty settings undo step', async () => {
-  const { editor, initial } = setup();
-  editor.update({ ...editor.current, todoReminderLeadMinutes: 25 }, 'minutes');
-  editor.update({ ...editor.current, todoReminderLeadMinutes: initial.todoReminderLeadMinutes }, 'minutes');
-  assert.equal(editor.canUndo, false);
-  assert.deepEqual(editor.current, initial);
-  await editor.flush();
+  assert.deepEqual(editor.current, restored);
+  assert.match(notices[0], /未能生效/);
 });

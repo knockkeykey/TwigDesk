@@ -242,8 +242,34 @@ try {
   await waitFor(root, '精简 · Design');
   const native = await options.run(id => chrome.tabs.get(id), child);
   assert.equal(native.groupId, before.workspaces.find(w => w.id === ws).chromeGroupId);
+  await title('pause');
+  const legacy = await add('Legacy');
+  await until(async () => {
+    const { progress } = await view();
+    return progress.total - progress.done === 1;
+  }, 'queued while paused');
+  await options.run(async () => {
+    const open = indexedDB.open('tabspace-ai-titles-v1');
+    const db = await new Promise(resolve => { open.onsuccess = () => resolve(open.result); });
+    const tx = db.transaction('meta', 'readwrite');
+    const table = tx.objectStore('meta');
+    const get = table.get('state');
+    get.onsuccess = () => table.put({ ...get.result, error: 'AI 返回格式异常' }, 'state');
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
+    db.close();
+  });
   await reloadExtension(browser);
+  await mock();
   options = await browser.page('options.html#ai-titles');
+  const reopened = await browser.page('sidepanel.html');
+  await until(() => reopened.run(() => document.querySelector('.sp-title-progress[role=status]')?.textContent.includes('待处理 1 页')),
+    'legacy error becomes a paused queue');
+  assert.equal((await view()).error, '');
+  assert.equal((await calls()).length, 0);
+  await clickElement(reopened, '.sp-title-progress[role=status] button');
+  await waitFor(legacy, '精简 · Legacy');
+  assert.equal((await calls()).length, 1);
+  console.log('PASS legacy title queue waits for explicit resume after extension reload');
   await waitFor(child, '持久化名称');
   await waitFor(root, '精简 · Design');
   await browser.close();

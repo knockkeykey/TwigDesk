@@ -46,6 +46,9 @@ function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fai
           await onUpdated(interleavedTab.id, { title: interleavedTab.title }, { ...interleavedTab });
         }
         if (eventTiming === 'before') await onCreated(created);
+        if (eventTiming === 'navigation-during-create') {
+          await onNavigationTarget({ tabId: created.id, sourceTabId: 1, url: created.url });
+        }
         return created;
       },
       duplicate: async tabId => {
@@ -347,6 +350,26 @@ test('missing source and refused browser creation do not create a tree entry', a
   assert.equal((await h.message({ type: 'CREATE_SIBLING_TAB', sourceTabId: 1 })).ok, false);
   assert.equal(h.state.tabs[10], undefined);
 });
+
+for (const eventTiming of ['after', 'navigation-during-create']) {
+  test(`virtual plus keeps the first slot through ${eventTiming}`, async () => {
+    const env = setup({ workspaceId: null, eventTiming });
+    const { tabs } = env.h.state;
+    tabs[-2] = { ...tabs[1], tabId: -2, virtual: true, title: '', url: '' };
+    tabs[1].parentTabId = -2;
+    tabs[1].order = 0;
+    tabs[3].parentTabId = -2;
+    const { tabId } = await env.h.message({ type: 'CREATE_CHILD_TAB', parentTabId: -2, virtualEntry: 'row' });
+    if (eventTiming === 'after') {
+      // A provisional native snapshot lost both the virtual parent and its order.
+      tabs[tabId].parentTabId = null;
+      tabs[tabId].order = env.liveTab().index;
+      await env.lateEvent();
+    }
+    assert.equal(tabs[tabId].parentTabId, -2);
+    assert.deepEqual(visibleTabRows(env.h, null), [-2, tabId, 1, 2, 3]);
+  });
+}
 
 for (const eventTiming of ['before', 'after']) {
   test(`ungrouped virtual parent keeps its new child after late native grouping (${eventTiming})`, async () => {

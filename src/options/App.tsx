@@ -20,12 +20,10 @@ import {
   MessageSquarePlus,
   Monitor,
   Moon,
-  Redo2,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Tag,
-  Undo2,
   Upload,
 } from 'lucide-react';
 import { fetchAppState, sendMessage } from '../shared/runtime';
@@ -80,6 +78,7 @@ export const App: React.FC = () => {
     () => categoryFromHash(window.location.hash) ?? 'general'
   );
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState('');
   const [sidePanelSettingsError, setSidePanelSettingsError] = useState(false);
   const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
@@ -97,8 +96,6 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editor = useRef<SettingsEditor | null>(null);
   const statusTimer = useRef<ReturnType<typeof setTimeout>>();
-  const undoShortcut = navigator.platform.includes('Mac') ? '⌘Z' : 'Ctrl+Z';
-  const redoShortcut = navigator.platform.includes('Mac') ? '⇧⌘Z' : 'Ctrl+Shift+Z';
 
   useEffect(() => {
     const updateHash = () => {
@@ -113,7 +110,7 @@ export const App: React.FC = () => {
   const flashStatus = (message: string, duration = 2400) => {
     clearTimeout(statusTimer.current);
     setStatus(message);
-    if (duration > 0) statusTimer.current = setTimeout(() => setStatus(''), duration);
+    statusTimer.current = setTimeout(() => setStatus(''), duration);
   };
 
   useEffect(() => {
@@ -142,23 +139,6 @@ export const App: React.FC = () => {
       clearTimeout(statusTimer.current);
     };
   }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (activeTab !== 'settings') return;
-      if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return;
-      const key = event.key.toLowerCase();
-      const action = key === 'z' ? (event.shiftKey ? 'redo' : 'undo')
-        : !event.metaKey && key === 'y' ? 'redo' : null;
-      if (!action) return;
-      event.preventDefault();
-      editor.current?.[action]();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab]);
 
   useEffect(() => {
     if (!settings || activeTab !== 'settings') return;
@@ -195,8 +175,8 @@ export const App: React.FC = () => {
     }
   };
 
-  const changeSettings = (next: Settings, group?: string) => {
-    editor.current?.update(next, group);
+  const changeSettings = (next: Settings) => {
+    editor.current?.update(next);
   };
 
   // ==================== Tag Rule Helpers ====================
@@ -206,8 +186,7 @@ export const App: React.FC = () => {
     changeSettings({
       ...settings,
       tagRules: settings.tagRules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    }, ['name', 'urlPattern', 'domSelector', 'domTextPattern'].includes(Object.keys(patch)[0])
-      ? `tag:${id}:${Object.keys(patch)[0]}` : undefined);
+    });
   };
 
   const addRule = (): string => {
@@ -267,7 +246,7 @@ export const App: React.FC = () => {
     changeSettings({
       ...settings,
       smartGroupRules: settings.smartGroupRules.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-    }, 'name' in patch ? `group:${id}:name` : undefined);
+    });
   };
 
   const toggleSmartGroupTag = (groupId: string, tagRuleId: string) => {
@@ -313,6 +292,18 @@ export const App: React.FC = () => {
 
   // ==================== Export / Import ====================
 
+  const showBackupStatus = (message: string, duration = 0) => {
+    // Keep persistent warnings next to the backup controls so they never cover the page.
+    if (duration) {
+      setBackupNotice('');
+      flashStatus(message, duration);
+    } else {
+      clearTimeout(statusTimer.current);
+      setStatus('');
+      setBackupNotice(message);
+    }
+  };
+
   const handleExport = async () => {
     try {
       await editor.current?.flush();
@@ -326,8 +317,8 @@ export const App: React.FC = () => {
       a.download = `tabspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      flashStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
-    } catch (error) { flashStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`, 0); }
+      showBackupStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
+    } catch (error) { showBackupStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`); }
   };
 
   const importPoints = async (normalized: ImportPoints) => {
@@ -343,9 +334,9 @@ export const App: React.FC = () => {
       });
       if (!res?.ok) throw new Error(res?.error || '备份导入失败');
       setPendingImport(null);
-      flashStatus(res.titlesUnavailable ? '工作区备份导入成功，但 AI 标题未能导入' : `备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
+      showBackupStatus(res.titlesUnavailable ? '工作区备份导入成功，但 AI 标题未能导入' : `备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
     } catch (error) {
-      flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`, 0);
+      showBackupStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`);
     } finally {
       if (stagedIds.length) try {
         const res = await sendMessage<{ ok: boolean; titlesUnavailable?: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
@@ -361,6 +352,7 @@ export const App: React.FC = () => {
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.target, file = input.files?.[0];
     if (!file || importBusy) return;
+    setBackupNotice('');
     try {
       const normalized = await normalizeSnapshotBackup(JSON.parse(await file.text()));
       const list = await sendMessage<SnapshotList & { ok: boolean; error?: string }>({ type: 'LIST_SNAPSHOTS' });
@@ -373,7 +365,7 @@ export const App: React.FC = () => {
         setPendingImport({ data: { ...normalized, snapshots: incoming }, capacity });
       } else await importPoints(normalized);
     } catch (error) {
-      flashStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`, 0);
+      showBackupStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`);
     } finally { input.value = ''; }
   };
 
@@ -413,37 +405,10 @@ export const App: React.FC = () => {
   ];
 
   return (
-    <div className="opt-shell" onBlurCapture={() => editor.current?.breakGroup()}>
+    <div className="opt-shell">
       <div className="opt-container">
         <StorageNotice />
-        <header className="opt-header">
-          <h1 className="opt-title">TabSpace 设置</h1>
-          <div className="opt-history" hidden={activeTab !== 'settings'}>
-            <span className="opt-status" role="status" aria-live="polite">{status || '修改即时生效'}</span>
-            <button
-              type="button"
-              className="btn-secondary"
-              aria-label="撤销设置修改"
-              title={`撤销设置修改（${undoShortcut}）`}
-              disabled={!editor.current?.canUndo}
-              onClick={() => editor.current?.undo()}
-            >
-              <Undo2 size={14} />
-              撤销 <kbd>{undoShortcut}</kbd>
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              aria-label="重做设置修改"
-              title={`重做设置修改（${redoShortcut}）`}
-              disabled={!editor.current?.canRedo}
-              onClick={() => editor.current?.redo()}
-            >
-              <Redo2 size={14} />
-              重做 <kbd>{redoShortcut}</kbd>
-            </button>
-          </div>
-        </header>
+        <h1 className="opt-title">TabSpace 设置</h1>
 
         <nav className="opt-tabs" role="tablist" aria-label="设置与反馈"
           onKeyDown={event => {
@@ -481,6 +446,7 @@ export const App: React.FC = () => {
             hidden={activeTab !== 'settings'}
             tabIndex={0}
           >
+            <div className="opt-status" role="status">{status}</div>
             <div className="opt-layout">
               {/* Left Category Navigation */}
               <aside className="opt-sidebar" aria-label="设置分类">
@@ -724,7 +690,7 @@ export const App: React.FC = () => {
                               changeSettings({
                                 ...settings,
                                 todoReminderLeadMinutes: Math.max(1, Number(e.target.value) || 15),
-                              }, 'reminder-minutes')
+                              })
                             }
                           />
                           <span className="opt-unit-label">分钟前</span>
@@ -862,10 +828,7 @@ export const App: React.FC = () => {
                               value={settings.deepseekApiKey ?? ''}
                               onChange={(e) => {
                                 setDeepseekTestResult(null);
-                                changeSettings(
-                                  { ...settings, deepseekApiKey: e.target.value },
-                                  'deepseekApiKey'
-                                );
+                                changeSettings({ ...settings, deepseekApiKey: e.target.value });
                               }}
                             />
                             <button
@@ -939,7 +902,7 @@ export const App: React.FC = () => {
                           <div className="opt-row-desc">用逗号分隔域名，包含子域名。仅作用于 AI 整理与清扫。</div>
                         </div>
                         <input className="ai-key-input ai-exclusions" aria-label="排除网站" placeholder="mail.example.com, bank.example.com"
-                          value={settings.aiExcludedSites ?? ''} onChange={e => changeSettings({ ...settings, aiExcludedSites: e.target.value }, 'aiExcludedSites')} />
+                          value={settings.aiExcludedSites ?? ''} onChange={e => changeSettings({ ...settings, aiExcludedSites: e.target.value })} />
                       </div>
                       <div className="opt-row">
                         <div>
@@ -1007,6 +970,7 @@ export const App: React.FC = () => {
                         </div>
                       </div>
                     </div>
+                    {backupNotice && !pendingImport && <p className="snapshot-error" role="alert">{backupNotice}</p>}
                   </section>
                 </div>
 
@@ -1054,8 +1018,8 @@ export const App: React.FC = () => {
                     </label>
                   ))}
                 </div>
-                {status.startsWith('备份导入失败') && (
-                  <p className="snapshot-error" role="alert">{status}</p>
+                {backupNotice.startsWith('备份导入失败') && (
+                  <p className="snapshot-error" role="alert">{backupNotice}</p>
                 )}
                 <footer className="snapshot-dialog-foot">
                   <span>

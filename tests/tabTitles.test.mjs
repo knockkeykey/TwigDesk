@@ -259,6 +259,35 @@ test('failed completions have distinct safe reasons and never commit truncated t
   }
 });
 
+test('a timeout while reading the response body is retryable, not a format error', async t => {
+  let expire;
+  t.mock.method(globalThis, 'setTimeout', callback => { expire = callback; });
+  t.mock.method(globalThis, 'fetch', async (_, { signal }) => ({
+    ok: true, status: 200,
+    json: async () => { expire(); signal.throwIfAborted(); },
+  }));
+  await assert.rejects(api.requestTitles([{ title: 'One' }], titleConfig(), 'test', new AbortController().signal),
+    { message: 'AI 请求超时', retry: true });
+});
+
+test('a legacy format error stays paused on wake without reporting a fresh failure', async t => {
+  const h = harness(t);
+  await h.start({ limit: 1 });
+  await h.run('pause');
+  h.db.meta.error = 'AI 返回格式异常';
+  const wake = h.create();
+  t.after(() => wake.abort());
+  const initial = await wake.command({ kind: 'view' });
+  assert.equal(initial.error, '');
+  assert.equal(initial.progress.paused, true);
+  assert.equal(h.db.meta.error, '');
+  assert.equal(h.db.meta.queue.length, 1);
+  assert.equal(h.requests.length, 0);
+  await wake.command({ kind: 'resume' });
+  await wait(() => h.db.records.size === 1);
+  assert.equal(h.requests.length, 1);
+});
+
 test('retry transient errors twice, pause and preserve the pending task until resumed', async t => {
   const h = harness(t, 1, (pages, n) => n <= 3 ? new Response('', { status: 503 }) : reply(pages));
   await h.start({ limit: 1 });
@@ -270,6 +299,7 @@ test('retry transient errors twice, pause and preserve the pending task until re
   t.after(() => wake.abort());
   const initial = await wake.command({ kind: 'view' });
   assert.ok(initial.progress.paused);
+  assert.match(initial.error, /503/);
   await wake.command({ kind: 'resume' });
   await wait(() => h.db.records.size === 1);
   assert.equal(h.db.meta.queue.length, 0);

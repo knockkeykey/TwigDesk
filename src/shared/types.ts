@@ -446,7 +446,7 @@ export type RuntimeMessage = (
   | { type: 'CREATE_SIBLING_TAB'; sourceTabId: number }
   | ({ type: 'CREATE_VIRTUAL_TAB' } & import('./virtualTabs').VirtualCreation)
   | { type: 'RENAME_VIRTUAL_TAB'; tabId: number; title: string }
-  | { type: 'CREATE_CHILD_TAB'; parentTabId: number }
+  | { type: 'CREATE_CHILD_TAB'; parentTabId: number; virtualEntry?: 'row' | 'menu' }
   | { type: 'DUPLICATE_TAB'; tabId: number }
   | { type: 'SET_TAB_POSITION_PINNED'; tabId: number; pinned: boolean }
   | { type: 'CLOSE_TAB'; tabId: number; includeSubtree?: boolean }

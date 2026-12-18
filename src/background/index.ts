@@ -152,7 +152,7 @@ let recoveringWorkspaceTabs = false;
 const internalGroupOps = new Set<number>();
 let internalGroupCreateDepth = 0;
 const internalGroupingTabs = new Map<number, { workspaceId: string | null; token: symbol; active: boolean }>();
-const pendingChildParentMap = new Map<number, { workspaceId: string | null; parentTabId: number | null; createdFrom?: TabNode['createdFrom'] }>();
+const pendingChildParentMap = new Map<number, Pick<TabNode, 'workspaceId' | 'parentTabId' | 'createdFrom' | 'order'>>();
 const explicitlyClosingTabs = new Set<number>();
 const dedupClosingTabs = new Set<number>();
 const dedupReturnWindows = new Set<number>();
@@ -2829,9 +2829,13 @@ async function onTabCreated(tab: chrome.tabs.Tab): Promise<void> {
   const pending = pendingChildParentMap.get(tab.id);
   logEvent('浏览器创建标签', locationOf(state, tab.id));
   if (pending) {
+    // The explicit destination also wins over a navigation source queued during tabs.create.
+    deferredNavigationSources.delete(tab.id);
     pendingChildParentMap.delete(tab.id);
     if (state.tabs[tab.id]?.createdFrom || state.tabs[tab.id]?.parentTabId === pending.parentTabId) return;
     const node = tabFromChrome(tab, undefined, pending.workspaceId, pending.parentTabId, false);
+    // Native indices cannot encode the saved slot under a virtual parent.
+    node.order = pending.order;
     node.createdFrom = pending.createdFrom;
     state.tabs[tab.id] = node;
     if (pending.workspaceId) {
@@ -4023,6 +4027,11 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       const sibling = msg.type === 'CREATE_SIBLING_TAB';
       const parentTabId = sibling ? source.parentTabId : source.tabId;
       const first = !sibling && state.settings.newChildFirst !== false;
+      if (source.virtual) {
+        const entry = msg.type === 'CREATE_CHILD_TAB' && msg.virtualEntry;
+        trace.detail = sibling ? '虚拟标签同级' :
+          [entry === 'row' ? '虚拟行加号' : entry === 'menu' ? '虚拟菜单加号' : '虚拟子页', first ? '首位' : '末尾'].join(' · ');
+      }
       try {
         const browserTabs = await chrome.tabs.query({ windowId: source.windowId });
         let index: number | undefined;
@@ -4037,22 +4046,19 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         }
         const created = await chrome.tabs.create({ windowId: source.windowId, index, active: true });
         if (created.id === undefined) return trace.reject('未返回新标签');
-        const context = {
-          workspaceId: source.workspaceId,
-          parentTabId,
-          createdFrom: sibling ? { tabId: source.tabId, title: source.title || source.url || '新标签页' } : undefined,
-        };
-        pendingChildParentMap.set(created.id, context);
-        // onCreated may run before or after the create promise resolves.
-        setTimeout(() => pendingChildParentMap.delete(created.id!), 5000);
         const node = tabFromChrome(created, state.tabs[created.id], source.workspaceId, parentTabId, false);
-        node.createdFrom = context.createdFrom;
+        node.createdFrom = sibling ? { tabId: source.tabId, title: source.title || source.url || '新标签页' } : undefined;
         state.tabs[created.id] = node;
         if (sibling) placeNewSibling(state, node, source.tabId);
         else {
           node.order = newSiblingOrder(state.tabs, node, first);
           if (state.tabs[source.tabId]) state.tabs[source.tabId].collapsed = false;
         }
+        // A delayed onCreated must restore the same parent and order as the original request.
+        pendingChildParentMap.set(created.id, {
+          workspaceId: node.workspaceId, parentTabId, createdFrom: node.createdFrom, order: node.order,
+        });
+        setTimeout(() => pendingChildParentMap.delete(created.id!), 5000);
         if (source.workspaceId) {
           const ws = findWorkspaceById(source.workspaceId);
           if (ws) {

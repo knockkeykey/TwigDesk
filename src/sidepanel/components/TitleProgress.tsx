@@ -35,7 +35,8 @@ export function TitleProgress({ view, run, hasKey, settings, error }: {
   if (p.total < 2 && !p.paused) return null;
   const limited = view.config.limit > 0 && view.usage.charged >= view.config.limit;
   return <div className="sp-title-progress" role="status">
-    <span>{p.paused ? '已暂停' : limited ? '今日自动额度已用完' : '正在精简标题'}　{p.done} / {p.total}</span>
+    <span>{p.paused ? `标题精简已暂停，待处理 ${p.total - p.done} 页` :
+      `${limited ? '今日自动额度已用完' : '正在精简标题'}　${p.done} / ${p.total}`}</span>
     <button onClick={() => void run({ kind: p.paused ? 'resume' : 'pause' })}>{p.paused ? '继续' : '暂停'}</button>
     <button onClick={() => void run({ kind: 'cancel' })}>取消</button>
     <progress value={p.done} max={p.total} />

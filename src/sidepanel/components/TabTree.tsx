@@ -3,6 +3,7 @@ import {
   ChevronRight, Sparkles, RotateCcw, RectangleHorizontal,
   Copy,
   CornerDownRight,
+  Rows2,
   Globe,
   Link2,
   Loader2,
@@ -753,6 +754,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
       setSelected([]);
       if (dividerTarget) void addVirtualTab(dividerTarget, onShowToast, { mode: 'wrap', tabIds: group });
     };
+    const createChild = (entry: 'row' | 'menu') => {
+      void sendMessage({ type: 'CREATE_CHILD_TAB', parentTabId: node.tabId,
+        ...(node.virtual ? { virtualEntry: entry } : {}) });
+    };
     const descendantCount = counts?.get(node.tabId) ?? 0;
     const closeTab = (includeSubtree: boolean) => {
       if (node.virtual && includeSubtree && hasChildren &&
@@ -1026,8 +1031,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
           <div className="tab-hover-actions" onClick={(e) => e.stopPropagation()} onDragStart={(e) => e.preventDefault()}>
             <div className="tab-hover-actions-inner">
-              {node.virtual && <button className="icon-btn icon-btn-sm" title="新建子标签页" aria-label="新建子标签页"
-                onClick={() => sendMessage({ type: 'CREATE_CHILD_TAB', parentTabId: node.tabId })}>
+              {node.virtual && <button type="button" className="icon-btn icon-btn-sm" title="在此虚拟标签下新建子标签页" aria-label="新建子标签页"
+                onClick={() => createChild('row')}>
                 <Plus size={13} />
               </button>}
               {!displayedEmoji && (node.virtual || inlineActionsTabId !== node.tabId) && (
@@ -1114,16 +1119,16 @@ export const TabTree: React.FC<TabTreeProps> = ({
             <TabPopover anchor={popoverAnchor} role="menu" label="标签页操作"
               actionMenu onClose={closeMenu}
               extraShortcuts={menu.source === 'more' ? { E: () => openEmojiPicker(node.tabId, popoverAnchor) } : undefined}>
-              <button className="popover-item" role="menuitem" aria-keyshortcuts="S" onClick={() => {
-                closeMenu();
-                popoverAnchor.focus();
-                sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId });
-              }}><Plus size={13} />新建同级标签页<kbd className="tab-menu-shortcut" aria-hidden="true">S</kbd></button>
-              <button className="popover-item" role="menuitem" aria-keyshortcuts="C" onClick={() => {
-                closeMenu();
-                popoverAnchor.focus();
-                sendMessage({ type: 'CREATE_CHILD_TAB', parentTabId: node.tabId });
-              }}><CornerDownRight size={13} />新建子标签页<kbd className="tab-menu-shortcut" aria-hidden="true">C</kbd></button>
+              {(node.virtual ? ['C', 'S'] : ['S', 'C']).map(key => {
+                const child = key === 'C';
+                const Icon = node.virtual ? (child ? Plus : Rows2) : (child ? CornerDownRight : Plus);
+                return <button key={key} className="popover-item" role="menuitem" aria-keyshortcuts={key} onClick={() => {
+                  closeMenu();
+                  popoverAnchor.focus();
+                  if (child) createChild('menu');
+                  else void sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId });
+                }}><Icon size={13} />{child ? '新建子标签页' : '新建同级标签页'}<kbd className="tab-menu-shortcut" aria-hidden="true">{key}</kbd></button>;
+              })}
               {node.virtual && <button className="popover-item" role="menuitem" onClick={() => {
                 closeMenu(); setRenaming(node.tabId);
               }}><Pencil size={13} />重命名虚拟标签页</button>}
