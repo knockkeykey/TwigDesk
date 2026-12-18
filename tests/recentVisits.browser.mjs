@@ -281,10 +281,25 @@ try {
   await docked.cdp('Emulation.setEmulatedMedia', { features: [] });
   await checkReturn(2);
   await capture('docked', docked);
-  const pointer = await docked.run(sel => {
-    const box = document.querySelector(sel).getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  }, marker(d, 1));
+  // Clearing emulated metrics can leave the previous SVG geometry for one resize frame.
+  // Aim only once the actual pointer target stays aligned with its row.
+  let previous;
+  const pointer = await until(async () => {
+    const point = await docked.run((sel, id) => {
+      const button = document.querySelector(sel);
+      const row = document.getElementById('tab-row-' + id);
+      if (!button || !row) return null;
+      const box = button.getBoundingClientRect();
+      const anchor = row.getBoundingClientRect();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      if (Math.abs(y - anchor.y - anchor.height / 2) > 1 ||
+          !button.contains(document.elementFromPoint(x, y))) return null;
+      return { x, y };
+    }, '.visit-point' + marker(d, 1), d);
+    const stable = point && previous?.x === point.x && previous.y === point.y;
+    previous = point;
+    return stable && point;
+  }, 'stable previous-visit hit area after resizing');
   await docked.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pointer });
   await onPanel('.visit-tip');
   assert.match(await docked.run(() => document.querySelector('.visit-tip').textContent), /^上次访问/);

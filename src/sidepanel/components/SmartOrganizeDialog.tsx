@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronRight, Folder, X, Zap } from 'lucide-react';
 import type { SmartOrganizeGroup } from '../../shared/smartOrganize';
 import type { TabNode } from '../../shared/types';
+import { Collapsible } from '../../shared/Collapsible';
 import { TabFavicon } from '../../shared/TabFavicon';
 import { getDomainLabel } from '../../shared/url';
 
@@ -39,84 +40,102 @@ export function SmartOrganizeDialog({ plan, tabsById, windowLabel, onClose, onCo
     setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const renderTabItem = (group: SmartOrganizeGroup, tab: SmartOrganizeGroup['tabs'][number]) => {
+    const displayTitle = formatPreviewTabTitle(tab.title, tab.url);
+    const domain = getDomainLabel(tab.url);
+    const showDomain =
+      group.reason === 'rule' &&
+      Boolean(domain) &&
+      domain.toLowerCase() !== group.name.toLowerCase();
+    const favIconUrl = tabsById?.[tab.tabId]?.favIconUrl;
+    const tooltip = tab.title && tab.url ? `${tab.title}\n${tab.url}` : (tab.title || tab.url);
+    return (
+      <li key={tab.tabId} className="smart-preview-tab" title={tooltip}>
+        <TabFavicon pageUrl={tab.url} src={favIconUrl} className="smart-preview-favicon" size={15} />
+        <span className="smart-preview-tab-title">{displayTitle}</span>
+        {showDomain && <span className="smart-preview-tab-domain">{domain}</span>}
+      </li>
+    );
+  };
+
   return (
-    <dialog ref={dialog} className="smart-dialog smart-organize-dialog" aria-labelledby="smart-dialog-title" aria-describedby="smart-dialog-summary"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    <dialog
+      ref={dialog}
+      className="smart-dialog smart-organize-dialog"
+      aria-labelledby="smart-dialog-title"
+      aria-describedby="smart-dialog-summary"
+      onClick={(event) => {
+        if (event.target === dialog.current) onClose();
+      }}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+    >
       <div className="smart-dialog-header">
-        <h2 id="smart-dialog-title">整理未分组标签页</h2>
-        <button className="icon-btn" aria-label="关闭" onClick={onClose}><X size={16} /></button>
+        <div className="dialog-title-stack">
+          <h2 id="smart-dialog-title" className="dialog-title-with-icon">
+            <Zap size={14} className="dialog-title-icon" aria-hidden="true" />
+            整理未分组标签页
+          </h2>
+          <p id="smart-dialog-summary" className="smart-dialog-summary">
+            {windowLabel && <span className="smart-dialog-window-badge">{windowLabel}</span>}
+            <span>新建 {plan.length} 个工作区，移入 {tabCount} 个标签页</span>
+          </p>
+        </div>
+        <button className="icon-btn icon-btn-sm" aria-label="关闭" onClick={onClose}><X size={14} /></button>
       </div>
       <div className="smart-dialog-body">
-        <p id="smart-dialog-summary" className="smart-dialog-summary">
-          {windowLabel && <span className="smart-dialog-window-badge">{windowLabel}</span>}
-          <span>新建 {plan.length} 个工作区，移入 {tabCount} 个标签页</span>
-        </p>
         <div className="smart-preview-groups">
           {plan.map((group) => {
             const groupKey = `${group.windowId}-${group.reason}-${group.name}`;
             const expanded = Boolean(expandedKeys[groupKey]);
-            const hiddenCount = Math.max(0, group.tabs.length - PREVIEW_LIMIT);
-            const visibleTabs = expanded || hiddenCount === 0
-              ? group.tabs
-              : group.tabs.slice(0, PREVIEW_LIMIT);
+            const initialTabs = group.tabs.slice(0, PREVIEW_LIMIT);
+            const extraTabs = group.tabs.slice(PREVIEW_LIMIT);
+            const hiddenCount = extraTabs.length;
 
             return (
               <section key={group.tabs[0].tabId} className="smart-preview-group">
                 <div className="smart-preview-group-head">
                   <div className="smart-preview-group-title">
+                    <Folder size={13} className="smart-preview-folder-icon" aria-hidden="true" />
                     <h3 title={group.name}>{group.name}</h3>
-                    <span className="smart-preview-reason">
+                    <span className={`smart-preview-reason ${group.reason === 'rule' ? 'is-rule' : 'is-domain'}`}>
                       {group.reason === 'rule' ? '规则' : '同域名'}
                     </span>
                   </div>
-                  <span className="smart-preview-count">{group.tabs.length} 个</span>
+                  <span className="smart-preview-count">{group.tabs.length}</span>
                 </div>
-                <ul className="smart-preview-tabs">
-                  {visibleTabs.map((tab) => {
-                    const displayTitle = formatPreviewTabTitle(tab.title, tab.url);
-                    const domain = getDomainLabel(tab.url);
-                    const showDomain =
-                      group.reason === 'rule' &&
-                      Boolean(domain) &&
-                      domain.toLowerCase() !== group.name.toLowerCase();
-                    const favIconUrl = tabsById?.[tab.tabId]?.favIconUrl;
-                    const tooltip = tab.title && tab.url ? `${tab.title}\n${tab.url}` : (tab.title || tab.url);
-                    return (
-                      <li key={tab.tabId} className="smart-preview-tab" title={tooltip}>
-                        <TabFavicon src={favIconUrl} className="smart-preview-favicon" size={14} />
-                        <span className="smart-preview-tab-title">{displayTitle}</span>
-                        {showDomain && <span className="smart-preview-tab-domain">{domain}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {hiddenCount > 0 && (
-                  <button
-                    type="button"
-                    className="smart-preview-more"
-                    onClick={() => toggleGroup(groupKey)}
-                  >
-                    {expanded ? (
-                      <>
-                        <ChevronUp size={12} />
-                        收起
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown size={12} />
-                        展开其余 {hiddenCount} 个
-                      </>
-                    )}
-                  </button>
-                )}
+                <div className="smart-preview-list-card">
+                  <ul className="smart-preview-tabs">
+                    {initialTabs.map((tab) => renderTabItem(group, tab))}
+                  </ul>
+                  {hiddenCount > 0 && (
+                    <>
+                      <Collapsible open={expanded}>
+                        <ul className="smart-preview-tabs smart-preview-tabs-extra">
+                          {extraTabs.map((tab) => renderTabItem(group, tab))}
+                        </ul>
+                      </Collapsible>
+                      <button
+                        type="button"
+                        className="smart-preview-more"
+                        aria-expanded={expanded}
+                        onClick={() => toggleGroup(groupKey)}
+                      >
+                        <span className="disclosure-chevron" data-open={expanded ? 'true' : 'false'}>
+                          <ChevronRight size={12} />
+                        </span>
+                        <span>{expanded ? '收起' : `展开其余 ${hiddenCount} 个`}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </section>
             );
           })}
         </div>
       </div>
-      <div className="smart-dialog-footer">
-        <button className="smart-dialog-button" autoFocus onClick={onClose}>取消</button>
-        <button className="smart-dialog-button smart-dialog-confirm" onClick={onConfirm}>确认整理</button>
+      <div className="smart-dialog-footer ws-dialog-footer">
+        <button type="button" className="smart-dialog-button ws-dialog-btn-ghost" autoFocus onClick={onClose}>取消</button>
+        <button type="button" className="smart-dialog-button smart-dialog-confirm" onClick={onConfirm}>确认整理</button>
       </div>
     </dialog>
   );

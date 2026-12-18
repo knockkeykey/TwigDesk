@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { prefersReducedMotion } from '../../shared/motion';
 import { WorkspaceFolder } from './WorkspaceFolder';
+import { workspaceInset } from './WorkspacePanel';
 import { WorkspaceNameInput } from './WorkspaceMoreButton';
 
 interface Props {
@@ -16,11 +17,69 @@ interface Props {
   onFinish: (name: string) => void;
 }
 
-function pinnedCard(target: HTMLElement) {
+function panelCard(target: HTMLElement) {
   const card = target.closest('section');
   const panel = card?.parentElement;
-  if (!card || !panel?.matches('.sp-content') || card.offsetTop >= panel.scrollTop) return;
+  if (!card || !panel?.matches('.sp-content')) return;
   return { panel, card };
+}
+
+function pinnedCard(target: HTMLElement) {
+  const item = panelCard(target);
+  if (item && item.card.offsetTop < item.panel.scrollTop) return item;
+}
+
+function followToggle(target: HTMLElement, expanding: boolean) {
+  const item = panelCard(target);
+  if (!item) return;
+  const { panel, card } = item;
+  const start = card.offsetTop - panel.scrollTop;
+  let destination: number | undefined;
+  let initialProgress = 0;
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart', 'click']) {
+    window.addEventListener(event, stop, { capture: true, passive: true, signal: controller.signal });
+  }
+
+  // Bound the wait if the background update fails to arrive.
+  const deadline = performance.now() + 1500;
+  function follow() {
+    if (controller.signal.aborted) return;
+    if (!card.isConnected || (destination === undefined && performance.now() > deadline)) return stop();
+    if (target.ariaExpanded !== String(expanding)) {
+      if (destination !== undefined) return stop();
+      requestAnimationFrame(follow);
+      return;
+    }
+    const body = card.querySelector<HTMLElement>(':scope > .workspace-panel');
+    if (!body?.firstElementChild) return stop();
+    const current = body.getAnimations()[0]?.effect?.getComputedTiming().progress ?? (expanding ? 1 : 0);
+    const progress = expanding ? current : 1 - current;
+    if (destination === undefined) {
+      initialProgress = progress;
+      const extra = (expanding ? body.firstElementChild.scrollHeight : 0) - body.offsetHeight;
+      const minTop = card.offsetTop + panel.clientHeight - panel.scrollHeight - extra;
+      if (expanding) {
+        // Don't move a fully visible card or aim past the scroll limit.
+        const spare = panel.clientHeight - card.offsetHeight - extra;
+        const inset = Math.max(workspaceInset, Math.min(panel.clientHeight / 5, spare / 3));
+        const top = start + workspaceInset <= spare ? start : Math.min(start, inset);
+        destination = Math.max(0, minTop, top);
+      } else {
+        // Near the end of the list, ease back to the new scroll limit
+        // instead of waiting for the browser to clamp scrollTop mid-fold.
+        destination = Math.max(start, Math.min(card.offsetTop, minTop));
+        if (destination === start) return stop();
+      }
+    }
+    // Follow the same eased timeline, including reversals and cards closing above us.
+    const travel = initialProgress >= 1 ? 1 : (progress - initialProgress) / (1 - initialProgress);
+    panel.scrollTop = card.offsetTop - (start + (destination - start) * travel);
+    if (progress >= 1) return stop();
+    requestAnimationFrame(follow);
+  }
+  requestAnimationFrame(follow);
 }
 
 function returnToStart(target: HTMLElement, smooth: boolean) {
@@ -48,8 +107,11 @@ export function WorkspaceHeading({
         aria-label={collapsed ? '展开工作区' : '折叠工作区'}
         onClick={event => {
           cancelClick();
-          // Anchor the card before the collapsing body shrinks below the scroll offset.
-          if (!collapsed && !searching) returnToStart(event.currentTarget, false);
+          if (!searching) {
+            // Anchor the card before the collapsing body shrinks below the scroll offset.
+            if (!collapsed) returnToStart(event.currentTarget, false);
+            followToggle(event.currentTarget, collapsed);
+          }
           onToggle();
         }}
       >

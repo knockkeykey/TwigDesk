@@ -5,16 +5,14 @@ import { addVirtualTab } from './VirtualTabEditor';
 import { hasTodoData, workspaceTodoView } from '../../shared/workspaceTodos';
 import { realTabCount } from '../../shared/virtualTabs';
 import { WorkspaceMoreButton } from './WorkspaceMoreButton';
-import { Collapsible } from '../../shared/Collapsible';
+import { WorkspacePanel } from './WorkspacePanel';
 import { usePresence } from '../../shared/motion';
 import { sendMessage } from '../../shared/runtime';
 import { buildWorkspaceRootRows } from '../../shared/tree';
 import type {
-  AiOrganizeSection,
   TabNode,
   Workspace,
 } from '../../shared/types';
-import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabTree } from './TabTree';
 import { TodoList } from './TodoList';
 import { OrganizeButton } from './OrganizeButton';
@@ -49,10 +47,6 @@ interface WorkspaceCardProps {
   onDragStartDivider: (workspaceId: string, dividerId: string) => void;
   onDragEndDivider: () => void;
   onCreateTab: () => void;
-  hasDeepSeekKey?: boolean;
-  useAiOrganize?: boolean;
-  onToggleUseAiOrganize?: (next: boolean) => void;
-  onOpenAiSettings?: () => void;
   onShowToast: (text: string) => void;
 }
 
@@ -86,18 +80,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   onDragStartDivider,
   onDragEndDivider,
   onCreateTab,
-  hasDeepSeekKey = false,
-  useAiOrganize = false,
-  onToggleUseAiOrganize,
-  onOpenAiSettings,
   onShowToast,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [aiDialogOpen, setAiDialogOpen] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiApplying, setAiApplying] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiSections, setAiSections] = useState<AiOrganizeSection[] | null>(null);
   const [confirmDissolve, setConfirmDissolve] = useState(false);
   const dissolvePresence = usePresence(confirmDissolve, 130);
   const [dissolveCloseTabs, setDissolveCloseTabs] = useState(true);
@@ -142,67 +127,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     }
   };
 
-  const requestAiPreview = async () => {
-    setAiDialogOpen(true);
-    setAiLoading(true);
-    setAiError(null);
-    setAiSections(null);
-    try {
-      const res = await sendMessage<{
-        ok: boolean;
-        sections?: AiOrganizeSection[];
-        error?: string;
-        needsApiKey?: boolean;
-      }>({
-        type: 'PREVIEW_AI_ORGANIZE_WORKSPACE',
-        workspaceId: workspace.id,
-      });
-      if (res?.needsApiKey) {
-        setAiDialogOpen(false);
-        onShowToast('请先在设置中填写 DeepSeek API Key');
-        onOpenAiSettings?.();
-        return;
-      }
-      if (!res?.ok || !res.sections) {
-        setAiError(res?.error || 'AI 整理失败，请稍后重试');
-        return;
-      }
-      setAiSections(res.sections);
-    } catch {
-      setAiError('AI 整理请求失败，请检查网络或 API Key');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
-  const handleTriggerAiOrganize = () => {
-    if (!hasDeepSeekKey) {
-      onShowToast('请先在设置中配置 DeepSeek API Key');
-      onOpenAiSettings?.();
-      return;
-    }
-    void requestAiPreview();
-  };
-
-  const handleApplyAiSections = async (finalSections: AiOrganizeSection[]) => {
-    if (!finalSections || finalSections.length === 0) return;
-    setAiApplying(true);
-    try {
-      const res = await sendMessage<{ ok: boolean; groupCount?: number; error?: string }>({
-        type: 'APPLY_AI_ORGANIZE_WORKSPACE',
-        workspaceId: workspace.id,
-        sections: finalSections,
-      });
-      if (res?.ok) {
-        setAiDialogOpen(false);
-        onShowToast(`AI 整理完成，已分为 ${res.groupCount ?? finalSections.length} 组`);
-      } else {
-        setAiError(res?.error || '应用 AI 整理方案失败，请重试');
-      }
-    } finally {
-      setAiApplying(false);
-    }
-  };
   const addVirtual = () => void addVirtualTab({ workspaceId: workspace.id }, onShowToast);
   const isCollapsed = forceExpanded ? false : workspace.collapsed;
   const { todosEnabled, activeTab } = workspaceTodoView(workspace);
@@ -324,11 +248,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             onShowToast={onShowToast}
             onOpen={() => setMenuOpen(false)}
             onSmart={handleSmartOrganize}
-            onAi={handleTriggerAiOrganize}
-            hasDeepSeekKey={hasDeepSeekKey}
-            useAi={useAiOrganize}
-            onToggleUseAi={onToggleUseAiOrganize}
-            onOpenAiSettings={onOpenAiSettings}
           />
           <WorkspaceMoreButton onAddVirtual={addVirtual} titleTarget={{ workspaceId: workspace.id }}
             open={menuOpen || forceMenuOpen}
@@ -354,7 +273,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         </div>
       </div>
 
-      <Collapsible open={!isCollapsed}>
+      <WorkspacePanel open={!isCollapsed}>
         {todosEnabled && (
           <div className="ws-segmented-wrap">
             <div className="ws-segmented" data-active={currentActiveTab}>
@@ -428,7 +347,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             )}
           </div>
         </div>
-      </Collapsible>
+      </WorkspacePanel>
 
       {confirmHide && (
         <dialog
@@ -528,19 +447,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         </div>
       )}
 
-      {aiDialogOpen && (
-        <AiOrganizePreviewDialog
-          workspaceName={workspace.name}
-          tabs={tabs}
-          sections={aiSections}
-          loading={aiLoading}
-          applying={aiApplying}
-          error={aiError}
-          onRegenerate={requestAiPreview}
-          onApply={handleApplyAiSections}
-          onClose={() => setAiDialogOpen(false)}
-        />
-      )}
     </section>
   );
 };

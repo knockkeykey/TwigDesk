@@ -35,6 +35,7 @@ import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
 import { DEFAULT_SMART_GROUP_RULES, DEFAULT_TAG_RULES } from '../shared/tagEngine';
 import { applyTheme } from '../shared/theme';
 import type { Settings, SmartGroupRule, TagRule, ThemeMode } from '../shared/types';
+import { workspaceLimit } from '../shared/workspaceExpansion';
 import { SettingsEditor } from './settingsEditor';
 import { AutoTagRulesSection } from './AutoTagRulesSection';
 import { DedupSettingsSection } from './DedupSettingsSection';
@@ -394,6 +395,7 @@ export const App: React.FC = () => {
     }
   };
 
+  const expandedLimit = workspaceLimit(settings?.maxExpandedWorkspaces);
   const enabledTagCount = settings ? settings.tagRules.filter((r) => r.enabled).length : 0;
   const enabledGroupCount = settings ? settings.smartGroupRules.filter((g) => g.enabled).length : 0;
 
@@ -556,6 +558,65 @@ export const App: React.FC = () => {
                           <ExternalLink size={13} aria-hidden="true" />
                           打开 Chrome 外观设置
                         </button>
+                      </div>
+
+                      <div className="opt-row">
+                        <div>
+                          <div className="opt-row-title">限制同时展开的工作区数量</div>
+                          <div className="opt-row-desc" id="workspace-limit-desc">
+                            每个窗口单独计算，包含「未分组」。超过上限时自动收起最早展开的工作区，标签页保持打开。
+                          </div>
+                        </div>
+                        <div className="opt-inline-control">
+                          <input
+                            type="number"
+                            min={1}
+                            className="num-input"
+                            aria-label="同时展开的工作区上限"
+                            aria-describedby="workspace-limit-desc"
+                            key={expandedLimit}
+                            defaultValue={expandedLimit}
+                            disabled={settings.limitExpandedWorkspaces === false}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
+                            onBlur={e => {
+                              const value = e.currentTarget.valueAsNumber;
+                              if (!Number.isSafeInteger(value) || value < 1) {
+                                e.currentTarget.value = String(expandedLimit);
+                                return;
+                              }
+                              changeSettings({ ...settings, maxExpandedWorkspaces: value });
+                            }}
+                          />
+                          <span className="opt-unit-label">个</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-label="限制同时展开的工作区数量"
+                            aria-checked={settings.limitExpandedWorkspaces !== false}
+                            className={`apple-switch ${settings.limitExpandedWorkspaces !== false ? 'on' : ''}`}
+                            onClick={() => changeSettings({ ...settings, limitExpandedWorkspaces: settings.limitExpandedWorkspaces === false })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="opt-row">
+                        <div>
+                          <div className="opt-row-title">新子标签紧跟父标签</div>
+                          <div className="opt-row-desc" id="new-child-first-desc">
+                            新建子标签或打开链接时，默认紧跟父标签，关闭后排在子树末尾。新建同级标签页和复制副本始终排在来源标签的整个分支之后。
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="新子标签紧跟父标签"
+                          aria-describedby="new-child-first-desc"
+                          aria-checked={settings.newChildFirst !== false}
+                          className={`apple-switch ${settings.newChildFirst !== false ? 'on' : ''}`}
+                          onClick={() => changeSettings({ ...settings, newChildFirst: settings.newChildFirst === false })}
+                        />
                       </div>
 
                       <div className="opt-row">
@@ -781,7 +842,7 @@ export const App: React.FC = () => {
                     className="opt-section"
                     id="ai-organize"
                   >
-                    <h2 className="opt-section-title-lg">DeepSeek AI 语义整理</h2>
+                    <h2 className="opt-section-title-lg">DeepSeek AI 整理与清扫</h2>
 
                     <div className={`opt-card ${highlightAiSection ? 'is-highlighted' : ''}`}>
                       <div className="opt-row opt-row-stack-mobile">
@@ -861,9 +922,39 @@ export const App: React.FC = () => {
                         />
                       </div>
 
+                      <div className="opt-row opt-row-stack-mobile">
+                        <div>
+                          <div className="opt-row-title">数据读取范围</div>
+                          <div className="opt-row-desc">标准模式使用页面信息和近期访问统计。深度模式还会按需提取正文摘要。</div>
+                        </div>
+                        <select className="opt-select" aria-label="数据读取范围" value={settings.aiReading ?? 'deep'}
+                          onChange={e => changeSettings({ ...settings, aiReading: e.target.value === 'standard' ? 'standard' : 'deep' })}>
+                          <option value="standard">标准模式</option>
+                          <option value="deep">深度模式（默认）</option>
+                        </select>
+                      </div>
+                      <div className="opt-row opt-row-stack-mobile">
+                        <div>
+                          <div className="opt-row-title">排除网站</div>
+                          <div className="opt-row-desc">用逗号分隔域名，包含子域名。仅作用于 AI 整理与清扫。</div>
+                        </div>
+                        <input className="ai-key-input ai-exclusions" aria-label="排除网站" placeholder="mail.example.com, bank.example.com"
+                          value={settings.aiExcludedSites ?? ''} onChange={e => changeSettings({ ...settings, aiExcludedSites: e.target.value }, 'aiExcludedSites')} />
+                      </div>
+                      <div className="opt-row">
+                        <div>
+                          <div className="opt-row-title">本地摘要缓存</div>
+                          <div className="opt-row-desc">只在当前浏览器会话中复用 30 分钟，切换模式或调整排除网站时清除。</div>
+                        </div>
+                        <button type="button" className="btn-secondary" onClick={async () => {
+                          try {
+                            const result = await sendMessage({ type: 'CLEAR_AI_CONTEXT' });
+                            flashStatus(result.ok ? '摘要缓存已清除' : '清除失败，请重试');
+                          } catch { flashStatus('清除失败，请重试'); }
+                        }}>清除缓存</button>
+                      </div>
                       <div className="opt-privacy-note">
-                        <strong>隐私说明：</strong>
-                        此处的工作区整理仅发送当前工作区根标签的标题、精简站点与路由、已有标签、子树摘要及待办锚点；绝不读取网页正文，自动剔除 URL 参数与 Token。
+                        首次使用需同意。开启 AI 后在本机统计近 7 天的访问次数与前台停留时间。手动分析时向 DeepSeek 发送标题、精简网址、标签、打开关系、统计、工作区与待办信息。深度模式还可能发送每页最多 280 字正文片段。请排除含私人信息的网站。
                       </div>
                     </div>
                   </section>

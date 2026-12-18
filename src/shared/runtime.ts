@@ -1,4 +1,4 @@
-import { actionName } from './diagnosticActions';
+import { messageAction } from './diagnosticActions';
 import { failureCode, logEvent } from './diagnostics';
 import type { AppState, BroadcastEvent, RuntimeMessage } from './types';
 
@@ -21,7 +21,7 @@ async function request(msg: RuntimeMessage) {
   const started = Date.now();
   function record(error: unknown) {
     const source = globalThis.location?.pathname === '/options.html' ? '设置页' : '侧栏';
-    logEvent(actionName(msg.type), '', true, { source, phase: '通信', reason: failureCode(error),
+    logEvent(messageAction(msg), '', true, { source, phase: '通信', reason: failureCode(error),
       durationMs: Date.now() - started });
   }
   try {

@@ -1407,7 +1407,7 @@
 
 .btn-danger-icon:hover {
   color: var(--danger-system);
-  background: var(--bg-surface-hover);
+  background: color-mix(in srgb, var(--danger-system) 14%, transparent);
 }
 
 .btn-danger-text {
@@ -2336,3 +2336,5 @@
 .title-source-group + .title-source-group { border-top: 1px solid var(--border-hairline); }
 .title-source-group > .opt-row-desc { grid-column: 1 / -1; margin-bottom: 4px; }
 .title-source-group .opt-row { padding: 7px 0; border: 0; }
+
+.ai-key-input.ai-exclusions { width: min(280px, 100%); padding-inline: 10px; }

@@ -52,14 +52,18 @@ export function contextRows(rows: LogRow[], index?: number) {
   const failures = rows.findIndex(r => r.failed);
   const warning = rows.findIndex(r => r.warning);
   const sync = rows.findIndex(r => r.warning && r.action === '同步并恢复布局');
+  const ai = rows.findIndex(r => r.failed && /^AI (标题|整理|清扫)/.test(r.action));
   const save = rows.findIndex(r => r.failed && r.action === '保存工作区');
-  for (const i of new Set([failures, warning, sync, save])) {
+  for (const i of new Set([failures, warning, sync, save, ai])) {
     if (i < 0) continue;
     const focus = rows[i];
     for (let j = i - 3; j <= i + 3; j++) keep(j);
     if (focus.trace != null && focus.run) {
       keep(rows.findIndex(r => r.run === focus.run && r.trace === focus.trace && r.phase === '收到'));
       keep(rows.findIndex(r => r.run === focus.run && r.trace === focus.trace && r.durationMs != null));
+    }
+    if (i === ai && focus.trace != null && focus.run) {
+      rows.forEach((r, j) => { if (r.run === focus.run && r.trace === focus.trace) keep(j); });
     }
     if (i === save) {
       keep(rows.findIndex((r,j) => j < i && (r.action === '保存已恢复' || (r.action === '保存工作区' && !r.failed))));
@@ -88,6 +92,11 @@ export function summary(rows: LogRow[]) {
 function triage(row: LogRow) {
   if (row.phase === '通信') return '页面未收到正常回复，请对照后台是否收到同一操作。';
   if (row.phase === '安全快照') return '本次操作在快照阶段被拦截，请查看之后是否重试或选择跳过。';
+  if (row.phase === '模型请求') return '请查看接口状态和重试记录。标题任务暂停后，检查设置再继续。';
+  if (row.phase === '解析响应') return '请核对模型返回的格式和有效结果数量。';
+  if (row.action === 'AI 清扫执行' && row.failed) return '请核对链接是否已保存和实际关闭数，重新预览剩余页面。';
+  if (row.phase === '核对预览') return '请检查预览后页面、分组或固定状态是否发生变化。';
+  if (row.phase === '保存' && row.action.startsWith('AI 标题')) return '请先检查标题缓存和存储空间，再重试保存。';
   if (row.phase === '保存') return '请核对写入阶段、关窗记录和后续保存结果。重启后保存成功不能证明上次修改已写入。';
   if (row.reason === '固定标签保护') return '请检查标签或其子树是否有固定项。';
   if (row.action === '同步并恢复布局' || row.action === '分组匹配') return '请核对候选工作区、网址匹配数量和后续启动恢复记录。';

@@ -1,5 +1,5 @@
 import { workspaceTodoView } from './workspaceTodos';
-import type { AppState, PanelItemRef, RuntimeMessage, TabNode, Workspace } from './types';
+import type { PanelWidget, AppState, PanelItemRef, RuntimeMessage, TabNode, Workspace } from './types';
 
 export const HISTORY_LIMIT = 50;
 export const HISTORY_STORAGE_KEY = 'tabspace_history_v1';
@@ -8,6 +8,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   CREATE_WORKSPACE: '新建工作区', CREATE_WORKSPACE_WITH_TAB: '新建工作区并移入标签',
   UPDATE_UNGROUPED: '修改未分组', UPDATE_WORKSPACE: '修改工作区', MOVE_WORKSPACE_TO_WINDOW: '移动工作区',
   REORDER_WORKSPACE: '工作区排序', REORDER_PANEL_ITEM: '面板排序',
+  SET_UNGROUPED_COLLAPSED: '切换未分组展开状态',
   SET_ALL_WORKSPACES_COLLAPSED: '折叠工作区', DELETE_WORKSPACE: '解散工作区',
   ADD_TODO: '添加待办', UPDATE_TODO: '修改待办', DELETE_TODO: '删除待办',
   ADD_STASH_IMAGES: '暂存图片', DELETE_STASH_IMAGE: '删除暂存图片',
@@ -20,7 +21,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   ADD_DIVIDER: '添加分隔线', UPDATE_DIVIDER: '修改分隔线', DELETE_DIVIDER: '删除分隔线',
   REORDER_WORKSPACE_ITEM: '工作区内排序', QUICK_ORGANIZE_WORKSPACE: '整理工作区',
   EXECUTE_WORKSPACE_CLEANUP: '清理噪音标签', APPLY_AI_ORGANIZE_WORKSPACE: 'AI 整理工作区',
-  SMART_ORGANIZE_UNGROUPED: '智能整理',
+  APPLY_AI_UNGROUPED: 'AI 整理未分组', SMART_ORGANIZE_UNGROUPED: '智能整理',
 };
 
 interface EntityChange<T> {
@@ -34,7 +35,9 @@ export interface HistoryEntry {
   label: string;
   workspaces: EntityChange<Workspace>[];
   tabs: EntityChange<TabNode>[];
+  savedLinks?: EntityChange<PanelWidget>[];
   workspaceOrder?: { before: string[]; after: string[] };
+  expansionOrder?: { before: string[]; after: string[] };
   ungroupedAppearance?: { before?: AppState['settings']['ungroupedAppearance']; after?: AppState['settings']['ungroupedAppearance'] };
   panelOrder?: { before: PanelItemRef[]; after: PanelItemRef[] };
   closedSessions?: Record<number, string>;
@@ -87,8 +90,17 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
       'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned', 'autoTreeColor',
     ], (tab, key) => !!tab.virtual && key === 'title'),
   };
+  if (label === HISTORY_LABELS.EXECUTE_WORKSPACE_CLEANUP) {
+    const links = (state: AppState) => Object.fromEntries((state.widgets ?? [])
+      .filter(w => w.type === 'quickLinks').map(w => [w.id, w]));
+    const diff = diffEntities(links(before), links(after), ['updatedAt']);
+    if (diff.length) entry.savedLinks = diff;
+  }
   if (label === HISTORY_LABELS.UPDATE_UNGROUPED && !equal(before.settings.ungroupedAppearance, after.settings.ungroupedAppearance)) {
     entry.ungroupedAppearance = clone({ before: before.settings.ungroupedAppearance, after: after.settings.ungroupedAppearance });
+  }
+  if (before.expandedWorkspaceIds && after.expandedWorkspaceIds && !equal(before.expandedWorkspaceIds, after.expandedWorkspaceIds)) {
+    entry.expansionOrder = { before: [...before.expandedWorkspaceIds], after: [...after.expandedWorkspaceIds] };
   }
   if (!equal(before.panelOrder, after.panelOrder)) {
     entry.panelOrder = { before: clone(before.panelOrder), after: clone(after.panelOrder) };
@@ -96,7 +108,7 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
   const beforeIds = before.workspaces.map(item => item.id);
   const afterIds = after.workspaces.map(item => item.id);
   if (!equal(beforeIds, afterIds)) entry.workspaceOrder = { before: beforeIds, after: afterIds };
-  return entry.workspaces.length || entry.tabs.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder ? entry : null;
+  return entry.workspaces.length || entry.tabs.length || entry.savedLinks?.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder || entry.expansionOrder ? entry : null;
 }
 
 /** Old close records also captured unrelated asynchronous browser regrouping. */
@@ -127,6 +139,7 @@ export function sanitizeCloseHistory(entry: HistoryEntry): void {
       delete change.after[key];
     }
   }
+  delete entry.expansionOrder;
   delete entry.workspaceOrder;
   delete entry.panelOrder;
 }
@@ -181,6 +194,13 @@ export function applyHistoryEntry(state: AppState, entry: HistoryEntry, directio
     return [...ids, ...Object.keys(items).filter((id) => !ids.includes(id))].filter((id) => items[id]).map((id) => items[id]);
   };
   state.workspaces = ordered(workspaces, entry.workspaceOrder);
+  if (entry.expansionOrder) {
+    const { before, after } = entry.expansionOrder;
+    // Preserve newer expansions outside this undo step, e.g. locating a tab.
+    if (equal(state.expandedWorkspaceIds, direction === 'undo' ? after : before)) {
+      state.expandedWorkspaceIds = [...(direction === 'undo' ? before : after)];
+    }
+  }
   for (const ws of state.workspaces) Object.assign(ws, workspaceTodoView(ws));
   if (entry.ungroupedAppearance) {
     const { before, after } = entry.ungroupedAppearance;
@@ -194,6 +214,22 @@ export function applyHistoryEntry(state: AppState, entry: HistoryEntry, directio
     const key = (ref: PanelItemRef) => `${ref.kind}:${ref.id}`;
     const known = new Set([...source, ...target].map(key));
     state.panelOrder = [...clone(target), ...state.panelOrder.filter((ref) => !known.has(key(ref)))];
+  }
+  if (entry.savedLinks) {
+    const widgets = Object.fromEntries(state.widgets.map(w => [w.id, w]));
+    const safe = entry.savedLinks.filter(change => {
+      const source = direction === 'undo' ? change.after : change.before;
+      const target = direction === 'undo' ? change.before : change.after;
+      // Never delete an archive which received more links or edits after cleanup.
+      if (!target && widgets[change.id] && !equal(widgets[change.id], source)) {
+        if (!state.panelOrder.some(r => r.id === change.id)) state.panelOrder.push({ kind: 'widget', id: change.id });
+        skipped++;
+        return false;
+      }
+      return true;
+    });
+    skipped += applyEntities(widgets, safe, direction);
+    state.widgets = Object.values(widgets);
   }
   // Externally closed parents/workspaces must not leave dangling tree references.
   for (const tab of Object.values(state.tabs)) {

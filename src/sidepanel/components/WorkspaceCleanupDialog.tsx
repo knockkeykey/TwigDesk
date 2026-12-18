@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Broom } from '@phosphor-icons/react';
+import { Check, ChevronRight, ShieldCheck, Trash2, X } from 'lucide-react';
 import type {
   CleanupCandidate,
   CleanupCandidateCategory,
@@ -7,7 +8,10 @@ import type {
   CleanupTarget,
   WorkspaceCleanupPlan,
 } from '../../shared/types';
+import { Collapsible } from '../../shared/Collapsible';
+import { EmptyIllustration } from '../../shared/EmptyIllustration';
 import { sendMessage } from '../../shared/runtime';
+import { TabFavicon } from '../../shared/TabFavicon';
 import { getDomainLabel } from '../../shared/url';
 import { groupCleanupCandidatesForDisplay } from '../../shared/workspaceCleanup';
 
@@ -72,10 +76,10 @@ export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOption
         type: 'EXECUTE_WORKSPACE_CLEANUP', ...target, tabIds,
         expectedUrls: Object.fromEntries(plan.candidates.map(tab => [tab.tabId, tab.url])),
       });
-      if (!res?.ok) onShowToast(res?.error || '清理未完成，请重试');
-      else onShowToast(res.closedCount ? `已清理 ${res.closedCount} 个噪音标签` : '没有关闭任何标签');
+      if (!res?.ok) onShowToast(res?.error || '清扫未完成，请重试');
+      else onShowToast(res.closedCount ? `已清扫 ${res.closedCount} 个噪音标签` : '没有关闭任何标签');
     } catch {
-      onShowToast('清理未完成，请重新预览');
+      onShowToast('清扫未完成，请重新预览');
     } finally {
       setPlan(null);
       setBusy(false);
@@ -187,12 +191,16 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
   };
 
   const selectedCount = selectedIds.size;
+  const totalCandidates = plan.candidates.length;
 
   return (
     <dialog
       ref={dialogRef}
       className="smart-dialog ws-cleanup-dialog"
       aria-labelledby="ws-cleanup-title"
+      onClick={(event) => {
+        if (event.target === dialogRef.current && !busy) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -200,22 +208,27 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
     >
       <div className="smart-dialog-header ws-cleanup-header">
         <div className="dialog-title-stack">
-          <h2 id="ws-cleanup-title">清理噪音标签</h2>
-          <span className="dialog-subtitle">{workspaceName}</span>
+          <h2 id="ws-cleanup-title" className="dialog-title-with-icon">
+            <Broom size={15} className="dialog-title-icon" aria-hidden="true" />
+            清扫噪音标签
+          </h2>
+          <span className="dialog-subtitle">
+            {totalCandidates > 0
+              ? `${workspaceName} · 已选 ${selectedCount} / ${totalCandidates}`
+              : workspaceName}
+          </span>
         </div>
-        <button className="icon-btn" aria-label="关闭" disabled={busy} onClick={onClose}>
-          <X size={16} />
+        <button className="icon-btn icon-btn-sm" aria-label="关闭" disabled={busy} onClick={onClose}>
+          <X size={14} />
         </button>
       </div>
 
       <div className="smart-dialog-body ws-cleanup-body">
         {grouped.length === 0 ? (
           <div className="ws-dialog-empty">
+            <EmptyIllustration variant="success" size={116} />
             <p className="ws-dialog-empty-title">
-              {plan.workspaceId === null ? '未分组中没有需要清理的标签' : '当前工作区很干净'}
-            </p>
-            <p className="ws-dialog-empty-desc">
-              未检测到重复页、空白/报错页、搜索结果页或超过 {plan.staleDays} 天未访问的标签。
+              {plan.workspaceId === null ? '未分组很干净' : '当前工作区很干净'}
             </p>
           </div>
         ) : (
@@ -233,6 +246,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
                     <button
                       type="button"
                       className="cleanup-toggle-all"
+                      disabled={busy}
                       onClick={() => toggleCategory(items)}
                     >
                       {allChecked ? '取消全选' : '全选'}
@@ -243,20 +257,32 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
                     {rows.map((row) => {
                       const checked = row.tabIds.every((id) => selectedIds.has(id));
                       const metaText = formatRowMeta(category, row.url, row.reason);
+                      const tooltip = row.title && row.url ? `${row.title}\n${row.url}` : (row.title || row.url);
                       return (
                         <label
                           key={row.key}
                           className={`cleanup-row ${checked ? 'is-checked' : 'is-unchecked'}`}
+                          title={tooltip}
                         >
                           <input
                             type="checkbox"
+                            className="cleanup-checkbox-input"
                             checked={checked}
                             disabled={busy}
                             onChange={() => toggleRow(row.tabIds)}
                           />
+                          <span className={`cleanup-checkbox ${checked ? 'checked' : ''}`} aria-hidden="true">
+                            {checked && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <TabFavicon
+                            pageUrl={row.url}
+                            src={row.favIconUrl}
+                            className="cleanup-row-favicon"
+                            size={15}
+                          />
                           <div className="cleanup-row-main">
                             <div className="cleanup-row-title-wrap">
-                              <span className="cleanup-row-title" title={row.title}>
+                              <span className="cleanup-row-title">
                                 {row.title}
                               </span>
                               {row.tabIds.length > 1 && (
@@ -297,28 +323,40 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
               {protectedTabs.length > 0 && (
                 <span className="cleanup-protected-chevron">
                   <span>{showProtected ? '收起' : '查看'}</span>
-                  {showProtected ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  <span className="disclosure-chevron" data-open={showProtected ? 'true' : 'false'}>
+                    <ChevronRight size={13} />
+                  </span>
                 </span>
               )}
             </button>
 
-            {showProtected && protectedTabs.length > 0 && (
-              <ul className="cleanup-protected-list">
-                {protectedTabs.map((tab) => {
-                  const rawDomain = getDomainLabel(tab.url);
-                  const domain = rawDomain && rawDomain !== 'newtab' ? rawDomain : '';
-                  const reasonText = tab.reasons.map((r) => PROTECT_REASON_SHORT[r]).join(' · ');
-                  const metaText = [domain, reasonText].filter(Boolean).join(' · ');
-                  return (
-                    <li key={tab.tabId} className="cleanup-protected-row">
-                      <span className="cleanup-row-title" title={tab.title}>
-                        {tab.title}
-                      </span>
-                      {metaText && <span className="cleanup-row-meta">{metaText}</span>}
-                    </li>
-                  );
-                })}
-              </ul>
+            {protectedTabs.length > 0 && (
+              <Collapsible open={showProtected}>
+                <ul className="cleanup-protected-list">
+                  {protectedTabs.map((tab) => {
+                    const rawDomain = getDomainLabel(tab.url);
+                    const domain = rawDomain && rawDomain !== 'newtab' ? rawDomain : '';
+                    const reasonText = tab.reasons.map((r) => PROTECT_REASON_SHORT[r]).join(' · ');
+                    const metaText = [domain, reasonText].filter(Boolean).join(' · ');
+                    return (
+                      <li key={tab.tabId} className="cleanup-protected-row">
+                        <TabFavicon
+                          pageUrl={tab.url}
+                          src={tab.favIconUrl}
+                          className="cleanup-row-favicon"
+                          size={14}
+                        />
+                        <div className="cleanup-row-main">
+                          <span className="cleanup-row-title" title={tab.title}>
+                            {tab.title}
+                          </span>
+                          {metaText && <span className="cleanup-row-meta">{metaText}</span>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Collapsible>
             )}
           </section>
         )}
@@ -341,7 +379,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
             onClick={() => onConfirm([...selectedIds])}
           >
             <Trash2 size={13} />
-            {busy ? '清理中…' : `关闭所选 (${selectedCount})`}
+            {busy ? '清扫中…' : `关闭所选 (${selectedCount})`}
           </button>
         )}
       </div>

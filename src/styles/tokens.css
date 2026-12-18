@@ -11,6 +11,8 @@
   --bg-segmented: rgba(118, 118, 128, 0.12);
   --bg-segmented-active: #ffffff;
   --tree-color-scheme: light;
+  --favicon-light-filter: invert(.86);
+  --favicon-dark-filter: none;
 
   --text-primary: #1d1d1f;
   --text-secondary: #6e6e73;
@@ -66,6 +68,8 @@
   --bg-segmented: rgba(118, 118, 128, 0.24);
   --bg-segmented-active: #3a3a3c;
   --tree-color-scheme: dark;
+  --favicon-light-filter: none;
+  --favicon-dark-filter: invert(.9);
 
   --text-primary: #f5f5f7;
   --text-secondary: #a1a1a6;
@@ -102,6 +106,8 @@
     --bg-segmented: rgba(118, 118, 128, 0.24);
     --bg-segmented-active: #3a3a3c;
     --tree-color-scheme: dark;
+    --favicon-light-filter: none;
+    --favicon-dark-filter: invert(.9);
 
     --text-primary: #f5f5f7;
     --text-secondary: #a1a1a6;

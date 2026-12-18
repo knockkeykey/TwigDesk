@@ -1,21 +1,49 @@
 // Build first. Pass a Chrome for Testing executable to run against isolated profiles.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchExtension, until } from './helpers/chromeExtension.mjs';
+import { launchExtension, reloadExtension, until } from './helpers/chromeExtension.mjs';
 
-const executable = process.argv[2];
+const executable = process.argv[2] || process.env.CHROME_BIN;
 assert.ok(executable, 'Provide a Chrome for Testing or Chromium executable');
 const launchArgs = JSON.parse(process.env.TABSPACE_BROWSER_ARGS || '[]');
 assert.ok(Array.isArray(launchArgs) && launchArgs.every(arg => typeof arg === 'string'), 'TABSPACE_BROWSER_ARGS must be a JSON string array');
 const extensionRecovery = process.argv.includes('--extension-recovery');
+const upgrade = process.argv.includes('--upgrade');
+if (upgrade) assert.ok(process.env.TABSPACE_PREVIOUS_DIST, 'Set TABSPACE_PREVIOUS_DIST to a trusted unpacked release');
 const restartOnly = process.argv.includes('--restart-only');
 const restartComplete = new Error('restart-only complete');
 const temp = await mkdtemp(join(tmpdir(), 'tabspace-persistence-'));
 const profile = join(temp, 'original');
+// Reuse the same temporary extension path to preserve the ID across builds.
+const extension = upgrade ? join(temp, 'extension') : undefined;
+const entries = ['manifest.json', 'background.js', 'content.js', 'sidepanel.html', 'options.html'];
+async function installBuild(directory) {
+  const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.name, 'TabSpace');
+  const hash = createHash('sha256');
+  for (const file of entries) hash.update(await readFile(join(directory, file)));
+  const digest = hash.digest('hex');
+  await rm(extension, { recursive: true, force: true });
+  await cp(directory, extension, { recursive: true });
+  console.log('Testing build', manifest.version, digest);
+  return digest;
+}
+
+async function verifyBuild(expected) {
+  const actual = await panel.run(async files => {
+    const parts = await Promise.all(files.map(async file =>
+      (await fetch(chrome.runtime.getURL(file), { cache: 'no-store' })).arrayBuffer()));
+    const bytes = await new Blob(parts).arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(hash, n => n.toString(16).padStart(2, '0')).join('');
+  }, entries);
+  assert.equal(actual, expected);
+}
 const freshProfile = join(temp, 'fresh');
 const server = createServer((request, response) => {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -44,7 +72,7 @@ const textIn = (page, selector, contents) => page.run((sel, txt) =>
 
 async function launch(directory, restore = false) {
   browser = await launchExtension(executable, directory, [...launchArgs, ...(restore ? ['--restore-last-session'] : [])],
-    { headless: process.env.TABSPACE_HEADED !== '1' });
+    { headless: process.env.TABSPACE_HEADED !== '1', extension });
   console.log('Browser:', JSON.stringify(await browser.cdp('Browser.getVersion')));
   panel = await browser.page('sidepanel.html');
   await state();
@@ -103,8 +131,12 @@ async function drag(from, destination, cancel = false) {
   await mouse('mousePressed', from, 1);
   await mouse('mouseMoved', { x: from.x + 8, y: from.y }, 1);
   // Lifting the source subtree shifts the destination card. Aim at its live header.
-  await until(() => panel.run(() => !!document.querySelector('.is-lifted') &&
-    !document.querySelector('.tree-list.is-removing')), 'source lifted');
+  await until(() => panel.run(isUpgrade => {
+    // 1.0.5 shows the preview without lifting rows out of the tree.
+    const legacy = isUpgrade && chrome.runtime.getManifest().version === '1.0.5';
+    return !!document.querySelector(legacy ? '.tab-drag-preview' : '.is-lifted') &&
+      !document.querySelector('.tree-list.is-removing');
+  }, upgrade), 'source drag ready');
   const to = await point(destination);
   await mouse('mouseMoved', to, 1);
   if (cancel) {
@@ -157,7 +189,10 @@ async function verifyTree(workspaceId, dividerId, names) {
 }
 
 try {
+  const previous = upgrade && await installBuild(process.env.TABSPACE_PREVIOUS_DIST);
   await launch(profile, true);
+  const workerUrl = browser.worker.url;
+  if (upgrade) await verifyBuild(previous);
   const { workspace: source } = await ok('CREATE_WORKSPACE', { name: 'Source' });
   const { workspace: target } = await ok('CREATE_WORKSPACE', { name: 'Destination' });
   const anchor = await createTab('anchor', target.id);
@@ -170,7 +205,6 @@ try {
   const loose = await createTab('loose', null);
   await ok('SET_TAB_TAG', { tabId: loose, tag: { label: 'Ungrouped', tone: 'deep' } });
   await ok('SET_TAB_POSITION_PINNED', { tabId: loose, pinned: true });
-
 
   const begin = `#tab-row-${root} .tab-title`;
   const destination = `#ws-card-${target.id} .ws-header`;
@@ -223,8 +257,21 @@ try {
     await chrome.windows.update(current.windowId, { focused: true });
     await chrome.tabs.update(current.id, { active: true });
   });
-  await ok('CREATE_SNAPSHOT');
+  const { snapshot: beforeRestart } = await ok('CREATE_SNAPSHOT');
 
+  const candidate = upgrade && await installBuild('dist');
+  if (upgrade) {
+    assert.notEqual(candidate, previous, 'Upgrade test needs two different builds');
+    // Chrome can keep the old service worker when two unpacked builds share a version.
+    // Explicitly reload in this disposable profile before testing the full restart.
+    await reloadExtension(browser);
+    panel = await browser.page('sidepanel.html');
+    await verifyBuild(candidate);
+    const migrated = await state();
+    assert.equal(wsById(migrated, target.id).todosEnabled, true);
+    assert.equal(migrated.settings.cleanupUseAi, false);
+    assert.deepEqual(migrated.tabs[child].manualTag, marker);
+  }
   await browser.close({ shutdownTimeout: Number(process.env.TABSPACE_SHUTDOWN_TIMEOUT || 3000),
     terminateGracefully: process.env.TABSPACE_TERMINATE_GRACEFULLY === '1' });
   browser = undefined;
@@ -233,6 +280,10 @@ try {
     await rm(join(profile, 'Default', 'Sessions'), { recursive: true, force: true });
   }
   await launch(profile, !extensionRecovery);
+  if (upgrade) {
+    assert.equal(browser.worker.url, workerUrl, 'extension identity changed');
+    await verifyBuild(candidate);
+  }
   const launched = await state();
   const nativeSessionRestored = nodeAt(launched, url('child')).length > 0;
   console.log('After full relaunch:', JSON.stringify({
@@ -266,6 +317,18 @@ try {
       })).catch(() => null));
     throw error;
   });
+  if (upgrade) {
+    // The manager tab and second test window can change which window owns the restored panel.
+    const targetWindow = wsById(await state(), target.id).windowId;
+    if (await panel.run(async () => (await chrome.windows.getCurrent()).id) !== targetWindow) {
+      await panel.run(windowId => chrome.tabs.create({
+        windowId, url: chrome.runtime.getURL('sidepanel.html#upgrade'),
+      }), targetWindow);
+      panel = await browser.page('sidepanel.html#upgrade');
+    }
+    await panel.cdp('Page.bringToFront');
+    assert.equal(await panel.run(async () => (await chrome.windows.getCurrent()).id), targetWindow);
+  }
   const after = await verifyTree(target.id, divider.id, ['anchor', 'root', 'child']);
   assert.notEqual(after.root.tabId, root);
   assert.equal(after.root.positionPinned, true);
@@ -277,6 +340,22 @@ try {
   assert.equal(restarted.settings.theme, 'dark');
   assert.equal(restarted.domainTagging.hosts['127.0.0.1'].tag.label, 'Local fixture');
   assert.ok((await ok('LIST_SNAPSHOTS')).snapshots.some(snapshot => snapshot.reason === 'manual'));
+
+  if (upgrade) {
+    assert.equal(after.workspace.todosEnabled, true);
+    assert.equal(restarted.settings.cleanupUseAi, false);
+    assert.equal(restarted.settings.organizeUseAi, false);
+    assert.equal(restarted.settings.maxExpandedWorkspaces, 3);
+    assert.ok(restarted.settings.toolbarOrder.includes('undo'));
+    const { snapshot } = await ok('GET_SNAPSHOT', { snapshotId: beforeRestart.id });
+    const old = wsById(snapshot.data, target.id);
+    assert.equal(old.stashedImages[0].id, imageId);
+    assert.equal(old.todos[0].title, 'Updated task');
+    assert.equal(snapshot.data.tabs[child].parentTabId, root);
+    assert.deepEqual(snapshot.data.tabs[child].manualTag, marker);
+    assert.equal(snapshot.data.tabs[root].positionPinned, true);
+    console.log('PASS previous build data, settings migration, snapshot and original image retained');
+  }
 
   if (extensionRecovery) {
     const recovered = await disk();

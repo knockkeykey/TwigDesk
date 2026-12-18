@@ -27,7 +27,8 @@
 .fb-card[data-dragging=true] .fb-drop-hint { color: var(--ink); }
 .fb-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .fb-images img { width: 114px; height: 78px; border-radius: 9px; object-fit: contain; background: var(--bg-canvas); }
-.fb-images button { position: absolute; right: -4px; top: -4px; color: white; background: #38383b; display: flex; border-radius: 50%; padding: 3px; }
+.fb-images button { position: absolute; right: -4px; top: -4px; color: white; background: #38383b; display: flex; border-radius: 50%; padding: 3px; transition: background 0.15s ease; }
+.fb-images button:hover { background: var(--danger-system); }
 .fb-link { display: inline-flex; align-items: center; padding: 5px 0; gap: 5px; font-size: 13px; background: transparent; color: var(--ink); }
 .fb-link:hover { text-decoration: underline; }
 .fb-card [role=alert], .fb-log-row[data-error=true] { color: var(--danger-system); }

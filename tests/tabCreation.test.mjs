@@ -18,7 +18,7 @@ const { outputFiles } = await build({
   bundle: true, write: false, platform: 'node', format: 'iife',
 });
 
-function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fail = false, inheritedGroup = false, moveDuringGroup = false, interleavedTab } = {}) {
+function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fail = false, inheritedGroup = false, moveDuringGroup = false, duplicateGroup = -1, groupDuringLookup, interleavedTab } = {}) {
   let onCreated;
   let onUpdated;
   let onNavigationTarget;
@@ -53,11 +53,12 @@ function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fai
         if (fail) throw new Error('duplication refused');
         // Deliberately put the browser copy last: tree placement must be explicit.
         created = { id: 10, windowId: 1, index: 99, url: 'https://example.com',
-          title: '副本', groupId: -1, openerTabId: tabId };
+          title: '副本', groupId: duplicateGroup, openerTabId: tabId };
         if (interleavedTab) await onCreated({ ...interleavedTab });
         if (eventTiming === 'before') await onCreated(created);
         return created;
-      }, group: async () => {
+      }, group: async ({ groupId }) => {
+        if (created) created.groupId = groupId ?? 7;
         if (eventTiming === 'during-group') await onCreated(created);
         if (moveDuringGroup) await onMoved(created.id, { toIndex: 0 });
         return 7;
@@ -70,7 +71,13 @@ function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fai
         if (inheritedGroup) await onUpdated(id, { groupId: 7 }, inherited);
         await onUpdated(id, { groupId: -1 }, { ...created });
       } },
-    tabGroups: { ...api, onCreated: event, onUpdated: event, onRemoved: event, onMoved: event },
+    tabGroups: { ...api, get: async id => {
+      if (groupDuringLookup && created) {
+        created.groupId = groupDuringLookup;
+        await onUpdated(created.id, { groupId: groupDuringLookup }, { ...created });
+      }
+      return { id, windowId: 1 };
+    }, onCreated: event, onUpdated: event, onRemoved: event, onMoved: event },
   };
   const context = vm.createContext({ chrome, console, URL,
     setTimeout(fn, delay) { timers.push({ fn, delay }); return timers.length; }, clearTimeout() {} });
@@ -92,7 +99,7 @@ function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fai
     updated: (tab, change = { status: 'loading' }) => { created = { ...tab }; return onUpdated(tab.id, change, { ...tab }); },
     navigationTarget: details => onNavigationTarget(details),
     moved: (tabId, toIndex) => onMoved(tabId, { toIndex }),
-    finishGrouping: () => { groupingFinished = true; timers.filter(timer => timer.delay === 400).forEach(timer => timer.fn()); },
+    finishGrouping: () => { groupingFinished = true; timers.filter(timer => timer.delay === 300 || timer.delay === 400).forEach(timer => timer.fn()); },
     inheritedUpdate: () => {
       if (groupingFinished) created.groupId = 7;
       return onUpdated(10, { groupId: 7 }, { ...created, groupId: 7 });
@@ -211,6 +218,23 @@ for (const workspaceId of ['ws', null]) for (const nested of [false, true]) for 
     assert.equal(refreshed.createdFrom.title, '来源 1', 'source survives navigation and source closure');
   });
 }
+
+for (const newChildFirst of [true, false]) for (const workspaceId of ['ws', null]) {
+  for (const type of ['DUPLICATE_TAB', 'CREATE_SIBLING_TAB']) {
+    test(`${type} inserts after B in A/B/C (child first=${newChildFirst}, ${workspaceId})`, async () => {
+      const { h } = setup({ workspaceId });
+      h.state.settings.newChildFirst = newChildFirst;
+      const { tabs } = h.state;
+      tabs[4] = { ...tabs[2], tabId: 4, order: 1.001 };
+      tabs[5] = { ...tabs[2], tabId: 5, order: 1.002 };
+      const result = await h.message(type === 'DUPLICATE_TAB' ? { type, tabId: 4 } : { type, sourceTabId: 4 });
+      assert.equal(result.ok, true);
+      assert.equal(tabs[result.tabId].parentTabId, 1);
+      assert.deepEqual(visibleTabRows(h, workspaceId).slice(0, 5), [1, 2, 4, result.tabId, 5]);
+    });
+  }
+}
+
 test('child remains a child and expands its source', async () => {
   const { h } = setup();
   assert.equal((await h.message({ type: 'CREATE_CHILD_TAB', parentTabId: 1 })).ok, true);
@@ -219,9 +243,10 @@ test('child remains a child and expands its source', async () => {
   assert.equal(h.state.tabs[1].collapsed, false);
 });
 
-for (const workspaceId of ['ws', null]) for (const eventTiming of ['before', 'during-group', 'after']) {
-  test(`explicit child appends after the entire existing child subtree (${workspaceId}, ${eventTiming})`, async () => {
+for (const first of [true, false]) for (const workspaceId of ['ws', null]) for (const eventTiming of ['before', 'during-group', 'after']) {
+  test(`explicit child preserves existing branches (first=${first}, ${workspaceId}, ${eventTiming})`, async () => {
     const { h, calls, lateEvent } = setup({ workspaceId, eventTiming });
+    if (!first) h.state.settings.newChildFirst = false;
     h.state.tabs[2].order = 50;
     h.state.tabs[4] = { ...h.state.tabs[2], tabId: 4, parentTabId: 2, order: 80 };
     h.state.tabs[5] = { ...h.state.tabs[2], tabId: 5, parentTabId: 1, order: 70 };
@@ -230,22 +255,38 @@ for (const workspaceId of ['ws', null]) for (const eventTiming of ['before', 'du
     if (eventTiming === 'after') await lateEvent();
     assert.equal(h.state.tabs[10].parentTabId, 1);
     const expected = [...before];
-    expected.splice(expected.indexOf(5) + 1, 0, 10);
+    expected.splice(expected.indexOf(first ? 1 : 5) + 1, 0, 10);
     assert.deepEqual(visibleTabRows(h, workspaceId), expected);
-    assert.equal(calls[0].index, 6, 'browser placement follows the existing descendants');
+    assert.equal(calls[0].index, first ? 5 : 6);
   });
 }
 
-for (const workspaceId of ['ws', null]) for (const firstEvent of ['created', 'updated']) {
-  test(`link child appends even when an update is handled first (${workspaceId}, ${firstEvent})`, async () => {
+test('a zero-order first child leaves room for new links without changing existing visual order', async () => {
+  const env = setup();
+  const { tabs } = env.h.state;
+  tabs[2].order = 0;
+  tabs[4] = { ...tabs[2], tabId: 4 };
+  for (const id of [10, 11]) {
+    const tab = { id, windowId: 1, index: 9, groupId: 7, openerTabId: 1, url: 'https://example.com/' + id };
+    await env.created(tab);
+    await env.updated(tab);
+  }
+  env.setLiveTab({ id: 10, windowId: 1, index: 9, groupId: 7, url: tabs[10].url });
+  await env.navigationTarget({ sourceTabId: 1, tabId: 10, url: tabs[10].url });
+  assert.deepEqual(visibleTabRows(env.h, 'ws'), [1, 11, 10, 2, 4, 'divider', 3]);
+});
+
+for (const first of [true, false]) for (const workspaceId of ['ws', null]) for (const firstEvent of ['created', 'updated']) {
+  test(`link child placement (first=${first}, ${workspaceId}, ${firstEvent})`, async () => {
     const env = setup({ workspaceId });
+    if (!first) env.h.state.settings.newChildFirst = false;
     env.h.state.tabs[2].order = 50;
     const tab = { id: 10, windowId: 1, index: 1, groupId: workspaceId ? 7 : -1,
       openerTabId: 1, url: 'https://new.test/', status: 'loading' };
     await env[firstEvent](tab);
     await env.created(tab);
     assert.equal(env.h.state.tabs[10].parentTabId, 1);
-    assert.deepEqual(visibleTabRows(env.h, workspaceId).filter(id => typeof id === 'number'), [1, 2, 10, 3]);
+    assert.deepEqual(visibleTabRows(env.h, workspaceId).filter(id => typeof id === 'number'), first ? [1, 10, 2, 3] : [1, 2, 10, 3]);
     const order = env.h.state.tabs[10].order;
     await env.updated({ ...tab, status: 'complete' });
     assert.equal(env.h.state.tabs[10].order, order, 'later metadata updates preserve the child position');
@@ -269,7 +310,7 @@ for (const workspaceId of ['ws', null]) for (const targetTiming of ['before-crea
     assert.equal(env.h.state.tabs[10].parentTabId, 2, 'attach to the actual source, not its parent');
     assert.equal(env.h.state.tabs[10].workspaceId, workspaceId);
     assert.equal(env.h.state.tabs[2].collapsed, false);
-    assert.deepEqual(visibleTabRows(env.h, workspaceId).filter(id => typeof id === 'number'), [1, 2, 4, 5, 6, 10, 3]);
+    assert.deepEqual(visibleTabRows(env.h, workspaceId).filter(id => typeof id === 'number'), [1, 2, 10, 4, 5, 6, 3]);
     const order = env.h.state.tabs[10].order;
     await env.navigationTarget({ sourceTabId: 2, tabId: 10, url: 'https://new.test/' });
     assert.equal(env.h.state.tabs[10].order, order, 'repeated source information does not reorder the child');
@@ -292,6 +333,7 @@ test('a plain blank new tab remains a root', async () => {
 
 test('automatic group moves preserve appended child order; later manual moves still work', async () => {
   const env = setup({ moveDuringGroup: true });
+  env.h.state.settings.newChildFirst = false;
   env.h.state.tabs[2].order = 50;
   assert.equal((await env.h.message({ type: 'CREATE_CHILD_TAB', parentTabId: 1 })).ok, true);
   assert.deepEqual(visibleTabRows(env.h, 'ws'), [1, 2, 10, 'divider', 3]);
@@ -307,6 +349,25 @@ test('missing source and refused browser creation do not create a tree entry', a
 });
 
 for (const eventTiming of ['before', 'after']) {
+  test(`ungrouped virtual parent keeps its new child after late native grouping (${eventTiming})`, async () => {
+    const env = setup({ eventTiming });
+    const { h } = env;
+    h.state.tabs[-2] = { ...h.state.tabs[1], tabId: -2, workspaceId: null, virtual: true, title: '', url: '' };
+    const { tabId } = await h.message({ type: 'CREATE_CHILD_TAB', parentTabId: -2 });
+    if (eventTiming === 'after') await env.lateEvent();
+    assert.equal(h.state.tabs[tabId].parentTabId, -2);
+    await env.updated({ ...env.liveTab(), groupId: 7 }, { groupId: 7 });
+    assert.equal(h.state.tabs[tabId].parentTabId, -2);
+    assert.equal(h.state.tabs[tabId].workspaceId, null);
+    assert.equal(env.liveTab().groupId, -1);
+    assert.equal(h.state.tabs[-2].collapsed, false);
+
+    env.finishGrouping();
+    await env.inheritedUpdate();
+    assert.equal(h.state.tabs[tabId].workspaceId, 'ws', 'subsequent manual grouping still works');
+    assert.equal(h.state.tabs[tabId].parentTabId, null);
+  });
+
   test(`ungrouped plus appends after saved roots even when Chrome indexes shrink (${eventTiming})`, async () => {
     const env = setup({ workspaceId: null, eventTiming, inheritedGroup: true });
     const { h } = env;
@@ -527,3 +588,59 @@ test('a rejected first tab leaves no empty workspace or undo step', async () => 
   assert.deepEqual(Array.from(h.state.workspaces, ws => ws.id), ['ws']);
   assert.equal(h.history.undo.length, 0);
 });
+
+for (const action of ['duplicate', 'link', 'sibling', 'child']) {
+  test(`late native grouping cannot claim an ungrouped ${action}`, async () => {
+    const env = setup();
+    const { h } = env;
+    h.state.tabs[1].workspaceId = h.state.tabs[2].workspaceId = null;
+    h.state.workspaces[0].rootOrder = [{ kind: 'tab', tabId: 3 }];
+    if (action === 'link') {
+      await env.created({ id: 10, windowId: 1, index: 7, groupId: -1, openerTabId: 1, url: 'https://link.test/' });
+    } else {
+      const request = action === 'duplicate' ? { type: 'DUPLICATE_TAB', tabId: 2 }
+        : action === 'child' ? { type: 'CREATE_CHILD_TAB', parentTabId: 1 }
+        : { type: 'CREATE_SIBLING_TAB', sourceTabId: 2 };
+      assert.equal((await h.message(request)).ok, true);
+    }
+    assert.equal(h.state.tabs[10].parentTabId, 1);
+    const order = h.state.tabs[10].order;
+    await env.moved(10, 99);
+    await env.updated({ ...env.liveTab(), groupId: 7 }, { groupId: 7 });
+    assert.equal(h.state.tabs[10].workspaceId, null);
+    assert.equal(h.state.tabs[10].parentTabId, 1);
+    assert.equal(h.state.tabs[10].order, order);
+    assert.equal(env.liveTab().groupId, -1);
+    env.finishGrouping();
+    await env.inheritedUpdate();
+    assert.equal(h.state.tabs[10].workspaceId, 'ws');
+    assert.equal(h.state.tabs[10].parentTabId, null);
+  });
+}
+
+test('a duplicate created in the wrong native group follows its source workspace', async () => {
+  const env = setup({ duplicateGroup: 8 });
+  const { h } = env;
+  h.state.workspaces.push({ ...h.state.workspaces[0], id: 'other', chromeGroupId: 8, rootOrder: [] });
+  assert.equal((await h.message({ type: 'DUPLICATE_TAB', tabId: 2 })).ok, true);
+  assert.equal(env.liveTab().groupId, 7);
+  assert.equal(h.state.tabs[10].workspaceId, 'ws');
+  assert.equal(h.state.tabs[10].parentTabId, 1);
+});
+
+for (const request of [
+  { type: 'CREATE_WORKSPACE_TAB', workspaceId: 'ws' },
+  { type: 'CREATE_CHILD_TAB', parentTabId: 1 },
+  { type: 'CREATE_SIBLING_TAB', sourceTabId: 2 },
+  { type: 'DUPLICATE_TAB', tabId: 2 },
+]) {
+  test(`native group change during target lookup keeps explicit destination for ${request.type}`, async () => {
+    const env = setup({ groupDuringLookup: 8 });
+    const { h } = env;
+    h.state.workspaces.push({ ...h.state.workspaces[0], id: 'other', chromeGroupId: 8, rootOrder: [] });
+    const { tabId } = await h.message(request);
+    assert.equal(h.state.tabs[tabId].workspaceId, 'ws');
+    assert.equal(h.state.tabs[tabId].parentTabId, request.type === 'CREATE_WORKSPACE_TAB' ? null : 1);
+    assert.equal(env.liveTab().groupId, 7);
+  });
+}

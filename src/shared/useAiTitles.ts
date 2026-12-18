@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { failureCode, logEvent } from './diagnostics';
 import { TITLE_CHANNEL, TITLE_REFRESH, type TitleAction, type TitleView } from './tabTitles';
 
 export async function titleCommand(action: TitleAction): Promise<TitleView> {
-  const reply = await chrome.runtime.sendMessage({ type: TITLE_CHANNEL, action });
+  let reply;
+  try {
+    reply = await chrome.runtime.sendMessage({ type: TITLE_CHANNEL, action });
+    if (reply == null) throw new Error('message channel closed');
+  } catch (error) {
+    logEvent('AI 标题操作', '', true, { source: location.pathname === '/options.html' ? '设置页' : '侧栏',
+      phase: '通信', reason: failureCode(error) });
+    throw new Error('标题服务暂不可用');
+  }
   if (!reply?.ok) throw new Error(reply?.error || '标题服务暂不可用');
   return reply.view;
 }

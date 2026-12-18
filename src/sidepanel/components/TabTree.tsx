@@ -641,7 +641,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               <Pencil size={11} />
             </button>
             <button
-              className="icon-btn icon-btn-xs"
+              className="icon-btn icon-btn-xs icon-btn-danger"
               title="删除分隔线"
               onClick={() =>
                 sendMessage({
@@ -957,49 +957,20 @@ export const TabTree: React.FC<TabTreeProps> = ({
               <Loader2 size={14} className="spin" />
             </span>
           ) : (
-            <TabFavicon src={node.favIconUrl} className="tab-favicon" fallback={
+            <TabFavicon pageUrl={node.url} src={node.favIconUrl} className="tab-favicon" fallback={
               <span className="tab-favicon-fallback">
                 <Globe size={11} />
               </span>
             } />
           )}
 
-          {displayedTag ? (
-            <span className={`tab-tag-wrap ${displayedEmoji ? 'has-emoji' : ''}`}>
-              <span className={`tag-pill ${displayedEmoji ? 'has-emoji' : ''}`} data-tone={displayedTag.tone} title={displayedTag.label}>
-                {displayedEmoji && (
-                  <button
-                    type="button"
-                    className="tag-pill-emoji-btn"
-                    title={`表情：${getTagEmojiLabel(displayedEmoji)}（点击更换或清除）`}
-                    aria-label={`更换标签表情 ${getTagEmojiLabel(displayedEmoji)}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openEmojiPicker(node.tabId, e.currentTarget);
-                    }}
-                  >
-                    <TagEmojiIcon emojiId={displayedEmoji} size={13} />
-                  </button>
-                )}
+          {displayedTag && (
+            <span className="tab-tag-wrap">
+              <span className="tag-pill" data-tone={displayedTag.tone} title={displayedTag.label}>
                 <span className="tag-pill-text">{displayedTag.label}</span>
               </span>
             </span>
-          ) : displayedEmoji ? (
-            <span className="tab-tag-wrap tab-tag-wrap-emoji-only">
-              <button
-                type="button"
-                className="tab-emoji-only"
-                title={`表情：${getTagEmojiLabel(displayedEmoji)}（点击更换或清除）`}
-                aria-label={`更换标签表情 ${getTagEmojiLabel(displayedEmoji)}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openEmojiPicker(node.tabId, e.currentTarget);
-                }}
-              >
-                <TagEmojiIcon emojiId={displayedEmoji} size={15} />
-              </button>
-            </span>
-          ) : null}
+          )}
 
           {isRenaming ? <VirtualTabEditor tabId={node.tabId} title={node.title}
             onFinish={() => setRenaming(undefined)} onError={onShowToast} /> :
@@ -1106,7 +1077,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 <MoreHorizontal size={14} />
               </button>}
               <button
-                className="icon-btn icon-btn-sm tab-quick-close"
+                className="icon-btn icon-btn-sm tab-quick-close icon-btn-danger"
                 title={isPositionLocked ? TAB_PINNED_ERROR : node.virtual ? "删除虚拟标签页，保留子标签" : "关闭标签（按住 Shift / Alt 点击关闭整棵子树）"}
                 aria-label={node.virtual ? "删除虚拟标签页" : "关闭标签"}
                 disabled={isPositionLocked}
@@ -1116,6 +1087,23 @@ export const TabTree: React.FC<TabTreeProps> = ({
               </button>
             </div>
           </div>
+
+          {displayedEmoji && (
+            <button
+              type="button"
+              className="tab-emoji"
+              title={`表情：${getTagEmojiLabel(displayedEmoji)}（点击更换或清除）`}
+              aria-label={`更换标签表情 ${getTagEmojiLabel(displayedEmoji)}`}
+              aria-haspopup="dialog"
+              aria-expanded={isPickingEmoji}
+              onClick={(e) => {
+                e.stopPropagation();
+                openEmojiPicker(node.tabId, e.currentTarget);
+              }}
+            >
+              <TagEmojiIcon emojiId={displayedEmoji} size={15} />
+            </button>
+          )}
 
           {isPickingColor && popoverAnchor && (
             <TreeColorPicker root={ancestors.reduce((owner, tab) => tab.virtual ? tab : owner, root)}

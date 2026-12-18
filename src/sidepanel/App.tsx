@@ -1,3 +1,5 @@
+import { AiPlanning } from './components/AiPlanning';
+import { expansionLimit, ungroupedKey } from '../shared/workspaceExpansion';
 import { toolbarOrder, type ToolbarAction } from '../shared/toolbar';
 import { StorageNotice } from '../shared/StorageNotice';
 import { positionLockedTabIds } from '../shared/tabProtection';
@@ -18,13 +20,14 @@ import {
   Redo2,
   X,
 } from 'lucide-react';
-import { Collapsible } from '../shared/Collapsible';
+import { WorkspacePanel } from './components/WorkspacePanel';
 import { useFlipList, usePresence } from '../shared/motion';
 import { failureCode, logEvent } from '../shared/diagnostics';
 import { fetchAppState, isMockRuntimeActive, sendMessage, subscribeEvents } from '../shared/runtime';
 import { getEffectiveTag } from '../shared/tagEngine';
 import type { SmartOrganizeGroup } from '../shared/smartOrganize';
 import { SmartOrganizeDialog } from './components/SmartOrganizeDialog';
+import { EmptyIllustration } from '../shared/EmptyIllustration';
 import { applyTheme } from '../shared/theme';
 import { buildUngroupedRows } from '../shared/ungroupedDividers';
 import type {
@@ -120,7 +123,6 @@ export const App: React.FC<SidePanelAppProps> = ({
   const [isIncognitoWindow, setIsIncognitoWindow] = useState(false);
   const [viewScope, setViewScope] = useState<'current' | number>('current');
   const [dragOverWindowId, setDragOverWindowId] = useState<number | null>(null);
-  const [ungroupedCollapsedByWindow, setUngroupedCollapsedByWindow] = useState<Record<string, boolean>>({});
   const [locatedTabId, setLocatedTabId] = useState<number | null>(null);
   const [locatedWorkspaceId, setLocatedWorkspaceId] = useState<string | null>(null);
   const [absorbedWorkspaceIds, setAbsorbedWorkspaceIds] = useState<Set<string>>(() => new Set());
@@ -212,14 +214,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     }
   }, [staticState]);
 
-  const isUngroupedCollapsed = (winKey: string) => Boolean(ungroupedCollapsedByWindow[winKey]);
-  const setUngroupedCollapsedFor = (winKey: string, collapsed: boolean) => {
-    setUngroupedCollapsedByWindow((prev) => ({ ...prev, [winKey]: collapsed }));
-  };
-  const toggleUngroupedCollapsedFor = (winKey: string) => {
-    setUngroupedCollapsedByWindow((prev) => ({ ...prev, [winKey]: !prev[winKey] }));
-  };
-
   useEffect(() => {
     if (embedded || staticState) return;
     if (typeof chrome !== 'undefined' && chrome.windows?.getCurrent) {
@@ -242,14 +236,8 @@ export const App: React.FC<SidePanelAppProps> = ({
   const triggerLocateEffect = (
     tabId: number,
     workspaceId: string | null,
-    toastText?: string,
-    targetWindowId?: number
+    toastText?: string
   ) => {
-    if (workspaceId === null) {
-      const key = targetWindowId !== undefined ? String(targetWindowId) : 'default';
-      setUngroupedCollapsedFor(key, false);
-      setUngroupedCollapsedFor('default', false);
-    }
     setLocatedTabId(tabId);
     setLocatedWorkspaceId(workspaceId);
     if (toastText) showToast(toastText);
@@ -270,7 +258,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (pendingCreatedTabId === null) return;
     const tab = state?.tabs[pendingCreatedTabId];
     if (!tab) return;
-    triggerLocateEffect(tab.tabId, tab.workspaceId, undefined, tab.windowId);
+    triggerLocateEffect(tab.tabId, tab.workspaceId);
     setPendingCreatedTabId(null);
   }, [pendingCreatedTabId, state]);
 
@@ -296,7 +284,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         ) {
           return;
         }
-        triggerLocateEffect(evt.tabId, evt.workspaceId, evt.toast, evt.windowId);
+        triggerLocateEffect(evt.tabId, evt.workspaceId, evt.toast);
       } else if (evt.type === 'CLOSE_SIDE_PANEL') {
         if (embedded) return;
         if (evt.windowId !== undefined && typeof chrome !== 'undefined' && chrome.windows?.getCurrent) {
@@ -730,7 +718,9 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const currentUngroupedKey = viewedWindowId !== null ? String(viewedWindowId) : 'default';
 
-  const ungroupedCollapsed = isUngroupedCollapsed(currentUngroupedKey);
+  const ungroupedWindowId = viewedWindowId ?? state?.expansionWindowIds?.[0];
+  const ungroupedCollapsed = ungroupedWindowId !== undefined &&
+    !state?.expandedWorkspaceIds?.includes(ungroupedKey(ungroupedWindowId));
   const recentVisits = useMemo(
     () => recentVisitsForWindow(state, viewedWindowId, isSearching, ungroupedCollapsed),
     [state, viewedWindowId, isSearching, ungroupedCollapsed]
@@ -741,10 +731,13 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (ws && (ws.collapsed || ws.activeTab !== 'tree') && !isSearching) {
       await sendMessage({ type: 'UPDATE_WORKSPACE', workspaceId: ws.id, patch: { collapsed: false, activeTab: 'tree' } });
     }
+    if (tab.workspaceId === null && ungroupedCollapsed && !isSearching) {
+      await sendMessage({ type: 'SET_UNGROUPED_COLLAPSED', windowId: tab.windowId, collapsed: false });
+    }
     for (const tabId of collapsedParents) {
       await sendMessage({ type: 'TOGGLE_TAB_COLLAPSE', tabId });
     }
-    triggerLocateEffect(tab.tabId, tab.workspaceId, undefined, tab.windowId);
+    triggerLocateEffect(tab.tabId, tab.workspaceId);
   };
 
   const currentScopeKey = String(viewScope);
@@ -775,24 +768,16 @@ export const App: React.FC<SidePanelAppProps> = ({
     exitAnimation: !panelDrag,
   });
 
-  const hasExpandedSections = useMemo(() => {
-    const anyWsExpanded = visibleWorkspaces.some((ws) => !ws.collapsed);
-    const ungroupedExpanded =
-      scopedUngroupedTabs.length > 0 && !isUngroupedCollapsed(currentUngroupedKey);
-    return anyWsExpanded || ungroupedExpanded;
-  }, [
-    visibleWorkspaces,
-    scopedUngroupedTabs.length,
-    currentUngroupedKey,
-    ungroupedCollapsedByWindow,
-  ]);
+  const hasUngrouped = ungroupedWindowId !== undefined || scopedUngroupedTabs.length > 0;
+  const hasExpandedSections = visibleWorkspaces.some(ws => !ws.collapsed) || (hasUngrouped && !ungroupedCollapsed);
+  const maxExpanded = state ? expansionLimit(state.settings) : Infinity;
+  const expandTitle = visibleWorkspaces.length + Number(hasUngrouped) > maxExpanded
+    ? `展开最后 ${maxExpanded} 个工作区` : '全部展开工作区';
 
   const handleToggleCollapseAll = async () => {
-    const nextCollapsed = hasExpandedSections;
-    setUngroupedCollapsedFor(currentUngroupedKey, nextCollapsed);
     await sendMessage({
       type: 'SET_ALL_WORKSPACES_COLLAPSED',
-      collapsed: nextCollapsed,
+      collapsed: hasExpandedSections,
       windowId: viewedWindowId ?? undefined,
     });
   };
@@ -813,7 +798,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (workspaceId === null) {
       setAddMenuOpen(false);
       setSearchQuery('');
-      setUngroupedCollapsedFor(targetWindowId !== undefined ? String(targetWindowId) : 'default', false);
     }
     try {
       const result = await sendMessage<{ ok: boolean; tabId?: number; error?: string }>({
@@ -845,7 +829,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       windowId: currentWindowId ?? undefined,
     });
     if (res?.ok && res.tabId !== undefined) {
-      triggerLocateEffect(res.tabId, res.workspaceId ?? null, undefined, currentWindowId ?? undefined);
+      triggerLocateEffect(res.tabId, res.workspaceId ?? null);
     }
   };
 
@@ -1125,16 +1109,6 @@ export const App: React.FC<SidePanelAppProps> = ({
         }
         onDragEndDivider={() => setDraggedDivider(null)}
         onCreateTab={() => void handleCreateTab(entry.ws.id, entry.ws.windowId ?? undefined)}
-        hasDeepSeekKey={Boolean(state?.settings.deepseekApiKey?.trim())}
-        useAiOrganize={Boolean(state?.settings.organizeUseAi)}
-        onToggleUseAiOrganize={(next) => {
-          if (!state?.settings) return;
-          void sendMessage({
-            type: 'UPDATE_SETTINGS',
-            settings: { ...state.settings, organizeUseAi: next },
-          });
-        }}
-        onOpenAiSettings={() => openExtensionPage('options.html#ai-organize')}
         onShowToast={showToast}
       />
     );
@@ -1150,7 +1124,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   ) => {
     if (tabs.length === 0 && targetWindowId === undefined) return null;
     const count = realTabCount(tabs);
-    const collapsed = isUngroupedCollapsed(winKey);
+    const collapsed = ungroupedCollapsed;
     const windowId = targetWindowId ?? (tabs.every(tab => tab.windowId === tabs[0].windowId) ? tabs[0].windowId : undefined);
     return (
       <section
@@ -1197,11 +1171,13 @@ export const App: React.FC<SidePanelAppProps> = ({
             windowId={windowId}
             windowLabel={isMultiWindow && windowId !== undefined ? windowLabelMap.get(windowId) : undefined}
             smartBusy={smartBusy}
-            onToggle={() => toggleUngroupedCollapsedFor(winKey)}
-            onExpand={() => setUngroupedCollapsedFor(winKey, false)}
+            onToggle={() => {
+              if (windowId !== undefined && !isSearching) {
+                void sendMessage({ type: 'SET_UNGROUPED_COLLAPSED', windowId, collapsed: !collapsed });
+              }
+            }}
             onAddVirtual={() => {
               if (windowId === undefined) return;
-              setUngroupedCollapsedFor(winKey, false);
               void addVirtualTab({ workspaceId: null, windowId }, showToast);
             }}
             onCreate={() => void handleCreateTab(null, targetWindowId)}
@@ -1210,7 +1186,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           />
         </div>
 
-        <Collapsible open={isSearching || !collapsed}>
+        <WorkspacePanel open={isSearching || !collapsed}>
           <div className="ws-body">
             <TabTree
               positionLocks={positionLocks}
@@ -1233,7 +1209,7 @@ export const App: React.FC<SidePanelAppProps> = ({
               onDragEndTab={clearTabDrag}
             />
           </div>
-        </Collapsible>
+        </WorkspacePanel>
       </section>
     );
   };
@@ -1297,7 +1273,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       <button
         data-toolbar-key="collapse"
         className="icon-btn"
-        title={hasExpandedSections ? '全部折叠工作区' : '全部展开工作区'}
+        title={hasExpandedSections ? '全部折叠工作区' : expandTitle}
         onClick={handleToggleCollapseAll}
       >
         {hasExpandedSections ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
@@ -1494,24 +1470,30 @@ export const App: React.FC<SidePanelAppProps> = ({
         <main className="sp-content" ref={contentRef}>
           {!staticState && <StorageNotice />}
           {loadFailed ? (
-            <div className="ws-empty" role="alert">
-              工作区加载失败。{state ? '当前保留上次加载的内容。' : ''}
+            <div className="ws-empty ws-empty-illustrated" role="alert">
+              <EmptyIllustration variant="failure" size={108} />
+              <p className="ws-empty-title">工作区加载失败</p>
               <button type="button" className="btn-secondary" onClick={() => retryLoad(n => n + 1)}>重新加载</button>
             </div>
           ) : !state && <div className="ws-empty" role="status">正在加载工作区…</div>}
         {!isSearching && state && panelItems.length === 0 && scopedUngroupedTabs.length === 0 && (
-          <div className="ws-empty" style={{ paddingTop: 28 }}>
-            暂无工作区或小组件，点击右上角「+」新建，或直接拖入标签页
+          <div className="ws-empty ws-empty-illustrated">
+            <EmptyIllustration variant="noContent" size={112} />
+            <p className="ws-empty-title">暂无工作区</p>
+            <p className="ws-empty-hint">点右上角「+」新建，或拖入标签页</p>
           </div>
         )}
 
         {state && isSearching && panelItems.length === 0 && scopedUngroupedTabs.length === 0 && (
-          <div className="ws-empty" style={{ paddingTop: 28 }}>
-            未找到与「{searchQuery.trim()}」匹配的标签页、工作区或小组件
+          <div className="ws-empty ws-empty-illustrated">
+            <EmptyIllustration variant="noResult" size={112} />
+            <p className="ws-empty-title">未找到「{searchQuery.trim()}」</p>
           </div>
         )}
 
-          <TreeColorContext.Provider value={treeColors}>{cards}</TreeColorContext.Provider>
+          <AiPlanning state={state} settings={() => openExtensionPage('options.html#ai-organize')} toast={showToast}>
+            <TreeColorContext.Provider value={treeColors}>{cards}</TreeColorContext.Provider>
+          </AiPlanning>
         </main>
 
         {recentVisits.length > 0 && (

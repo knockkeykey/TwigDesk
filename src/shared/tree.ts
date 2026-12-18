@@ -1,4 +1,5 @@
 import type {
+  AppState,
   TabNode,
   Workspace,
   WorkspaceDivider,
@@ -17,6 +18,70 @@ export type WorkspaceTreeRow =
 
 export function compareTabOrder(a: TabNode, b: TabNode): number {
   return a.order - b.order || a.tabId - b.tabId;
+}
+
+function otherSiblings(tabs: Record<number, TabNode>, node: TabNode): TabNode[] {
+  return Object.values(tabs).filter(tab =>
+    tab.tabId !== node.tabId && tab.parentTabId === node.parentTabId &&
+    tab.workspaceId === node.workspaceId && tab.windowId === node.windowId);
+}
+
+export function positionSiblingOrder(
+  tabs: Record<number, TabNode>,
+  moved: TabNode,
+  referenceTabId: number,
+  position: 'before' | 'after'
+): void {
+  const siblings = otherSiblings(tabs, moved).sort(compareTabOrder);
+  const refIdx = siblings.findIndex(tab => tab.tabId === referenceTabId);
+  const insertIdx = refIdx === -1 ? siblings.length : position === 'before' ? refIdx : refIdx + 1;
+  siblings.splice(insertIdx, 0, moved);
+  const baseOrder = siblings.reduce((min, tab) => Math.min(min, tab.order), moved.order);
+  siblings.forEach((tab, index) => { tab.order = baseOrder + index * 0.001; });
+}
+
+export function getNormalizedRootOrder(tabs: Record<number, TabNode>, ws: Workspace): WorkspaceRootEntry[] {
+  const rows = buildWorkspaceRootRows(Object.values(tabs).filter(tab => tab.workspaceId === ws.id), ws.dividers, ws.rootOrder);
+  return rows.map((r) =>
+    r.kind === 'tab' ? { kind: 'tab', tabId: r.item.node.tabId } : { kind: 'divider', id: r.divider.id }
+  );
+}
+
+export function insertTabInRootOrder(
+  tabs: Record<number, TabNode>,
+  ws: Workspace,
+  tabId: number,
+  referenceTabId: number,
+  position: 'before' | 'after'
+): void {
+  const order = getNormalizedRootOrder(tabs, ws).filter(
+    (e) => !(e.kind === 'tab' && e.tabId === tabId)
+  );
+  const targetIdx = order.findIndex((e) => e.kind === 'tab' && e.tabId === referenceTabId);
+  const insertIdx =
+    targetIdx === -1 ? order.length : position === 'before' ? targetIdx : targetIdx + 1;
+  order.splice(insertIdx, 0, { kind: 'tab', tabId });
+  ws.rootOrder = order;
+}
+
+/** Siblings and copies stay beside their source regardless of the new-child preference. */
+export function placeNewSibling(state: AppState, node: TabNode, sourceId: number): void {
+  positionSiblingOrder(state.tabs, node, sourceId, 'after');
+  if (node.parentTabId !== null || node.workspaceId === null) return;
+  const ws = state.workspaces.find(workspace => workspace.id === node.workspaceId);
+  if (ws) insertTabInRootOrder(state.tabs, ws, node.tabId, sourceId, 'after');
+}
+
+/** Only assign a position at creation, so later refreshes respect saved and dragged order. */
+export function newSiblingOrder(tabs: Record<number, TabNode>, node: TabNode, first = false): number {
+  const siblings = otherSiblings(tabs, node);
+  if (!first || !siblings.length) return siblings.reduce((max, tab) => Math.max(max, tab.order), 0) + 1;
+
+  const start = siblings.reduce((min, tab) => Math.min(min, tab.order), Infinity);
+  if (start > 0) return start / 2;
+  // Negative positions are discarded on refresh. Make room when the first slot is already zero.
+  siblings.sort(compareTabOrder).forEach((tab, index) => { tab.order = index + 1; });
+  return 0.5;
 }
 
 export function buildTabTree(nodes: TabNode[]): TreeTabItem[] {

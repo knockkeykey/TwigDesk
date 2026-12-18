@@ -1,0 +1,127 @@
+// npm run build && node tests/tabFavicon.browser.mjs "<Chrome for Testing executable>"
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+
+const colors = { white: '#fff', black: '#24292f', blue: '#2785ef', yellow: '#ffed85', red: '#ff0000' };
+let pageLoads = 0;
+const server = createServer((request, response) => {
+  const path = request.url.slice(1);
+  if (path.endsWith('.svg')) {
+    const fill = colors[path.slice(0, -4)];
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+    response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path fill="${fill}" fill-rule="evenodd" d="M16 1a15 15 0 1 0 .01 0M16 8l8 14H8Z"/></svg>`);
+  } else if (Object.hasOwn(colors, path)) {
+    pageLoads++;
+    response.end(`<!doctype html><title>Icon ${path}</title><link rel="icon" href="/${path}.svg">`);
+  } else response.writeHead(404).end();
+});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const origin = `http://127.0.0.1:${server.address().port}`;
+const profile = await mkdtemp(join(tmpdir(), 'tabspace-favicon-'));
+let browser;
+try {
+  browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--disable-background-timer-throttling']);
+  const panel = await browser.page('sidepanel.html');
+  const { run, cdp } = panel;
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 2, mobile: false });
+  const ids = {};
+  for (const name of Object.keys(colors)) {
+    const url = origin + '/' + name;
+    const tab = await run(url => chrome.tabs.create({ url }), url);
+    ids[name] = tab.id;
+    await until(() => run(async id => (await chrome.tabs.get(id)).favIconUrl?.endsWith('.svg'), tab.id), name);
+  }
+  await browser.cdp('Target.activateTarget', { targetId: panel.targetId });
+  const stats = selector => run(selector => {
+    const icon = document.querySelector(selector);
+    if (!icon?.naturalWidth) return null;
+    const style = getComputedStyle(icon);
+    return { filter: style.filter, background: style.backgroundColor, opacity: style.opacity,
+      tone: icon.dataset.faviconTone, src: icon.src };
+  }, selector);
+  const icon = name => `#tab-row-${ids[name]} .tab-favicon`;
+  await run(() => document.documentElement.dataset.theme = 'light');
+  await until(async () => (await stats(icon('white')))?.tone === 'light' &&
+    (await stats(icon('black')))?.tone === 'dark' && (await stats(icon('yellow')))?.tone === 'color-light' &&
+    (await stats(icon('red')))?.src && (await stats(icon('blue')))?.src, 'loaded icons');
+  const before = pageLoads;
+  const sleeping = await run(id => chrome.tabs.discard(id), ids.white);
+  assert.ok(sleeping.discarded);
+  ids.white = sleeping.id;
+  await until(() => run(id => !!document.querySelector(`#tab-row-${id}.is-discarded .tab-favicon`), ids.white), 'discard');
+  const snapshot = async label => {
+    if (!process.env.FAVICON_SCREENSHOTS) return;
+    await run(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations === 1)
+      .map(a => a.finished.catch(() => {}))));
+    const { data } = await cdp('Page.captureScreenshot', {
+      format: 'png', clip: { x: 0, y: 46, width: 420, height: 310, scale: 1 },
+    });
+    await writeFile(join(process.env.FAVICON_SCREENSHOTS, label + '.png'), Buffer.from(data, 'base64'));
+  };
+  for (const theme of ['light', 'dark']) {
+    await run(theme => document.documentElement.dataset.theme = theme, theme);
+    const white = await stats(icon('white'));
+    const black = await stats(icon('black'));
+    const blue = await stats(icon('blue'));
+    const yellow = await stats(icon('yellow'));
+    assert.equal(white.opacity, '1');
+    assert.equal(white.filter.startsWith('invert'), theme === 'light');
+    assert.equal(black.filter.startsWith('invert'), theme === 'dark');
+    assert.equal(blue.filter, 'none');
+    assert.equal(blue.background, 'rgba(0, 0, 0, 0)');
+    const red = await stats(icon('red'));
+    assert.equal(red.filter, 'none');
+    assert.equal(red.background, 'rgba(0, 0, 0, 0)');
+    assert.equal(yellow.filter, 'none');
+    assert.equal(yellow.background === 'rgba(0, 0, 0, 0)', theme === 'dark');
+    await snapshot(theme);
+  }
+  await run(() => document.documentElement.dataset.theme = 'light');
+  const point = await run(id => {
+    const rect = document.querySelector(`#tab-row-${id} .tab-title`).getBoundingClientRect();
+    return { x: rect.x + 2, y: rect.y + 5 };
+  }, ids.white);
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  await until(async () => (await stats('.tab-details-favicon'))?.filter.startsWith('invert'), 'details');
+  assert.match((await stats(icon('white'))).filter, /^invert/);
+  await snapshot('hover');
+  await clickElement(panel, '[data-toolbar-key="recent"]', { button: 'right' });
+  await until(async () => (await stats('.sp-recent-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'recent');
+  await clickElement(panel, '[aria-label="智能整理未分组标签"]');
+  await clickElement(panel, '.ws-organize-item .popover-item');
+  await until(async () => (await stats('.smart-preview-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'organize');
+  // Force the direct image to fail on remount. The discarded page must stay asleep.
+  assert.equal((await stats(icon('white'))).src, origin + '/white.svg');
+  await cdp('Network.enable');
+  await cdp('Network.setBlockedURLs', { urls: [origin + '/white.svg'] });
+  await cdp('Page.reload', { ignoreCache: true });
+  await until(async () => {
+    const result = await stats(icon('white')).catch(() => null);
+    return result?.src.includes('/_favicon/') && result.tone === 'light';
+  }, 'Chrome cached white icon');
+  await cdp('Network.setBlockedURLs', { urls: [origin + '/white.svg', '*/_favicon/*'] });
+  await cdp('Page.reload', { ignoreCache: true });
+  await until(() => run(id => !!document.querySelector(`#tab-row-${id} .tab-favicon-fallback svg`), ids.white)
+    .catch(() => false), 'globe fallback');
+  assert.equal(await run(async id => (await chrome.tabs.get(id)).discarded, ids.white), true);
+  assert.equal(pageLoads, before);
+  console.log('PASS native discard, light/dark, color preservation, hover, details, recent, organize, Chrome cache, globe, no page wake');
+} catch (error) {
+  if (browser) {
+    const panel = await browser.page('sidepanel.html');
+    console.log(await panel.run(() => [document.body.innerText.slice(0, 400), [...document.querySelectorAll('.tab-row')].map(row =>
+      [row.id, row.querySelector('img')?.src, row.querySelector('img')?.dataset.faviconTone])]));
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  server.closeAllConnections();
+  server.close();
+  await rm(profile, { recursive: true, force: true });
+}

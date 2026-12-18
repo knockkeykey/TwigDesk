@@ -123,6 +123,7 @@ export function TabDetails({
     >
       <div className="tab-details-head">
         <TabFavicon
+          pageUrl={url}
           src={favIconUrl}
           className="tab-details-favicon"
           fallback={

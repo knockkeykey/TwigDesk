@@ -808,3 +808,113 @@ test('closing and undoing an ungrouped root preserves a single copy of its divid
   assert.equal(root.ungroupedDividers.after[0].id, divider.id);
   assert.equal(h.state.tabs[1].ungroupedDividers, undefined);
 });
+
+for (const sessions of [true, false]) {
+  test(`late native grouping cannot claim an ungrouped child after undo close (sessions=${sessions})`, async () => {
+    const { h, live, event } = setup({ sessions });
+    await h.message({ type: 'MOVE_TAB', tabId: 2, targetWorkspaceId: null, targetParentTabId: 3 });
+    h.settleGroups();
+    await h.message({ type: 'CLOSE_TAB', tabId: 2 });
+    assert.equal((await h.message({ type: 'UNDO' })).ok, true);
+    const child = [...live.values()].find(t => t.url === 'https://example.test/2');
+    assert.equal(h.state.tabs[child.id].parentTabId, 3);
+    child.groupId = 7;
+    await event('tabs.onUpdated', child.id, { groupId: 7 }, child);
+    assert.equal(h.state.tabs[child.id].parentTabId, 3);
+    assert.equal(h.state.tabs[child.id].workspaceId, null);
+    assert.equal(child.groupId, -1);
+  });
+}
+
+test('native ungroup notifications during dissolve preserve virtual parents', async () => {
+  const { h, chrome, live, event } = setup();
+  h.state.tabs[-2] = { ...h.state.tabs[1], tabId: -2, virtual: true, title: '', url: '' };
+  h.state.tabs[1].parentTabId = -2;
+  h.state.workspaces[0].rootOrder = [{ kind: 'tab', tabId: -2 }];
+  const ungroup = chrome.tabs.ungroup;
+  chrome.tabs.ungroup = async ids => {
+    await ungroup(ids);
+    for (const id of [ids].flat()) await event('tabs.onUpdated', id, { groupId: -1 }, live.get(id));
+  };
+  assert.equal((await h.message({ type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: false })).ok, true);
+  assert.equal(h.state.tabs[-2].workspaceId, null);
+  assert.equal(h.state.tabs[1].parentTabId, -2);
+  assert.equal(h.state.tabs[2].parentTabId, null);
+});
+
+test('workspace limit follows expansion order across reordering, undo, restart and per-window changes', async () => {
+  const { h, live } = setup();
+  const send = async (type, fields = {}) => {
+    const result = await h.message({ type, ...fields });
+    assert.ok(result.ok, result.error || type);
+    return result;
+  };
+  const open = () => plain(h.state.workspaces.filter(ws => !ws.collapsed).map(ws => ws.id)).sort();
+  const create = async name => (await send('CREATE_WORKSPACE', { name, windowId: 1 })).workspace.id;
+  const expand = workspaceId => send('UPDATE_WORKSPACE', { workspaceId, patch: { collapsed: false } });
+  const settings = patch => send('UPDATE_SETTINGS', { settings: { ...h.state.settings, ...patch } });
+  const a = 'ws', b = await create('B'), c = await create('C');
+  await send('REORDER_WORKSPACE', { workspaceId: a, targetWorkspaceId: c, position: 'after' });
+  await send('UPDATE_WORKSPACE', { workspaceId: a, patch: { name: 'A' } });
+  const d = await create('D');
+  assert.deepEqual(open(), [b, c, d, 'other'].sort());
+  assert.ok(live.has(1) && live.has(2));
+  await expand(a);
+  assert.deepEqual(open(), [c, d, a, 'other'].sort());
+  await send('UNDO');
+  assert.deepEqual(open(), [b, c, d, 'other'].sort());
+  h.restart();
+  await send('GET_STATE');
+  await expand(a);
+  assert.deepEqual(open(), [c, d, a, 'other'].sort());
+  await settings({ maxExpandedWorkspaces: 1 });
+  assert.deepEqual(open(), [a, 'other'].sort());
+  await settings({ limitExpandedWorkspaces: false });
+  await expand(b);
+  await expand(c);
+  await settings({ limitExpandedWorkspaces: true });
+  assert.deepEqual(open(), [c, 'other'].sort());
+  await send('SET_ALL_WORKSPACES_COLLAPSED', { collapsed: true, windowId: 1 });
+  assert.deepEqual(open(), ['other']);
+  await send('SET_ALL_WORKSPACES_COLLAPSED', { collapsed: false, windowId: 1 });
+  assert.equal(open().length, 2);
+  assert.ok(open().includes('other'));
+});
+
+test('undoing a new workspace with a first tab also reopens the displaced workspace', async () => {
+  const { h } = setup();
+  await h.message({ type: 'UPDATE_SETTINGS', settings: { ...h.state.settings, maxExpandedWorkspaces: 1 } });
+  const current = () => h.state.workspaces.find(ws => ws.windowId === 1 && !ws.collapsed)?.id;
+  const { workspace } = await h.message({ type: 'CREATE_WORKSPACE', windowId: 1, withNewTab: true });
+  assert.equal(current(), workspace.id);
+  assert.ok((await h.message({ type: 'UNDO' })).ok);
+  assert.equal(current(), 'ws');
+  assert.ok((await h.message({ type: 'REDO' })).ok);
+  assert.equal(current(), workspace.id);
+});
+
+test('ungrouped expansion shares one slot per window, survives worker reload and follows panel order', async () => {
+  const { h } = setup();
+  const send = async (type, fields = {}) => {
+    const result = await h.message({ type, ...fields });
+    assert.ok(result.ok, result.error || type);
+  };
+  const expanded = () => plain(h.state.expandedWorkspaceIds).sort();
+  await send('UPDATE_SETTINGS', { settings: { ...h.state.settings, maxExpandedWorkspaces: 1 } });
+  assert.deepEqual(expanded(), ['other', 'ws']);
+  await send('SET_UNGROUPED_COLLAPSED', { windowId: 1, collapsed: false });
+  assert.deepEqual(expanded(), ['other', 'ungrouped:1']);
+  h.restart();
+  await send('GET_STATE');
+  assert.deepEqual(expanded(), ['other', 'ungrouped:1']);
+  await send('SET_ALL_WORKSPACES_COLLAPSED', { windowId: 1, collapsed: true });
+  assert.deepEqual(expanded(), ['other']);
+  await send('SET_ALL_WORKSPACES_COLLAPSED', { windowId: 1, collapsed: false });
+  assert.deepEqual(expanded(), ['other', 'ungrouped:1']);
+  await send('SET_UNGROUPED_COLLAPSED', { windowId: 2, collapsed: false });
+  assert.deepEqual(expanded(), ['ungrouped:1', 'ungrouped:2']);
+  await send('UPDATE_WORKSPACE', { workspaceId: 'ws', patch: { collapsed: false } });
+  assert.deepEqual(expanded(), ['ungrouped:2', 'ws']);
+  await send('UNDO');
+  assert.deepEqual(expanded(), ['ungrouped:1', 'ungrouped:2']);
+});

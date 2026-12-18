@@ -1,3 +1,4 @@
+import { setUngroupedCollapsed } from './workspaceExpansion';
 import type { AppState, TabNode, WorkspaceRootEntry, WorkspaceTarget } from './types';
 import { buildTabTree, type TreeTabItem, buildWorkspaceRootRows, releaseUngroupedDividers } from './tree';
 import { positionLockedTabIds, TAB_PINNED_ERROR } from './tabProtection';
@@ -75,6 +76,8 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
     ws.activeTab = 'tree';
     ws.collapsed = false;
     ws.updatedAt = Date.now();
+  } else {
+    setUngroupedCollapsed(state, windowId, false);
   }
   for (const [index, child] of children.entries()) {
     releaseUngroupedDividers(state.tabs, child, index === 0 ? [node] : []);

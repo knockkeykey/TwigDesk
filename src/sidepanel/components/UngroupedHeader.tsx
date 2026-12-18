@@ -16,7 +16,6 @@ interface Props {
   searching: boolean;
   smartBusy: boolean;
   onToggle: () => void;
-  onExpand: () => void;
   onCreate: () => void;
   onAddVirtual: () => void;
   onSmart: () => void;
@@ -25,7 +24,7 @@ interface Props {
 
 export function UngroupedHeader({
   name, color, windowId, windowLabel, count, collapsed, searching, smartBusy,
-  onToggle, onExpand, onCreate, onAddVirtual, onSmart, onShowToast,
+  onToggle, onCreate, onAddVirtual, onSmart, onShowToast,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -33,8 +32,7 @@ export function UngroupedHeader({
   const addDivider = async () => {
     if (!target) return;
     const result = await sendMessage<{ ok: boolean; error?: string }>({ type: 'ADD_DIVIDER', ...target });
-    if (result.ok) onExpand();
-    else onShowToast(result.error || '添加分隔线失败');
+    if (!result.ok) onShowToast(result.error || '添加分隔线失败');
   };
 
   return (

@@ -152,7 +152,11 @@ try {
   }
   console.log('Create, cancel, counts and row styling passed');
   const addPage = async (parent, slug) => {
-    const { tabId } = await ok('CREATE_CHILD_TAB', { parentTabId: parent });
+    const previous = new Set((await live()).map(([id]) => id));
+    await click(row(parent) + ' [aria-label="新建子标签页"]');
+    const tabId = await until(async () => (await live()).find(([id]) => !previous.has(id))?.[0], 'new browser tab');
+    const childRow = row(parent) + ' + .tree-children > .tree-branch > ' + row(tabId);
+    await until(() => run(sel => !!document.querySelector(sel), childRow), 'new tab under virtual parent');
     await run((id, url) => chrome.tabs.update(id, { url }), tabId, pages.url(slug));
     await until(async () => (await state()).tabs[tabId]?.title === 'Daily ' + slug, slug);
     return tabId;
@@ -161,6 +165,8 @@ try {
   const c = await addPage(loose, 'gamma');
   const openedTabs = await live();
   await delay(350);
+  assert.equal((await state()).tabs[c].parentTabId, loose);
+  assert.equal(await run(async id => (await chrome.tabs.get(id)).groupId, c), -1);
   assert.equal(await run(() => document.querySelector('.is-virtual .virtual-count')), null);
   assert.equal(await run(sel => document.querySelector(sel).innerText.trim(), row(loose)), '');
   await right(row(loose));
@@ -183,7 +189,7 @@ try {
   await click(row(a), { modifiers: 4 });
   await click(row(b), { modifiers: 8 });
   await right(row(b));
-  const inner = await insert([a, b]);
+  const inner = await insert([b, a]);
   await edit(inner);
   await name(inner, '项目对比');
   assert.equal((await state()).tabs[inner].collapsed, false);

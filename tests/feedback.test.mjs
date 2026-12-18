@@ -153,6 +153,20 @@ test('automatic feedback retains a save failure and restart evidence even after 
   assert.ok(logs.indexOf('保存工作区') < logs.lastIndexOf('分组歧义 0'));
 });
 
+test('feedback keeps a failed AI request and its stages across unrelated events and worker restarts', () => {
+  const rows = Array.from({length: 250}, (_, i) => ({time: 1000-i, action:'普通操作', detail:'', failed:false}));
+  const ai = { action:'AI 清扫预览', run:'old', trace:5 };
+  Object.assign(rows[20], { action:'关闭标签', failed:true });
+  Object.assign(rows[101], ai, { phase:'模型请求', reason:'HTTP 429 · 请求限流', failed:true, durationMs:1200 });
+  Object.assign(rows[158], ai, { phase:'读取页面', detail:'待分析 3' });
+  Object.assign(rows[160], ai, { run:'new', phase:'读取页面', detail:'另一批' });
+  Object.assign(rows[200], ai, { phase:'收到' });
+  const logs = diagnosticText(rows,true,'env');
+  assert.match(logs,/old#5 · 收到[\s\S]+待分析 3[\s\S]+请求限流/);
+  assert.doesNotMatch(logs,/另一批/);
+  assert.ok(validReport({...data,logs}));
+});
+
 test('storage failures are classified without storing error payloads', () => {
   for (const [message, code] of [
     ['IO error: private/file', '存储读写错误'],

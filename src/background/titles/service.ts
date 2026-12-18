@@ -1,10 +1,10 @@
 import { realTabCount } from '../../shared/virtualTabs';
 import { nextTrace, tabAlias } from '../operationLog';
-import { failureCode, logEvent } from '../../shared/diagnostics';
+import { aiHttpFailure, failureCode, logEvent, type LogRow } from '../../shared/diagnostics';
 import { allowedUrl, pageIdentity, stableTitle, titleConfig, unread, TITLE_REFRESH,
   type TitleAction, type TitleBackup, type TitleRecord, type TitleView } from '../../shared/tabTitles';
 import type { AppState, TabNode } from '../../shared/types';
-import { contextFor, readFields, requestTitles, RequestFailure, type Fields } from './generate';
+import { MODEL, contextFor, readFields, requestTitles, RequestFailure, TitleResponseFailure, type Fields } from './generate';
 import { type SavedPoint, TitleStore, emptyProgress, fresh, newUsage, prune, today, validRecord, type Job } from './store';
 
 type Page = { id: number; identity: string; key: string; ready: number };
@@ -99,7 +99,7 @@ export class TitleService {
     this.points = [point, ...this.points].slice(0, 5);
     this.pointsChanged = true;
   }
-  private async save() {
+  private async save(trace?: number) {
     const start = Date.now();
     const changed = this.dirty.size;
     try {
@@ -110,7 +110,7 @@ export class TitleService {
         this.pointsChanged = false;
       }
       if (changed) logEvent('AI 标题写入', '变更 ' + changed + ' · 记录 ' + this.records.size, false,
-        { phase: '保存', durationMs: Date.now() - start });
+        { trace, phase: '保存', durationMs: Date.now() - start });
       if (this.dirty.size) this.measure();
       this.dirty.clear();
       this.storageError = '';
@@ -123,7 +123,7 @@ export class TitleService {
       this.abort();
       logEvent('AI 标题缓存写入失败', '变更 ' + changed + ' · 待处理 ' + this.meta.queue.length +
         ' · 快照 ' + (this.pointsChanged ? this.points[0]?.reason ?? '删除' : '无'), true,
-        { phase: '保存', reason: failureCode(error), durationMs: Date.now() - start });
+        { trace, phase: '保存', reason: failureCode(error), durationMs: Date.now() - start });
     }
     this.notify();
   }
@@ -184,11 +184,11 @@ export class TitleService {
       void this.serialize(async () => {
         await this.open();
         await this.scan();
-      }).catch(() => log('后台检查失败', '', true));
+      }).catch(error => log('后台检查失败', failureCode(error), true));
     }, 120);
   }
 
-  private async scan(force = false) {
+  private async scan(force = false, trace?: number) {
     if (this.damaged) return;
     const state = this.state(), cfg = this.meta.config;
     const now = Date.now();
@@ -247,7 +247,7 @@ export class TitleService {
       this.lastReport = report;
       if (cfg.enabled) log('检查', '候选 ' + next.size + ' · 命中 ' + hits + ' · 待处理 ' + this.meta.queue.length);
       if (this.writeBlocked) return;
-      if (force || cfg.enabled || this.dirty.size) await this.save();
+      if (force || cfg.enabled || this.dirty.size) await this.save(trace);
       else this.notify();
     }
     this.kick();
@@ -273,7 +273,7 @@ export class TitleService {
       bytes: this.recordBytes };
   }
 
-  command(action: TitleAction) {
+  command(action: TitleAction, trace?: number) {
     return this.serialize(async () => {
       await this.open();
       if (action.kind === 'priority') { this.visible = new Set(action.ids); return; }
@@ -372,7 +372,7 @@ export class TitleService {
         this.dirty.add(page.key);
         log('手动操作', action.kind + ' · ' + tabAlias(page.id));
       } else throw new Error('未知标题操作');
-      await this.scan(true);
+      await this.scan(true, trace);
       if (this.storageError) throw new Error(this.storageError);
       return this.view();
     });
@@ -383,7 +383,7 @@ export class TitleService {
         this.meta.progress.paused || this.storageError) return;
     clearTimeout(this.pumpTimer);
     this.pumpTimer = setTimeout(() => {
-      void this.serialize(() => this.pump()).catch(() => log('调度失败', '', true));
+      void this.serialize(() => this.pump()).catch(error => log('调度失败', failureCode(error), true));
     }, delay);
   }
 
@@ -439,7 +439,7 @@ export class TitleService {
     const key = this.apiKey;
     // Keep jobs durable until their result has passed the final live-page check.
     void this.process(batch, config, key, controller.signal)
-      .catch(() => log('处理失败', '', true))
+      .catch(error => log('处理失败', failureCode(error), true))
       .finally(() => {
         this.controllers.delete(controller);
         for (const { job } of batch) this.running.delete(job);
@@ -452,13 +452,17 @@ export class TitleService {
   private async process(batch: { job: Job; page: Page }[], cfg: TitleView['config'], key: string, signal: AbortSignal) {
     const trace = nextTrace();
     const started = Date.now();
-    const report = (action: string, detail: string, failed = false, warning = false) =>
-      logEvent('AI 标题' + action, detail, failed, { trace, durationMs: Date.now() - started, warning });
+    const report = (action: string, detail: string, failed = false, warning = false, reason?: string, phase?: LogRow['phase']) =>
+      logEvent('AI 标题' + action, detail, failed, { trace, durationMs: Date.now() - started, warning, reason, phase });
     report('批次开始', batch.map(({ page, job }) => tabAlias(page.id) + '/' + job.mode).join(' '));
     signal.addEventListener('abort', () => report('批次中止', '任务或设置变化'), { once: true });
     const work: Work[] = [];
     let result: Awaited<ReturnType<typeof requestTitles>> | undefined;
-    let failure = '';
+    let failure = '', reason = '';
+    let failurePhase: LogRow['phase'] = '读取页面';
+    let failedTokens = 0;
+    let attempts = 0;
+    const requestDetail = () => MODEL + ' · ' + work.length + ' 页 · 第 ' + attempts + ' 次';
     const valid = () => !signal.aborted && this.meta.config === cfg && key === (this.state().settings.deepseekApiKey || '').trim();
     try {
       const collected = await Promise.all(batch.map(async ({ job, page }) => {
@@ -479,32 +483,39 @@ export class TitleService {
           }
           if (!work.length) break;
           try {
-            report('发起请求', work.length + ' 页 · 第 ' + (attempt + 1) + ' 次');
+            attempts++;
+            report('发起请求', requestDetail());
             result = await requestTitles(work.map(w => w.fields), cfg, key, signal, trace);
             break;
           } catch (e) {
+            if (e instanceof TitleResponseFailure) failedTokens += e.tokens;
             if (!(e instanceof RequestFailure) || !e.retry || attempt === 2 || !valid()) throw e;
-            report('自动重试', e.reason, true);
-            await schedule((e.reason.includes('429') ? 2500 : 700) * 2 ** attempt);
+            const delay = (e.status === 429 ? 2500 : 700) * 2 ** attempt;
+            report('自动重试', requestDetail() + ' · 等待 ' + delay + 'ms', false, true,
+              e.status ? aiHttpFailure(e.status) : e.reason, e instanceof TitleResponseFailure ? '解析响应' : '模型请求');
+            await schedule(delay);
           }
         }
       }
     } catch (e) {
+      if (attempts) failurePhase = e instanceof TitleResponseFailure ? '解析响应' : '模型请求';
       failure = e instanceof RequestFailure ? e.reason : '标题生成失败';
+      reason = e instanceof RequestFailure ? (e.status ? aiHttpFailure(e.status) : e.reason) : failureCode(e);
     }
     await this.serialize(async () => {
       if (!valid()) return;
       const m = this.meta;
       if (failure && !work.some(w => this.active(w.job)) && work.length) return;
+      m.usage.tokens += failedTokens + (result?.tokens ?? 0);
       if (failure) {
         m.error = failure;
         m.progress.paused = true;
         this.abort();
-        report('暂停', failure, true);
-        await this.save();
+        report('暂停', (attempts ? requestDetail() : '尚未请求模型') + ' · 待处理 ' + m.queue.length, true, false,
+          reason, failurePhase);
+        await this.save(trace);
         return;
       }
-      if (result) m.usage.tokens += result.tokens;
       const accepted = await Promise.all(batch.map(async ({ job, page }) => {
         const i = work.findIndex(w => w.job === job);
         const text = result?.titles.get(i);
@@ -554,8 +565,8 @@ export class TitleService {
         }
         this.finish(job);
       }
-      await this.save();
-      if (!this.storageError) report('缓存提交', '完成 ' + m.progress.done + ' · 跳过 ' + m.progress.failed);
+      await this.save(trace);
+      if (!this.storageError) report('缓存提交', '累计完成 ' + m.progress.done + ' · 跳过 ' + m.progress.failed);
     });
   }
 

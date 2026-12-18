@@ -147,3 +147,39 @@ if (!window.__tabspaceContentLoaded) {
     notifyFullscreenState(true);
   }
 }
+
+// Report only foreground time with recent interaction. No keys, clicks or text leave this page.
+if (window.top === window && /^https?:$/.test(location.protocol)) {
+  let activeSince = 0, lastInput = 0, timer: number | undefined;
+  const report = (visit: boolean) => {
+    const now = Date.now();
+    const seconds = activeSince ? Math.max(0, Math.round((Math.min(now, lastInput + 60_000) - activeSince) / 1000)) : 0;
+    activeSince = now;
+    if ((visit || seconds) && chrome.runtime?.id) {
+      void chrome.runtime.sendMessage({ type: 'AI_PAGE_ACTIVITY', visit, seconds, url: location.href }).catch(() => {});
+    }
+  };
+  const focus = () => {
+    const active = document.visibilityState === 'visible' && document.hasFocus();
+    if (active && !activeSince) {
+      lastInput = Date.now();
+      report(true);
+      timer = window.setInterval(() => report(false), 30000);
+    } else if (!active && activeSince) {
+      report(false);
+      activeSince = 0;
+      clearInterval(timer);
+    }
+  };
+  for (const name of ['keydown', 'pointerdown', 'scroll']) {
+    window.addEventListener(name, () => {
+      const now = Date.now();
+      if (activeSince && now - lastInput > 60000) activeSince = now;
+      lastInput = now;
+    }, { passive: true });
+  }
+  window.addEventListener('focus', focus);
+  window.addEventListener('blur', focus);
+  document.addEventListener('visibilitychange', focus);
+  focus();
+}

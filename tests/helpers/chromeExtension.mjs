@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const extension = fileURLToPath(new URL('../../dist', import.meta.url));
+const defaultExtension = fileURLToPath(new URL('../../dist', import.meta.url));
 
 export async function until(check, description, timeout = 10_000) {
   const deadline = Date.now() + timeout;
@@ -17,7 +17,7 @@ export async function until(check, description, timeout = 10_000) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
-export async function launchExtension(executable, profile, extraArgs = [], { headless = true } = {}) {
+export async function launchExtension(executable, profile, extraArgs = [], { headless = true, extension = defaultExtension } = {}) {
   const portPath = join(profile, 'DevToolsActivePort');
   await rm(portPath, { force: true });
   const child = spawn(executable, [...(headless ? ['--headless=new'] : []), '--no-first-run', '--no-default-browser-check',
@@ -160,4 +160,23 @@ export async function clickElement(page, selector, { button = 'left', modifiers 
         buttons: type === 'mousePressed' ? (button === 'middle' ? 4 : 1) : 0, modifiers, clickCount: 1 });
     } catch (error) { throw new Error(`${selector} ${type}: ${error.message}`, { cause: error }); }
   }
+}
+
+export async function reloadExtension(browser) {
+  const previous = (await browser.targets()).find(t => t.url === browser.worker.url);
+  const { targetId } = await browser.cdp('Target.createTarget', { url: 'chrome://extensions/' });
+  const manager = await browser.attach(targetId);
+  await until(() => manager.run(id => {
+    const root = document.querySelector('extensions-manager')?.shadowRoot;
+    const item = root?.querySelector('extensions-item-list')?.shadowRoot?.getElementById(id);
+    const button = item?.shadowRoot?.getElementById('dev-reload-button');
+    if (!button) return false;
+    const devMode = root.querySelector('extensions-toolbar')?.shadowRoot?.getElementById('devMode');
+    if (devMode && !devMode.checked) { devMode.click(); return false; }
+    if (button.disabled || !button.getBoundingClientRect().width) return false;
+    button.click();
+    return true;
+  }, new URL(browser.worker.url).host), 'extension reload button');
+  await until(async () => (await browser.targets()).find(t =>
+    t.url === browser.worker.url && t.targetId !== previous.targetId), 'new worker after reload');
 }

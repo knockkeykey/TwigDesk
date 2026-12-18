@@ -76,3 +76,43 @@ test('toolbar migration preserves explicit empty layouts and filters stale or du
   assert.deepEqual(layout([]), []);
   assert.deepEqual(layout(['add', 'settings', 'unknown', 'undo', 'add', null]), ['add', 'undo']);
 });
+
+test('new children default to first for fresh and upgraded settings and respect an explicit opt-out', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const { createDefaultSettings, migrateSettings } = context.storage;
+  assert.equal(createDefaultSettings().newChildFirst, true);
+  assert.equal(migrateSettings({}).newChildFirst, true);
+  assert.equal(migrateSettings({ newChildFirst: false }).newChildFirst, false);
+});
+
+test('workspace expansion settings default to three and only accept positive integers', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const { createDefaultSettings, migrateSettings } = context.storage;
+  assert.equal(createDefaultSettings().maxExpandedWorkspaces, 3);
+  assert.equal(migrateSettings({}).limitExpandedWorkspaces, true);
+  for (const value of [null, -1, 0, 1.5, '2', Infinity, NaN]) {
+    assert.equal(migrateSettings({ maxExpandedWorkspaces: value }).maxExpandedWorkspaces, 3);
+  }
+  const saved = migrateSettings({ limitExpandedWorkspaces: false, maxExpandedWorkspaces: 12 });
+  assert.equal(saved.limitExpandedWorkspaces, false);
+  assert.equal(saved.maxExpandedWorkspaces, 12);
+});
+
+test('migrating old or malformed settings cannot opt the user into AI cleanup or organization', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const { migrateSettings } = context.storage;
+  for (const value of [undefined, 'true', 1, {}, false]) {
+    const settings = migrateSettings({ cleanupUseAi: value, organizeUseAi: value, deepseekApiKey: 1 });
+    assert.equal(settings.cleanupUseAi, false);
+    assert.equal(settings.organizeUseAi, false);
+    assert.equal(settings.deepseekApiKey, '');
+  }
+  const saved = migrateSettings({ cleanupUseAi: true, aiReading: 'standard', aiExcludedSites: 'private.test' });
+  assert.equal(saved.cleanupUseAi, true);
+  assert.equal(saved.organizeUseAi, false);
+  assert.equal(saved.aiReading, 'standard');
+  assert.equal(saved.aiExcludedSites, 'private.test');
+});

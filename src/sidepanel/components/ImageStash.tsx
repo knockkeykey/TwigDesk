@@ -212,7 +212,7 @@ export const ImageStash: React.FC<{ workspaceId: string; images?: StashedImage[]
               <div className="image-stash-actions">
                 <button type="button" className="icon-btn icon-btn-sm" aria-label={`复制 ${image.name}`} title="复制图片" onClick={() => void copyImage(image)}><Copy size={12} /></button>
                 <button type="button" className="icon-btn icon-btn-sm" aria-label={`下载 ${image.name}`} title="下载原图" onClick={() => void downloadImage(image)}><Download size={12} /></button>
-                <button type="button" className="icon-btn icon-btn-sm" aria-label={`删除 ${image.name}`} title="删除图片" onClick={() => void removeImage(image.id)}><Trash2 size={12} /></button>
+                <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" aria-label={`删除 ${image.name}`} title="删除图片" onClick={() => void removeImage(image.id)}><Trash2 size={12} /></button>
               </div>
             </div>
           </div>)}

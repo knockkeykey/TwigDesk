@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchExtension, reloadExtension, until } from './helpers/chromeExtension.mjs';
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const executable = process.argv[2] || process.env.CHROME_BIN;
@@ -220,16 +220,37 @@ try {
       assert.equal(data.model.tabs[background].workspaceId, source.id);
       assert.equal(data.model.tabs[root].active, true);
       assert.equal(data.model.tabs[background].active, false);
+      const ids = data.rows.map(row => row.id);
+      assert.deepEqual(ids.slice(ids.indexOf(root), ids.indexOf(root) + 3), [root, background, popup]);
     });
   });
-  await scenario('D04', 'noopener links still retain navigation source', 'page pointer', async () => {
-    const before = Object.keys((await state()).tabs).map(Number);
+  await scenario('D04', 'noopener links respect the saved child placement switch', 'settings + page pointer', async () => {
+    const options = await browser.page('options.html');
+    const toggle = '[role="switch"][aria-label="新子标签紧跟父标签"]';
+    const checked = value => options.run((sel, expected) =>
+      document.querySelector(sel)?.getAttribute('aria-checked') === String(expected), toggle, value).catch(() => false);
+    await until(() => checked(true), 'new children first by default');
+    await click(options, toggle);
+    await check('append setting saved', data => assert.equal(data.model.settings.newChildFirst, false));
+    await options.cdp('Page.reload');
+    await until(() => checked(false), 'switch off after reload');
+    // Chrome may also attach the options page to the active source.
+    const children = data => data.rows.map(row => row.id).filter(id => data.model.tabs[id]?.parentTabId === root);
+    const previous = await snapshot();
+    const before = Object.keys(previous.model.tabs).map(Number);
     await click(await pageFor(root), '#noopener');
     const tab = await findNew(before, fixture.url('noopener'));
     await check('noopener source', data => {
       assert.equal(data.model.tabs[tab.tabId].parentTabId, root);
       assert.equal(data.model.tabs[tab.tabId].workspaceId, source.id);
+      assert.deepEqual(children(data), [...children(previous), tab.tabId]);
     });
+    await click(options, toggle);
+    await check('existing children keep their order', data => {
+      assert.equal(data.model.settings.newChildFirst, true);
+      assert.deepEqual(children(data), [...children(previous), tab.tabId]);
+    });
+    await browser.cdp('Target.closeTarget', { targetId: options.targetId });
   });
   await scenario('D05', 'navigation, back/forward, reload and title updates preserve layout', 'page pointer + CDP history/reload', async () => {
     const page = await pageFor(root);
@@ -532,15 +553,20 @@ try {
       assert.deepEqual(data.rows.filter(row => [parent, sleeping.id].includes(row.id)).map(row => row.id), [sleeping.id]);
     });
     if (egoDiscard) {
-      // Simulate loss of session markers in this temporary profile only.
-      // Keep actual native tabs and durable data intact for reconciliation.
-      const worker = (await browser.targets()).find(t => t.url === browser.worker.url);
-      assert.ok(worker);
-      await native(() => chrome.storage.session.remove(['tabspace_layout_session', 'tabspace_startup_recovery_v1']));
-      await panel.cdp('ServiceWorker.enable');
-      await panel.cdp('ServiceWorker.stopAllWorkers');
-      await until(async () => !(await browser.targets()).some(t => t.targetId === worker.targetId), 'worker stopped');
-      await check('no recovery copy scheduled after simulated cold start', data => {
+      // A target can outlive a stopped worker in ego. Reload the extension in the temporary
+      // profile and require a fresh context and session, with the same native tabs.
+      await native(() => chrome.storage.session.set({ discardReloadProbe: true }));
+      await reloadExtension(browser);
+      panel = await browser.page('sidepanel.html');
+      await state();
+      const session = await native(() => chrome.storage.session.get(['discardReloadProbe', 'tabspace_layout_session']));
+      assert.equal(session.discardReloadProbe, undefined);
+      assert.ok(session.tabspace_layout_session);
+      runningCase.extensionReloaded = true;
+      await check('no recovery copy scheduled after extension reload', data => {
+        assert.equal(data.model.tabs[parent], undefined);
+        assert.deepEqual(data.native.filter(t => t.url === fixture.url('sleep-parent')).map(t => t.id), [sleeping.id]);
+        assert.deepEqual(data.rows.filter(t => t.id === parent || t.id === sleeping.id).map(t => t.id), [sleeping.id]);
         assert.equal(workspace(data.model, source.id).recoveryTabs?.length ?? 0, 0);
         assert.deepEqual(data.model.tabs[sleeping.id].manualTag, marker);
         assert.equal(data.model.tabs[child].parentTabId, sleeping.id);

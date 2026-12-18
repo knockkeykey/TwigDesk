@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { launchExtension, until, clickElement } from './helpers/chromeExtension.mjs';
+import { launchExtension, reloadExtension, until, clickElement } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-ai-'));
 const server = createServer((req, res) => {
@@ -40,6 +40,11 @@ const mock = async () => {
       const pages = JSON.parse(data.messages[1].content).pages;
       seen.push({ model: data.model, pages });
       if (globalThis.deny) return new Response('', { status: 401 });
+      if (globalThis.malformed) return Response.json({ choices: [{ message: { content: 'SENSITIVE{' } }] });
+      if (globalThis.busyOnce) {
+        globalThis.busyOnce = false;
+        return new Response('SENSITIVE', { status: 503 });
+      }
       if (globalThis.hold) await new Promise(resolve => { globalThis.release = resolve; });
       const titles = pages.map(p => ({ id: p.id, title: '精简 · ' + (p.title || p.h1).split(' ').at(-1) }));
       return Response.json({ choices: [{ message: { content: JSON.stringify({ titles }) } }], usage: { total_tokens: 45 } });
@@ -139,9 +144,21 @@ try {
   const denied = await add('Denied');
   await until(async () => (await view()).error.includes('Key'), '401 stopped queue');
   assert.equal((await state()).tabs[denied].title, 'Original Denied');
-  await worker.run(() => { globalThis.deny = false; });
+  await worker.run(() => { globalThis.deny = false; globalThis.busyOnce = true; });
   await title('resume');
   await waitFor(denied, '精简 · Denied');
+  await worker.run(() => { globalThis.malformed = true; });
+  const malformed = await add('Malformed');
+  await until(() => panel.run(() => document.querySelector('.sp-title-progress[role=alert] span')?.textContent === 'AI 标题 JSON 无效'),
+    'persistent malformed response shows its reason in the side panel');
+  assert.equal((await calls()).filter(r => r.pages.some(p => p.title === 'Original Malformed')).length, 3);
+  assert.equal((await view()).rows[malformed].display, undefined);
+  await worker.run(() => { globalThis.malformed = false; });
+  await panel.cdp('Page.bringToFront');
+  await clickElement(panel, '.sp-title-progress[role=alert] button');
+  await waitFor(malformed, '精简 · Malformed');
+  await until(() => panel.run(() => !document.querySelector('.sp-title-progress[role=alert]')), 'retry clears error');
+  console.log('PASS malformed response retry limit, side panel reason and manual recovery');
   await action('edit', child, { text: '持久化名称' });
   await title('clear');
   assert.equal((await view()).rows[child].display, '持久化名称');
@@ -200,6 +217,17 @@ try {
     db.close();
     return rows.some(r => r.action === 'AI 标题快照提交' && r.detail.startsWith('recover')) && rows;
   }), 'title restore log');
+  const pause = logs.find(r => r.action === 'AI 标题暂停' && r.failed && r.phase === '模型请求');
+  assert.equal(pause?.reason, 'HTTP 401 · 密钥无效');
+  assert.match(pause.detail, /第 1 次.*待处理/);
+  const retry = logs.find(r => r.action === 'AI 标题自动重试' && r.warning && !r.failed);
+  assert.equal(retry?.reason, 'HTTP 503 · AI 服务异常');
+  const parsePause = logs.find(r => r.action === 'AI 标题暂停' && r.failed && r.phase === '解析响应');
+  assert.equal(parsePause?.reason, 'AI 标题 JSON 无效');
+  assert.equal(logs.filter(r => r.action === 'AI 标题自动重试' && r.trace === parsePause.trace &&
+    r.run === parsePause.run && r.phase === '解析响应' && r.reason === parsePause.reason).length, 2);
+  assert.ok(logs.some(r => r.run === retry.run && r.trace === retry.trace && r.action === 'AI 标题缓存提交'));
+  console.log('PASS title pause and transient retry', pause, retry);
   assert.ok(logs.some(r => r.action === 'AI 标题缓存写入失败' && r.failed && r.reason === '存储空间不足'));
   assert.ok(logs.some(r => r.action === 'AI 标题批次开始' && r.trace &&
     logs.some(done => done.action === 'AI 标题缓存提交' && done.run === r.run && done.trace === r.trace)));
@@ -214,22 +242,7 @@ try {
   await waitFor(root, '精简 · Design');
   const native = await options.run(id => chrome.tabs.get(id), child);
   assert.equal(native.groupId, before.workspaces.find(w => w.id === ws).chromeGroupId);
-  const previous = (await browser.targets()).find(t => t.url === browser.worker.url);
-  const { targetId } = await browser.cdp('Target.createTarget', { url: 'chrome://extensions/' });
-  const manager = await browser.attach(targetId);
-  await until(() => manager.run(id => {
-    const root = document.querySelector('extensions-manager')?.shadowRoot;
-    const item = root?.querySelector('extensions-item-list')?.shadowRoot?.getElementById(id);
-    const button = item?.shadowRoot?.getElementById('dev-reload-button');
-    if (!button) return false;
-    const devMode = root.querySelector('extensions-toolbar')?.shadowRoot?.getElementById('devMode');
-    if (devMode && !devMode.checked) { devMode.click(); return false; }
-    if (button.disabled || !button.getBoundingClientRect().width) return false;
-    button.click();
-    return true;
-  }, new URL(browser.worker.url).host), 'extension reload button');
-  await until(async () => (await browser.targets()).find(t =>
-    t.url === browser.worker.url && t.targetId !== previous.targetId), 'new worker after reload');
+  await reloadExtension(browser);
   options = await browser.page('options.html#ai-titles');
   await waitFor(child, '持久化名称');
   await waitFor(root, '精简 · Design');

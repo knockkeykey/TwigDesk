@@ -114,8 +114,9 @@ try {
     if (sel === a) assert.ok(Math.abs(folded.top) <= 1, JSON.stringify(folded));
     else assert.ok(folded.top >= 0 && folded.hit, 'last card stays accessible at scroll limit');
     await click(sel + ' .ws-collapse-btn');
-    await until(() => run(s => !!document.querySelector(s + ' .tab-row'), sel), 'expand');
-    await delay(300);
+    await until(() => run(s => !!document.querySelector(s + ' > .collapsible-panel[data-state=open] .tab-row'), sel), 'expand');
+    // Let the last scroll update settle before moving to another card.
+    await settle();
     assert.deepEqual((await measure(sel)).bottomRadii, ['0px', '0px'], sel + ' flush with expanded body');
   }
   console.log('PASS sticky headings, widths, boundaries, rename, click, fold');
@@ -170,7 +171,7 @@ try {
     panelReview.resetState(state);
   });
   await until(() => run(() => !!document.querySelector('.todo-item') && !!document.querySelector('#widget-card-links')), 'todos and widget');
-  await delay(350);
+  await until(() => run(() => !document.querySelector('#ws-card-b > .collapsible-panel')), 'workspace B folded');
   await scroll(a, 360);
   assert.equal((await measure(a)).top, 0);
   await scroll('#widget-card-links', 12);

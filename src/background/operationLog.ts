@@ -1,5 +1,5 @@
 import { failureCode, logEvent, type LogRow, type LogSource } from '../shared/diagnostics';
-import { actionName } from '../shared/diagnosticActions';
+import { messageAction } from '../shared/diagnosticActions';
 import type { AppState, RuntimeMessage, TabNode, Workspace } from '../shared/types';
 import { memberOverlap } from '../shared/tabRestore';
 
@@ -12,6 +12,10 @@ function alias(kind: string, id: string | number | null) {
   const key = kind + id;
   if (!aliases.has(key)) aliases.set(key, ++sequence);
   return kind + aliases.get(key);
+}
+
+export function logAutoCollapse(ws: Pick<Workspace, 'id' | 'windowId'>, limit: number) {
+  logEvent('工作区自动收起', [alias('W', ws.id), alias('N', ws.windowId), '展开上限 ' + limit].join(' · '));
 }
 
 export function logGroupMatch(groupId: number, tabs: chrome.tabs.Tab[], candidates: Workspace[],
@@ -65,6 +69,20 @@ function position(msg: RuntimeMessage, state: AppState) {
 
 function intent(msg: RuntimeMessage) {
   switch (msg.type) {
+    case 'PREVIEW_AI_ORGANIZE_WORKSPACE':
+    case 'PREVIEW_AI_CLEANUP':
+      return (msg.workspaceId === null ? (msg.moveToWorkspaces ? '未分组跨区' : '未分组') : '工作区') + (msg.consent ? ' · 确认授权' : '');
+    case 'APPLY_AI_UNGROUPED':
+      return (msg.moveToWorkspaces ? '移入工作区' : '未分组内分类') + ' · 计划分组 ' + msg.sections.length;
+    case 'APPLY_AI_ORGANIZE_WORKSPACE':
+      return Array.isArray(msg.sections) ? '计划分组 ' + msg.sections.length : '';
+    case 'EXECUTE_WORKSPACE_CLEANUP': {
+      if (!msg.aiActions || !Array.isArray(msg.tabIds)) return '';
+      const choices = [...new Set(msg.tabIds)].map(id => msg.aiActions![id]);
+      const count = (action: string) => choices.filter(value => value === action).length;
+      return [msg.workspaceId === null ? '未分组' : '工作区', '所选 ' + choices.length, '直接关闭 ' + count('close'),
+        '归档 ' + count('archive'), '稍后阅读 ' + count('later')].join(' · ');
+    }
     case 'MOVE_TAB':
       return ['目标', alias('W', msg.targetWorkspaceId), '父级', alias('T', msg.targetParentTabId),
         msg.targetWindowId == null ? '' : alias('N', msg.targetWindowId),
@@ -76,7 +94,8 @@ function intent(msg: RuntimeMessage) {
     }
     case 'MOVE_WORKSPACE_TO_WINDOW': return '目标 ' + alias('N', msg.targetWindowId);
     case 'SET_TAB_POSITION_PINNED': return msg.pinned ? '固定' : '解除';
-    case 'CREATE_VIRTUAL_TAB': return msg.placement.mode === 'wrap' ? '归组 ' + msg.placement.tabIds.length + ' 项' : msg.placement.mode;
+    case 'CREATE_VIRTUAL_TAB': return msg.placement?.mode === 'wrap' && Array.isArray(msg.placement.tabIds)
+      ? '归组 ' + msg.placement.tabIds.length + ' 项' : '根级';
     case 'CLOSE_TAB': return msg.includeSubtree ? '包含子树' : '仅当前';
     case 'UPDATE_WORKSPACE': return msg.patch.todosEnabled === undefined ? '' : msg.patch.todosEnabled ? '开启待办' : '关闭待办';
     case 'DELETE_WORKSPACE': return msg.closeTabs ? '同时关闭标签' : '保留标签';
@@ -88,7 +107,7 @@ function intent(msg: RuntimeMessage) {
 
 type Result = {
   ok?: boolean; error?: unknown; workspace?: { id: string }; tabId?: number;
-  snapshotBlocked?: boolean; duplicate?: boolean; stale?: boolean; partial?: boolean;
+  needsConsent?: 'standard' | 'deep'; snapshotBlocked?: boolean; duplicate?: boolean; stale?: boolean; partial?: boolean;
   divider?: { id: string }; groupCount?: number; restored?: number; reopened?: number; skipped?: number | boolean; closedCount?: number;
   updatedCount?: number; failedCount?: number; added?: number; missingImages?: unknown[];
 };
@@ -103,7 +122,7 @@ let requestNumber = 0;
 export const nextTrace = () => ++requestNumber;
 export const tabAlias = (id: number) => alias('T', id);
 export function traceAction(msg: RuntimeMessage, current: () => AppState, source: LogSource) {
-  const action = actionName(msg.type);
+  const action = messageAction(msg);
   const trace = nextTrace();
   const started = Date.now();
   const quiet = ['GET_STATE', 'LIST_SNAPSHOTS', 'GET_SNAPSHOT', 'CHECK_SNAPSHOT_IMAGES'].includes(msg.type);
@@ -117,6 +136,11 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
   }
   return {
     id: trace,
+    detail: '',
+    step(phase: NonNullable<LogRow['phase']>, detail: string) {
+      this.phase = phase;
+      logEvent(action, detail, false, { source, trace, phase });
+    },
     warn(reason: string) { caution = reason; },
     phase: '初始化' as LogRow['phase'],
     reject(reason: string) {
@@ -130,7 +154,8 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
     },
     finish(response: unknown) {
       const res = (response ?? {}) as Result;
-      const failed = res.ok !== true;
+      const waiting = !!res.needsConsent && (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP');
+      const failed = res.ok !== true && !waiting;
       const durationMs = Date.now() - started;
       const warning = !failed && Boolean(caution || res.partial || res.skipped || res.missingImages?.length || res.error);
       if (quiet && !failed && !warning && durationMs < 1500) return;
@@ -141,9 +166,9 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
       const reason = rejected ?? (res.stale ? '预览已失效' : res.duplicate ? '重复收藏'
         : res.failedCount ? '批量操作失败' : failed || res.error ? failureCode(res.error)
         : res.missingImages?.length ? '图片缺失' : res.skipped ? '有跳过项' : res.partial ? '部分完成' : caution);
-      logEvent(action, [counts(res), path].filter(Boolean).join(' · '), failed, {
+      logEvent(action, [this.detail, counts(res), path].filter(Boolean).join(' · '), failed, {
         source, trace, durationMs, queueMs, reason, warning,
-        phase: res.snapshotBlocked ? '安全快照' : failed ? this.phase : '完成',
+        phase: waiting ? '等待授权' : res.snapshotBlocked ? '安全快照' : failed ? this.phase : '完成',
       });
     },
   };

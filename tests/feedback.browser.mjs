@@ -94,6 +94,9 @@ try {
       };
     });
     const send = (type, payload) => panel.run(msg => chrome.runtime.sendMessage(msg), {type,...payload});
+    await send('PREVIEW_AI_CLEANUP', {workspaceId:null,windowId:1});
+    await send('PREVIEW_AI_ORGANIZE_WORKSPACE', {workspaceId:null,windowId:1});
+    await send('TABSPACE_AI_TITLES', { action: {kind:'batch'} });
     const created = await send('CREATE_WORKSPACE_TAB', {workspaceId:null});
     const tabId = created.tabId;
     assert.equal(created.ok, true);
@@ -119,6 +122,15 @@ try {
     await click('.fb-nav button:last-child');
     await wait('.fb-log-row');
     const clickButton = label => page.run(label => [...document.querySelectorAll('button')].find(b => b.innerText.includes(label)).click(),label);
+    for (const label of ['AI 标题', 'AI 整理', 'AI 清扫']) {
+      await clickButton(label);
+      await until(() => page.run(name => {
+        const names = [...document.querySelectorAll('.fb-log-row strong')].map(b => b.innerText);
+        return names.some(n => n.includes('失败')) && names.every(n => n.includes(name));
+      }, label), label + ' filter');
+      await clickButton(label);
+    }
+    console.log('Verified three AI diagnostic filters');
     await clickButton('导出 ');
     const report = await page.run(async()=> JSON.parse(await window.downloadedLog.text()));
     assert.equal(report.format,'tabspace-diagnostics');

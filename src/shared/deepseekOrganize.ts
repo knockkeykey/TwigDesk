@@ -3,7 +3,7 @@ import { getEffectiveTag } from './tagEngine';
 import { getDomainLabel, isTrackableUrl } from './url';
 
 export const DEEPSEEK_API_BASE = 'https://api.deepseek.com';
-export const DEEPSEEK_MODEL = 'deepseek-chat';
+export const DEEPSEEK_MODEL = 'deepseek-flash';
 
 export interface SanitizedAiTabInput {
   tabId: number;
@@ -173,61 +173,28 @@ export function reconcileAiSections(
   return result;
 }
 
-export async function requestDeepSeekOrganize(
-  apiKey: string,
-  contextOrName: string | AiOrganizeContext,
-  items: SanitizedAiTabInput[],
-  fetchImpl: typeof fetch = fetch,
-): Promise<AiOrganizeSection[]> {
-  const key = apiKey.trim();
-  if (!key) {
-    throw new Error('尚未配置 DeepSeek API Key');
+export class AiHttpError extends Error {
+  constructor(public status: number) {
+    super(status === 401 ? 'DeepSeek API Key 无效或已过期' : status === 402 ? 'DeepSeek 账户余额不足'
+      : status === 429 ? 'DeepSeek 请求过于频繁，请稍后重试' : 'DeepSeek 接口返回 ' + status);
   }
-  if (items.length < 2) {
-    throw new Error('当前工作区至少需要 2 个根级标签才能进行 AI 整理');
-  }
+}
 
-  const context: AiOrganizeContext =
-    typeof contextOrName === 'string' ? { workspaceName: contextOrName } : contextOrName;
-
-  const systemPrompt = [
-    '你是浏览器工作区标签整理助手。请根据用户提供的标签标题、页面主标题(heading)、站点路径(site)、已有标签(tag)、子树摘要(children)以及工作区上下文锚点(todos/customGroups/manualDividers)，将标签划分为 2~6 个清晰实用的小节。',
-    '核心分组原则（按优先级）：',
-    '1. 锚点优先：如果提供了 customGroups、manualDividers 或未完成 todos，优先把明显属于这些任务/分组的标签归入对应主题。',
-    '2. 任务/业务主题优先于平台工具：尽量把同一业务/需求下的跨站标签聚到一起（例如同一个功能的需求单 + 原型/设计稿 + 接口文档 + 代码/本地调试页），不要机械地只按域名或工具平台拆散。',
-    '3. 善用 heading 和 children：当 title 很泛（如 localhost、项目管理）时，结合 heading（页面主标题）和 children（子标签摘要）判断真实主题。',
-    '4. 实在看不出业务关联的零散标签，再按工作形态（如代码调试、文档参考、工具账号）归类，极少数无关项放进「其他」。',
-    '5. 每个小节标题简短直观（2~10 个字），优先使用中文，不要带数字计数。',
-    '6. 每个输入 tabId 必须且只能出现一次，不能遗漏或编造 tabId。',
-    '7. 严格输出 JSON 对象：{"sections":[{"title":"小节名","tabIds":[1,2]}]}，不要输出任何额外解释。',
-  ].join('\n');
-
-  const userPayload: Record<string, unknown> = {
-    workspace: context.workspaceName,
-    tabs: items,
-  };
-  if (context.todos && context.todos.length > 0) {
-    userPayload.todos = context.todos.slice(0, 8);
-  }
-  if (context.customGroups && context.customGroups.length > 0) {
-    userPayload.customGroups = context.customGroups.slice(0, 10);
-  }
-  if (context.manualDividers && context.manualDividers.length > 0) {
-    userPayload.manualDividers = context.manualDividers.slice(0, 8);
-  }
-
+export async function requestAiPlan(key: string, systemPrompt: string, userPayload: object,
+  fetchImpl: typeof fetch = fetch): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 28_000);
 
   try {
     const resp = await fetchImpl(`${DEEPSEEK_API_BASE}/chat/completions`, {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
         model: DEEPSEEK_MODEL,
+        thinking: { type: 'disabled' },
         temperature: 0.2,
         response_format: { type: 'json_object' },
         messages: [
@@ -238,24 +205,20 @@ export async function requestDeepSeekOrganize(
       signal: controller.signal,
     });
 
-    if (!resp.ok) {
-      if (resp.status === 401) throw new Error('DeepSeek API Key 无效或已过期');
-      if (resp.status === 402) throw new Error('DeepSeek 账户余额不足');
-      if (resp.status === 429) throw new Error('DeepSeek 请求过于频繁，请稍后重试');
-      const errText = await resp.text().catch(() => '');
-      throw new Error(`DeepSeek 接口返回 ${resp.status}${errText ? `：${errText.slice(0, 120)}` : ''}`);
-    }
+    if (!resp.ok) throw new AiHttpError(resp.status);
 
     const data = (await resp.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) {
+    const content = data?.choices?.[0]?.message?.content;
+    if (content != null && typeof content !== 'string') throw new Error('AI 返回格式无效，请重试');
+    if (!content?.trim()) {
       throw new Error('DeepSeek 未返回有效内容');
     }
 
-    return reconcileAiSections(content, items.map((i) => i.tabId));
+    return content;
   } catch (err) {
+    if (err instanceof SyntaxError) throw new Error('AI 返回格式无效，请重试');
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error('DeepSeek 请求超时，请稍后重试');
     }

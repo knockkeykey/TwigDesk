@@ -155,7 +155,7 @@ export const RecentTabsButton: React.FC<{
                 title={`${label}\n${wsName}`}
                 onClick={() => void returnToTab(tab.tabId)}
               >
-                <TabFavicon src={tab.favIconUrl} className="sp-recent-favicon" size={14} />
+                <TabFavicon pageUrl={tab.url} src={tab.favIconUrl} className="sp-recent-favicon" size={14} />
                 <span className="sp-recent-text">
                   <span className="sp-recent-title">{label}</span>
                   <span className="sp-recent-caption">{wsName}</span>

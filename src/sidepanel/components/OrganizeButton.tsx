@@ -1,5 +1,7 @@
+import { AiMenu } from './AiPlanning';
 import React, { useState } from 'react';
-import { CircleHelp, Eraser, Sparkles, Zap } from 'lucide-react';
+import { Broom } from '@phosphor-icons/react';
+import { CircleHelp, Sparkles, Zap } from 'lucide-react';
 import { useWorkspaceMenu } from './useWorkspaceMenu';
 import type { CleanupTarget } from '../../shared/types';
 import { useWorkspaceCleanup } from './WorkspaceCleanupDialog';
@@ -11,18 +13,13 @@ interface OrganizeButtonProps {
   onOpen?: () => void;
   onSmart: () => void;
   smartBusy?: boolean;
-  onAi?: () => void;
-  hasDeepSeekKey?: boolean;
-  useAi?: boolean;
-  onToggleUseAi?: (next: boolean) => void;
-  onOpenAiSettings?: () => void;
 }
 
 export function OrganizeButton(props: OrganizeButtonProps) {
-  const {
-    target, onOpen, onSmart, smartBusy, onAi,
-    hasDeepSeekKey, useAi = false, onToggleUseAi,
-  } = props;
+  const { target, onOpen, onSmart, smartBusy } = props;
+  const ai = React.useContext(AiMenu);
+  const loose = target?.workspaceId === null;
+  const start = (cleanup: boolean) => target && ai.start({ target, name: props.name, cleanup });
   const [open, setOpen] = useState(false);
   const { presence, trigger, menu, run } = useWorkspaceMenu(open, setOpen);
   const cleanup = useWorkspaceCleanup(props);
@@ -32,8 +29,8 @@ export function OrganizeButton(props: OrganizeButtonProps) {
       <button
         ref={trigger}
         className={`icon-btn icon-btn-sm ${open ? 'is-active' : ''}`}
-        title="整理与清理标签页"
-        aria-label={onAi ? '整理工作区' : '智能整理未分组标签'}
+        title="整理与清扫标签页"
+        aria-label={!loose ? '整理工作区' : '智能整理未分组标签'}
         aria-expanded={open}
         onClick={() => {
           if (!open) onOpen?.();
@@ -47,11 +44,9 @@ export function OrganizeButton(props: OrganizeButtonProps) {
           <OrganizeMenu
             onSmart={() => run(onSmart)}
             smartBusy={smartBusy}
-            onAi={onAi && (() => run(onAi))}
-            hasDeepSeekKey={hasDeepSeekKey}
-            useAi={useAi}
-            onToggleUseAi={onToggleUseAi}
-            onCleanup={() => run(cleanup.preview)}
+            loose={loose}
+            onAi={() => run(() => start(false))}
+            onCleanup={() => run(ai.cleanupUseAi ? () => start(true) : cleanup.preview)}
             cleanupDisabled={!target || cleanup.busy}
           />
         </div>
@@ -61,36 +56,42 @@ export function OrganizeButton(props: OrganizeButtonProps) {
   );
 }
 
-type MenuProps = Pick<
-  OrganizeButtonProps,
-  'onSmart' | 'smartBusy' | 'onAi' | 'hasDeepSeekKey' | 'useAi' | 'onToggleUseAi'
-> & {
+type MenuProps = Pick<OrganizeButtonProps, 'onSmart' | 'smartBusy'> & {
+  loose: boolean;
+  onAi: () => void;
   onCleanup: () => void;
   cleanupDisabled: boolean;
 };
 
 type HelpKey = 'organize' | 'cleanup';
 
-function OrganizeMenu({
-  onSmart, smartBusy, onAi, hasDeepSeekKey, useAi = false, onToggleUseAi, onCleanup, cleanupDisabled,
-}: MenuProps) {
+function OrganizeMenu({ onSmart, smartBusy, onAi, loose, onCleanup, cleanupDisabled }: MenuProps) {
+  const { organizeUseAi: aiActive, cleanupUseAi, toggle } = React.useContext(AiMenu);
   const [hovered, setHovered] = useState<HelpKey | null>(null);
   const [pinned, setPinned] = useState<HelpKey | null>(null);
-  const supportsAi = Boolean(onAi);
-  const aiActive = supportsAi && useAi;
   const activeKey = hovered ?? pinned;
 
   const helpText: Record<HelpKey, string> = {
-    organize: !supportsAi
-      ? '在本机按分组规则或相同域名整理未分组标签。先预览，确认后新建工作区并移入标签页。'
-      : aiActive
-        ? '当前使用 AI 语义整理：将网页标题、精简网址、标签和部分待办等信息发送给 AI，按任务跨网站分组。先预览，确认后替换原有分隔线。'
+    organize: aiActive
+      ? loose ? '默认在未分组内分类。可在预览中开启「移入已有或新建工作区」。' : '先预览 AI 分组和父子关系。仅整理本工作区，保留手动分隔线和已有树。'
+      : loose ? '本机整理按规则或域名归类。先预览，确认后新建工作区。'
         : '当前使用本机整理：依次按分组规则、标签和网站归类。点击后直接生效，保留手动命名的分隔线。',
-    cleanup: '查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。',
+    cleanup: cleanupUseAi ? 'AI 建议关闭、归档或稍后阅读，确认后只关闭选中的页面。'
+      : '查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。',
+  };
+
+  const aiSwitch = (cleanup: boolean) => {
+    const enabled = cleanup ? cleanupUseAi : aiActive;
+    return <button type="button" role="switch" aria-checked={!!enabled}
+      aria-label={cleanup ? '清扫是否使用 AI' : '是否使用 AI'}
+      className={`ws-ai-toggle ${enabled ? 'is-on' : ''}`}
+      onClick={() => toggle(cleanup ? 'cleanupUseAi' : 'organizeUseAi')}>
+      <span className="ws-ai-toggle-label">AI</span><span className="ws-toggle-track" aria-hidden="true" />
+    </button>;
   };
 
   const OrganizeIcon = aiActive ? Sparkles : Zap;
-  const handleOrganize = aiActive && onAi ? onAi : onSmart;
+  const handleOrganize = aiActive ? onAi : onSmart;
   const organizeDisabled = !aiActive && smartBusy;
 
   const renderHelpBtn = (key: HelpKey, label: string) => (
@@ -123,31 +124,19 @@ function OrganizeMenu({
             <OrganizeIcon size={13} className={aiActive ? 'ws-organize-ai-icon' : undefined} />
             <span>整理</span>
           </button>
-          {supportsAi && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={aiActive}
-              aria-label="是否使用 AI"
-              title={hasDeepSeekKey ? '切换是否使用 AI 整理' : '使用 AI 整理（需先在设置中配置 API Key）'}
-              className={`ws-ai-toggle ${aiActive ? 'is-on' : ''}`}
-              onClick={() => onToggleUseAi?.(!aiActive)}
-            >
-              <span className="ws-ai-toggle-label">AI</span>
-              <span className="ws-toggle-track" aria-hidden="true" />
-            </button>
-          )}
+          {aiSwitch(false)}
         </div>
         {renderHelpBtn('organize', '整理')}
       </div>
       <div className="ws-organize-row">
         <div className="ws-organize-item">
           <button type="button" className="popover-item" onClick={onCleanup} disabled={cleanupDisabled}>
-            <Eraser size={13} />
-            <span>清理</span>
+            <Broom size={14} className={cleanupUseAi ? "ws-organize-ai-icon" : "ws-cleanup-icon"} />
+            <span>清扫</span>
           </button>
+          {aiSwitch(true)}
         </div>
-        {renderHelpBtn('cleanup', '清理')}
+        {renderHelpBtn('cleanup', '清扫')}
       </div>
       {activeKey && <div className="ws-organize-help" role="status">{helpText[activeKey]}</div>}
     </>

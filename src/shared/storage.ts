@@ -1,3 +1,4 @@
+import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
 import { toolbarOrder, DEFAULT_TOOLBAR } from './toolbar';
 import {
   TAG_RULE_CATALOG_VERSION,
@@ -64,6 +65,9 @@ export function createDefaultSettings(): Settings {
     recentVisitRipples: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
+    newChildFirst: true,
+    limitExpandedWorkspaces: true,
+    maxExpandedWorkspaces: DEFAULT_EXPANDED_WORKSPACES,
     autoHideSidePanelOnFullscreen: true,
     smartGroupEnabled: false,
     smartGroupThreshold: 2,
@@ -74,6 +78,9 @@ export function createDefaultSettings(): Settings {
     todoReminderLeadMinutes: 15,
     cleanupStaleDays: 7,
     deepseekApiKey: '',
+    cleanupUseAi: false,
+    aiReading: 'deep',
+    aiExcludedSites: '',
     organizeUseAi: false,
     aiReadPageHeading: true,
     tagRuleCatalogVersion: TAG_RULE_CATALOG_VERSION,
@@ -139,6 +146,9 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   return {
     ...defaults,
     ...current,
+    newChildFirst: saved.newChildFirst !== false,
+    limitExpandedWorkspaces: saved.limitExpandedWorkspaces !== false,
+    maxExpandedWorkspaces: workspaceLimit(saved.maxExpandedWorkspaces),
     toolbarOrder: toolbarOrder(saved.toolbarOrder),
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
@@ -153,6 +163,9 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
         ? Math.min(90, Math.round(saved.cleanupStaleDays))
         : defaults.cleanupStaleDays,
     deepseekApiKey: typeof saved.deepseekApiKey === 'string' ? saved.deepseekApiKey : '',
+    cleanupUseAi: saved.cleanupUseAi === true,
+    aiReading: saved.aiReading === 'standard' ? 'standard' : 'deep',
+    aiExcludedSites: typeof saved.aiExcludedSites === 'string' ? saved.aiExcludedSites : '',
     organizeUseAi:
       typeof saved.organizeUseAi === 'boolean'
         ? saved.organizeUseAi
@@ -205,6 +218,8 @@ export async function loadAppState(): Promise<AppState> {
   return {
     version: 1,
     workspaces,
+    expansionWindowIds: Array.isArray(saved.expansionWindowIds) ? saved.expansionWindowIds.filter(Number.isInteger) : [],
+    expandedWorkspaceIds: Array.isArray(saved.expandedWorkspaceIds) ? saved.expandedWorkspaceIds : [],
     widgets,
     panelOrder,
     tabs: saved.tabs && typeof saved.tabs === 'object' ? saved.tabs : {},

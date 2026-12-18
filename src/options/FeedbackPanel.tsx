@@ -49,7 +49,7 @@ function History() {
     {items.map(item => <div className="fb-record" key={item.key}>
       <div><strong>#{item.number}　{item.title}</strong><p>{new Date(item.time).toLocaleString()}</p></div>
       <span className="fb-badge">{item.status}</span>
-      <button className="fb-link" title="删除本机记录" disabled={busy} onClick={() => {
+      <button className="btn-danger-icon" title="删除本机记录" disabled={busy} onClick={() => {
         if (!confirm('删除本机记录后无法再查询这条反馈，确定删除？')) return;
         forget(item.key);
         setItems(receipts());
@@ -108,8 +108,9 @@ function LogViewer({ clearPreview }: { clearPreview: () => void }) {
     {notice && <p role="status">{notice}</p>}
     <div className="fb-row">
       <input className="fb-input" type="search" placeholder="搜索操作、原因或编号" aria-label="搜索日志" value={query} onChange={e => setQuery(e.target.value)} />
-      <button className="btn-secondary" aria-pressed={query === 'AI 标题'}
-        onClick={() => setQuery(query === 'AI 标题' ? '' : 'AI 标题')}>AI 标题</button>
+      {['AI 标题', 'AI 整理', 'AI 清扫'].map(name =>
+        <button key={name} className="btn-secondary" aria-pressed={query === name}
+          onClick={() => setQuery(query === name ? '' : name)}>{name}</button>)}
       <label><input type="checkbox" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} /> 仅异常</label>
       <button className="btn-secondary" onClick={() => load()}><RefreshCw size={14} />刷新</button>
       <button className="btn-secondary" disabled={!results.length} onClick={() => exportRows(results, enabled, !!search || onlyErrors)}><Download size={14} />导出 {results.length} 条</button>

@@ -64,6 +64,7 @@ function setup({ saved, tabs = [], groups = [], windows = [{ id: 10, type: 'norm
         }
       },
       create: async props => {
+        if (browser.beforeCreate) await browser.beforeCreate();
         if (browser.failCreateAt === createdTabs.length) throw new Error('creation refused');
         const tab = { id: nextTabId++, windowId: props.windowId, index: browser.tabs.length,
           groupId: -1, url: props.url, active: false };
@@ -87,6 +88,9 @@ function setup({ saved, tabs = [], groups = [], windows = [{ id: 10, type: 'norm
           moved.push(copy(tab));
         }
         return Array.isArray(ids) ? moved : moved[0];
+      },
+      ungroup: async ids => {
+        for (const tab of browser.tabs) if ([ids].flat().includes(tab.id)) tab.groupId = -1;
       },
       group: async ({ tabIds, groupId, createProperties }) => {
         if (browser.failGroup) throw new Error('group refused');
@@ -2325,4 +2329,174 @@ test('confirmed hide preserves items and visibility across undo, redo, restart a
   assert.equal(restored.todosEnabled, false);
   assert.equal(restored.activeTab, 'tree');
   assert.equal(restored.todos[0].title, todo.title);
+});
+
+test('late native grouping cannot claim an ungrouped child reopened by recovery', async () => {
+  const env = setup({ saved: looseFixture(), groups: [group], tabs: [live(11, 'https://other.test/', 0)] });
+  await env.h.initialize();
+  assert.equal((await env.h.message({ type: 'RECOVER_UNGROUPED_TABS' })).restored, 3);
+  const child = env.browser.tabs.find(t => t.id === 101);
+  assert.equal(env.h.state.tabs[101].parentTabId, 100);
+  child.groupId = group.id;
+  await env.listeners.tabUpdated(child.id, { groupId: group.id }, copy(child));
+  assert.equal(env.h.state.tabs[101].workspaceId, null);
+  assert.equal(env.h.state.tabs[101].parentTabId, 100);
+  assert.equal(child.groupId, -1);
+});
+
+test('late native grouping during batch recovery cannot steal an adopted workspace child', async () => {
+  const env = setup({ saved: fixture(), groups: [{ ...group, title: '其他' }], tabs: [live(11, 'https://other.test/', 0)] });
+  await env.h.initialize();
+  env.browser.beforeCreate = async () => {
+    const child = env.browser.tabs.find(t => t.id === 101);
+    if (!child) return;
+    child.groupId = group.id;
+    await env.listeners.tabUpdated(child.id, { groupId: group.id }, copy(child));
+  };
+  assert.equal((await env.h.message({ type: 'RECOVER_WORKSPACE_TABS', workspaceId: 'ws' })).restored, 3);
+  const ws = env.h.state.workspaces.find(ws => ws.id === 'ws');
+  assert.equal(env.h.state.tabs[101].workspaceId, 'ws');
+  assert.equal(env.h.state.tabs[101].parentTabId, 100);
+  assert.equal(env.browser.tabs.find(t => t.id === 101).groupId, ws.chromeGroupId);
+  assert.equal(env.browser.tabs.find(t => t.id === 11).groupId, group.id);
+});
+
+for (const first of ['group', 'tab']) {
+  test(`a freshly opened link can join a brand new native group immediately (${first} first)`, async () => {
+    const env = setup({ saved: setup().h.initial(), tabs: [live(11, 'https://a.test/', 0, -1)] });
+    await env.h.initialize();
+    const child = { ...live(12, 'https://link.test/', 1, -1), openerTabId: 11 };
+    env.browser.tabs.push(child);
+    await env.listeners.tabCreated(copy(child));
+    assert.equal(env.h.state.tabs[12].parentTabId, 11);
+    env.browser.groups.push(copy(group));
+    child.groupId = group.id;
+    if (first === 'group') await env.listeners.groupCreated(group);
+    await env.listeners.tabUpdated(12, { groupId: group.id }, copy(child));
+    if (first === 'tab') await env.listeners.groupCreated(group);
+    assert.equal(child.groupId, group.id);
+    assert.equal(env.h.state.tabs[12].workspaceId, env.h.state.workspaces.find(w => w.chromeGroupId === group.id).id);
+    assert.equal(env.h.state.tabs[12].parentTabId, null);
+    assert.equal(env.h.state.tabs[11].workspaceId, null);
+  });
+}
+
+async function aiCleanupBatch() {
+  const expectedUrls = { 1: 'https://docs.test/page?a=1', 2: 'https://read.test/b#section' };
+  const env = setup({ tabs: [live(1, expectedUrls[1], 0, -1), live(2, expectedUrls[2], 1, -1)] });
+  await env.h.initialize();
+  const execute = (patch = {}) => env.h.message({ type: 'EXECUTE_WORKSPACE_CLEANUP', workspaceId: null,
+    windowId: 10, tabIds: [1, 2], expectedUrls, aiActions: { 1: 'archive', 2: 'later' }, ...patch });
+  return { env, execute, expectedUrls };
+}
+
+for (const [patch, reason] of [
+  [{ pinned: true }, /浏览器.*固定/], [{ pendingUrl: 'https://next.test/' }, /正在跳转/],
+  [{ groupId: 33 }, /分组.*变化/], [{ active: true }, /正在浏览/], [{ audible: true }, /播放声音/],
+  [{ windowId: 20 }, /其他窗口/], [{ url: 'https://read.test/b#changed' }, /网址.*变化/],
+]) {
+  test('AI cleanup rejects the whole selection before saving links on live change: ' + Object.keys(patch)[0], async () => {
+    const { env, execute } = await aiCleanupBatch();
+    Object.assign(env.browser.tabs[1], patch);
+    const before = copy(env.h.state.widgets);
+    const result = await execute();
+    assert.equal(result.ok, false);
+    assert.equal(result.closedCount, 0);
+    assert.match(result.error, reason);
+    assert.match(result.error, /第 2 个.*未关闭.*重新预览/);
+    assert.doesNotMatch(result.error, /已保存|https?:|\.test/);
+    assert.equal(result.snapshotBlocked, undefined);
+    assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
+    assert.deepEqual(copy(env.h.state.widgets), before);
+    assert.deepEqual(Object.keys(env.storage.tabspace_state_v1.tabs), ['1', '2']);
+  });
+}
+
+test('AI cleanup rejects missing URL evidence and unsupported actions without any partial close', async () => {
+  const { env, execute } = await aiCleanupBatch();
+  for (const [patch, reason] of [[{ expectedUrls: undefined }, /缺少.*网址/],
+    [{ aiActions: { 1: 'close', 2: 'delete' } }, /处理方式/], [{ aiActions: { 1: 'archive' } }, /处理方式/]]) {
+    const result = await execute(patch);
+    assert.equal(result.ok, false);
+    assert.match(result.error, reason);
+    assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
+    assert.equal(env.h.state.widgets.length, 0);
+  }
+});
+
+test('AI cleanup commits original links before closing and rechecks activation during the write', async () => {
+  const { env, execute, expectedUrls } = await aiCleanupBatch();
+  let release, started;
+  const writing = new Promise(resolve => { started = resolve; });
+  const barrier = new Promise(resolve => { release = resolve; });
+  env.browser.waitForStateSave = { then(resolve) { started(); barrier.then(resolve); } };
+  const pending = execute();
+  await writing;
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
+  env.browser.tabs[1].active = true;
+  release();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.match(result.error, /链接已保存.*正在浏览.*未关闭.*重新预览/);
+  assert.equal(result.snapshotBlocked, undefined);
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
+  const links = () => env.storage.tabspace_state_v1.widgets.map(w => [w.name, w.links.map(link => link.url)]);
+  const expected = [['归档', [expectedUrls[1]]], ['稍后阅读', [expectedUrls[2]]]];
+  assert.deepEqual(links(), expected);
+  env.browser.tabs[1].active = false;
+  assert.equal((await execute({ tabIds: [1, 2, 1] })).closedCount, 2);
+  assert.deepEqual(links(), expected);
+  assert.deepEqual(env.browser.tabs, []);
+});
+
+test('AI cleanup keeps both pages when link storage fails and a retry saves each URL once', async () => {
+  const { env, execute, expectedUrls } = await aiCleanupBatch();
+  env.browser.failStateSave = true;
+  const failure = await execute();
+  assert.equal(failure.ok, false);
+  assert.match(failure.error, /链接.*保存失败.*未关闭.*重试保存/);
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
+  assert.equal(env.storage.tabspace_state_v1.widgets.length, 0);
+  env.browser.failStateSave = false;
+  assert.equal((await execute()).closedCount, 2);
+  assert.deepEqual(env.storage.tabspace_state_v1.widgets.flatMap(w => w.links.map(l => l.url)), Object.values(expectedUrls));
+  assert.deepEqual(env.browser.tabs, []);
+});
+
+test('AI cleanup identifies protected or missing pages without revealing page data', async () => {
+  const { env, execute } = await aiCleanupBatch();
+  env.h.state.tabs[2].manualTag = { label: 'private', tone: 'soft' };
+  assert.match((await execute()).error, /标记/);
+  env.h.state.tabs[2].manualTag = null;
+  env.h.state.tabs[1].parentTabId = 2;
+  assert.match((await execute()).error, /子标签/);
+  env.h.state.tabs[1].parentTabId = null;
+  env.h.state.settings.aiExcludedSites = 'read.test';
+  assert.match((await execute()).error, /排除/);
+  env.browser.tabs.pop();
+  const result = await execute();
+  assert.match(result.error, /找不到.*未关闭/);
+  assert.doesNotMatch(result.error, /private|read\.test/);
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [1]);
+  assert.equal(env.h.state.widgets.length, 0);
+});
+
+test('AI cleanup reports saved links and exact counts when the browser refuses part of a batch', async () => {
+  const { env, execute } = await aiCleanupBatch();
+  env.browser.refuseClose = [2];
+  const result = await execute();
+  assert.equal(result.ok, false);
+  assert.equal(result.closedCount, 1);
+  assert.match(result.error, /链接已保存.*已关闭 1 个.*1 个.*未关闭/);
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [2]);
+});
+
+test('AI cleanup distinguishes a failed final save from a failure before closing', async () => {
+  const { env, execute } = await aiCleanupBatch();
+  env.browser.failStateSave = true;
+  const result = await execute({ aiActions: { 1: 'close', 2: 'close' } });
+  assert.equal(result.ok, false);
+  assert.equal(result.closedCount, 2);
+  assert.match(result.error, /已关闭 2 个.*工作区.*保存失败.*重试保存/);
+  assert.deepEqual(env.browser.tabs, []);
 });

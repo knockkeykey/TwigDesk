@@ -4,7 +4,8 @@ export type LogSource = '后台' | '侧栏' | '设置页' | '扩展页' | '定�
 type Context = {
   source?: LogSource;
   trace?: number;
-  phase?: '收到' | '初始化' | '校验' | '读取快照' | '安全快照' | '执行' | '保存' | '完成' | '通信';
+  phase?: '收到' | '初始化' | '校验' | '读取快照' | '安全快照' | '执行' | '保存' | '完成' | '通信'
+    | '授权' | '等待授权' | '读取页面' | '模型请求' | '解析响应' | '核对预览' | '保存链接' | '关闭标签' | '浏览器分组';
   reason?: string;
   warning?: boolean;
   durationMs?: number;
@@ -127,6 +128,13 @@ export function logEvent(action: string, detail = '', failed = false, context: C
   } catch { /* e.g. extension context invalidated during an update */ }
 }
 
+export function aiHttpFailure(status: number) {
+  if (!Number.isInteger(status) || status < 100 || status > 599) return 'AI 接口异常';
+  const cause = status === 401 ? '密钥无效' : status === 403 ? '访问被拒绝' : status === 402 ? '余额不足'
+    : status === 429 ? '请求限流' : status === 408 ? '请求超时' : status >= 500 ? 'AI 服务异常' : 'AI 接口异常';
+  return 'HTTP ' + status + ' · ' + cause;
+}
+
 export function failureCode(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (/shutting down|browser shutdown|shutdown in progress/i.test(message)) return '浏览器正在退出';
@@ -139,6 +147,7 @@ export function failureCode(error: unknown) {
   if (/quota|容量|空间不足/i.test(message) || (error instanceof Error && error.name === 'QuotaExceededError')) return '存储空间不足';
   if (message === 'invalid_url') return '收藏地址无效';
   if (/至少需要 2 个根级标签/.test(message)) return '根级标签不足';
+  if (/标签位置已变化/.test(message)) return '标签位置已变化';
   if (/固定标签页/.test(message)) return '固定标签保护';
   if (/extension context invalidated/i.test(message)) return '扩展上下文失效';
   if (/receiving end does not exist|could not establish connection/i.test(message)) return '后台未连接';
@@ -150,6 +159,9 @@ export function failureCode(error: unknown) {
   if (/部分标签页未关闭/.test(message)) return '部分关闭失败';
   if (/未能移动/.test(message)) return '浏览器移动失败';
   if (/分组未完成|无法恢复标签页分组/.test(message)) return '分组未完成';
+  if (/部分分组已应用/.test(message)) return '部分分组已应用';
+  if (/浏览器未能分组/.test(message)) return '浏览器分组失败';
+  if (/设置已变化/.test(message)) return '设置或页面已变化';
   if (/状态已变化|重新预览/.test(message)) return '预览已失效';
   if (/没有可撤回/.test(message)) return '无可用历史';
   if (/无效的备份|导入快照结构无效/.test(message)) return '备份格式无效';
@@ -158,12 +170,16 @@ export function failureCode(error: unknown) {
   if (/not found|不存在|未找到|no (tab|window|group)|已关闭|暂无可返回/i.test(message)) return '对象不存在';
   if (/超时|timeout|timed out/i.test(message)) return '请求超时';
   if (/failed to fetch|网络请求失败/i.test(message)) return '网络请求失败';
-  if (/尚未配置|请先输入 DeepSeek/.test(message)) return '未配置密钥';
+  if (/尚未配置|请先输入 DeepSeek|请先配置 DeepSeek|^请先配置密钥$/.test(message)) return '未配置密钥';
   if (/API Key 无效/.test(message)) return '密钥无效';
   if (/余额不足/.test(message)) return '余额不足';
   if (/过于频繁|HTTP 429/.test(message)) return '请求限流';
   if (/^DeepSeek 接口返回|^连接失败（HTTP/.test(message)) return 'AI 接口异常';
-  if (/AI 返回格式|未返回有效内容/.test(message)) return 'AI 响应无效';
+  if (/AI 未返回有效分组/.test(message)) return '分组结构无效';
+  if (/AI 未返回有效清扫建议/.test(message)) return '清扫建议结构无效';
+  if (/AI 返回格式/.test(message)) return 'AI 响应格式无效';
+  if (/未返回有效内容/.test(message)) return 'AI 响应为空';
+  if (/请先开启 AI 标题精简/.test(message)) return '未启用标题精简或缺少密钥';
   if (/标题备份格式错误|标题快照损坏|标题缓存无效/.test(message)) return '标题数据无效';
   if (/页面已变化或被排除/.test(message)) return '页面变化或被排除';
   if (/请先配置密钥并确认启用/.test(message)) return '未授权或未配置密钥';

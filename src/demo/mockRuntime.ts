@@ -1,7 +1,8 @@
+import { setAllWorkspacesCollapsed, setUngroupedCollapsed, syncWorkspaceExpansion } from '../shared/workspaceExpansion';
 import { updateWorkspace } from '../shared/workspaceTodos';
 import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
-import { collectSubtreeIds, removeTabFromTree } from '../shared/tree';
+import { collectSubtreeIds, newSiblingOrder, placeNewSibling, removeTabFromTree } from '../shared/tree';
 import { planSmartOrganize } from '../shared/smartOrganize';
 import { applyHistoryEntry, createHistoryEntry, HISTORY_LABELS, historyStatus, recordHistory, type HistoryData } from '../shared/history';
 import { pinnedLayoutChanged, tabProtectionError, TAB_PINNED_ERROR } from '../shared/tabProtection';
@@ -47,6 +48,8 @@ export interface DemoRuntimeController {
 
 export function createDemoRuntime(initialState: AppState): DemoRuntimeController {
   let state = cloneState(initialState);
+  const demoWindows = () => state.windows?.length ? state.windows.map(w => w.windowId) : [1];
+  syncWorkspaceExpansion(state, undefined, demoWindows());
   assignTreeColors(state);
   const listeners = new Set<(event: BroadcastEvent) => void>();
   let nextTabId = 9000;
@@ -60,6 +63,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
   };
 
   const emitState = () => {
+    syncWorkspaceExpansion(state, undefined, demoWindows());
     assignTreeColors(state);
     refreshDomainTags(state);
     state.history = historyStatus(history);
@@ -142,10 +146,14 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         return { ok: true } as T;
       }
 
+      case 'SET_UNGROUPED_COLLAPSED': {
+        setUngroupedCollapsed(state, msg.windowId, msg.collapsed);
+        emitState();
+        return { ok: true } as T;
+      }
+
       case 'SET_ALL_WORKSPACES_COLLAPSED': {
-        for (const ws of state.workspaces) {
-          ws.collapsed = msg.collapsed;
-        }
+        setAllWorkspacesCollapsed(state, msg.collapsed, msg.windowId);
         emitState();
         return { ok: true } as T;
       }
@@ -211,6 +219,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
           ...(prevActive !== undefined && prevActive !== id ? [prevActive] : []),
           ...list.filter(tabId => tabId !== id && tabId !== prevActive),
         ].slice(0, 8);
+        if (!target.workspaceId) setUngroupedCollapsed(state, target.windowId, false);
         state.recentReturnTabs = { ...(state.recentReturnTabs ?? {}), [msg.windowId]: nextList };
         emitState();
         emit({ type: 'LOCATE_TAB_EFFECT', tabId: target.tabId, workspaceId: target.workspaceId, windowId: msg.windowId });
@@ -298,6 +307,9 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         }
         if (ws) {
           ws.rootOrder.push({ kind: 'tab', tabId: id });
+          ws.collapsed = false;
+        } else {
+          setUngroupedCollapsed(state, state.tabs[id].windowId, false);
         }
         emitState();
         return { ok: true, tabId: id } as T;
@@ -310,16 +322,13 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         if (!parent) return { ok: false } as T;
         const id = nextTabId++;
         if (!sibling) parent.collapsed = false;
-        const childOrder = Object.values(state.tabs).filter(tab =>
-          tab.parentTabId === parent.tabId && tab.workspaceId === parent.workspaceId &&
-          tab.windowId === parent.windowId).reduce((max, tab) => Math.max(max, tab.order), 0) + 1;
         state.tabs[id] = {
           tabId: id,
           windowId: parent.windowId,
           workspaceId: parent.workspaceId,
           parentTabId: sibling ? parent.parentTabId : parent.tabId,
           createdFrom: sibling ? { tabId: parent.tabId, title: parent.title } : undefined,
-          order: sibling ? parent.order + 0.001 : childOrder,
+          order: parent.order,
           url: 'https://developer.mozilla.org',
           title: sibling ? '新标签页' : `子页面 · 来自 ${parent.title.slice(0, 14)}`,
           favIconUrl: parent.favIconUrl ?? DEMO_ICONS.mdn,
@@ -333,13 +342,8 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
           manualTag: null,
           openedExternally: false,
         };
-        if (sibling && parent.parentTabId === null) {
-          const ws = state.workspaces.find(w => w.id === parent.workspaceId);
-          if (ws) {
-            const index = ws.rootOrder.findIndex(e => e.kind === 'tab' && e.tabId === parent.tabId);
-            ws.rootOrder.splice(index < 0 ? ws.rootOrder.length : index + 1, 0, { kind: 'tab', tabId: id });
-          }
-        }
+        if (sibling) placeNewSibling(state, state.tabs[id], parent.tabId);
+        else state.tabs[id].order = newSiblingOrder(state.tabs, state.tabs[id], state.settings.newChildFirst !== false);
         for (const t of Object.values(state.tabs)) {
           if (t.tabId !== id) t.active = false;
         }
@@ -355,19 +359,11 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
           ...src,
           positionPinned: false,
           tabId: id,
-          order: src.order + 0.5,
           active: true,
         };
+        placeNewSibling(state, state.tabs[id], src.tabId);
         for (const t of Object.values(state.tabs)) {
           if (t.tabId !== id) t.active = false;
-        }
-        if (src.workspaceId && src.parentTabId === null) {
-          const ws = state.workspaces.find((w) => w.id === src.workspaceId);
-          if (ws) {
-            const idx = ws.rootOrder.findIndex((e) => e.kind === 'tab' && e.tabId === src.tabId);
-            if (idx !== -1) ws.rootOrder.splice(idx + 1, 0, { kind: 'tab', tabId: id });
-            else ws.rootOrder.push({ kind: 'tab', tabId: id });
-          }
         }
         emitState();
         return { ok: true } as T;
@@ -660,6 +656,10 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
       case 'LOCATE_ACTIVE_TAB': {
         const active = Object.values(state.tabs).find((t) => t.active) ?? Object.values(state.tabs)[0];
         if (active) {
+          if (!active.workspaceId) {
+            setUngroupedCollapsed(state, active.windowId, false);
+            emitState();
+          }
           return {
             ok: true,
             tabId: active.tabId,

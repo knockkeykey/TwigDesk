@@ -85,14 +85,33 @@ const rules = [
   '只返回 JSON 对象 {"titles":[{"id":1,"title":"短标题"}]}。每个输入的临时数字 id 必须出现一次。',
 ].join('\n');
 
-export function validateTitles(content: string, items: Fields[]) {
+export class RequestFailure extends Error {
+  constructor(public reason: string, public retry = false, public status?: number) { super(reason); }
+}
+
+export class TitleResponseFailure extends RequestFailure {
+  constructor(reason: string, public tokens = 0, retry = true) { super(reason, retry); }
+}
+
+export function validateTitles(content: string, items: Fields[], tokens = 0) {
   const result = new Map<number, string>();
-  const rows = JSON.parse(content)?.titles;
-  if (!Array.isArray(rows)) throw new Error('invalid');
+  const text = content.trim();
+  if (!text) throw new TitleResponseFailure('AI 响应为空', tokens);
+  // Only unwrap a complete code block. Never extract fragments or guess IDs by position.
+  const fenced = /^```(?:json)?([\s\S]*?)```$/i.exec(text);
+  let parsed;
+  try { parsed = JSON.parse(fenced ? fenced[1] : text); }
+  catch { throw new TitleResponseFailure('AI 标题 JSON 无效', tokens); }
+  const bare = Array.isArray(parsed);
+  const rows = bare ? parsed : parsed?.titles;
+  if (!Array.isArray(rows) || (bare && !rows.some(row => Number.isInteger(row?.id)))) {
+    throw new TitleResponseFailure('AI 响应缺少标题列表', tokens);
+  }
   const seen = new Set<number>();
   for (const row of rows) {
-    const index = row?.id - 1;
-    if (!Number.isInteger(row?.id) || !items[index]) continue;
+    if (!Number.isInteger(row?.id)) continue;
+    const index = row.id - 1;
+    if (!items[index]) continue;
     if (seen.has(index)) { result.delete(index); continue; }
     seen.add(index);
     const t = row.title;
@@ -103,10 +122,6 @@ export function validateTitles(content: string, items: Fields[]) {
     result.set(index, stableTitle(t));
   }
   return result;
-}
-
-export class RequestFailure extends Error {
-  constructor(public reason: string, public retry = false) { super(reason); }
 }
 
 export async function requestTitles(items: Fields[], cfg: TitleConfig, key: string, stop: AbortSignal, trace?: number) {
@@ -128,17 +143,27 @@ export async function requestTitles(items: Fields[], cfg: TitleConfig, key: stri
         }) }],
       }),
     });
-    if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 DeepSeek API Key');
-    if (res.status === 402) throw new RequestFailure('DeepSeek 余额不足');
-    if (!res.ok) throw new RequestFailure('DeepSeek HTTP ' + res.status, res.status === 429 || res.status >= 500 || res.status === 408);
-    try {
-      const data = await res.json();
-      const titles = validateTitles(data.choices[0].message.content, items);
-      const tokens = Number.isSafeInteger(data.usage?.total_tokens) && data.usage.total_tokens >= 0 ? data.usage.total_tokens : 0;
-      logEvent('AI 标题请求完成', items.length + ' 页 · 通过 ' + titles.size + ' · Token ' + tokens,
-        false, { trace, durationMs: Date.now() - start, warning: titles.size < items.length });
-      return { titles, tokens };
-    } catch { throw new RequestFailure('AI 返回格式异常'); }
+    if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 DeepSeek API Key', false, res.status);
+    if (res.status === 402) throw new RequestFailure('DeepSeek 余额不足', false, res.status);
+    if (!res.ok) throw new RequestFailure('DeepSeek HTTP ' + res.status, res.status === 429 || res.status >= 500 || res.status === 408, res.status);
+    const data = await res.json().catch(error => {
+      if (error instanceof SyntaxError) throw new TitleResponseFailure('AI 响应不是有效 JSON');
+      throw error;
+    });
+    const tokens = Number.isSafeInteger(data?.usage?.total_tokens) && data.usage.total_tokens >= 0 ? data.usage.total_tokens : 0;
+    const choice = data?.choices?.[0];
+    if (choice?.finish_reason === 'length') throw new TitleResponseFailure('AI 回复被截断', tokens);
+    if (choice?.finish_reason === 'content_filter') throw new TitleResponseFailure('AI 回复被过滤', tokens, false);
+    if (!choice?.message) throw new TitleResponseFailure('AI 响应缺少消息', tokens);
+    const content = choice.message.content ?? '';
+    if (typeof content !== 'string') {
+      throw new TitleResponseFailure('AI 回复不是文本', tokens);
+    }
+    const titles = validateTitles(content, items, tokens);
+    logEvent('AI 标题请求完成', items.length + ' 页 · 通过 ' + titles.size + ' · Token ' + tokens,
+      false, { trace, phase: '解析响应', durationMs: Date.now() - start, warning: titles.size < items.length,
+        reason: titles.size < items.length ? '部分标题缺失或无效' : undefined });
+    return { titles, tokens };
   } catch (error) {
     if (error instanceof RequestFailure) throw error;
     throw new RequestFailure(controller.signal.aborted ? 'AI 请求超时' : '网络连接异常', true);

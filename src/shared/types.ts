@@ -198,7 +198,16 @@ export interface TagRule {
 
 export type WorkspaceOrganizeMode = 'smart' | 'tag' | 'domain' | 'recent';
 
+export type AiCleanupAction = 'close' | 'archive' | 'later';
+export interface AiSuggestion {
+  tabId: number;
+  action: AiCleanupAction;
+  reason: string;
+}
 export interface AiOrganizeSection {
+  anchor?: string;
+  destination?: string;
+  parents?: Record<number, number>;
   title: string;
   tabIds: number[];
 }
@@ -255,6 +264,9 @@ export interface Settings {
   recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
   originRailOpacity?: number; // 0..100, default 33
   visitTrailOpacity?: number; // 0..100, default 33
+  newChildFirst?: boolean;
+  limitExpandedWorkspaces?: boolean;
+  maxExpandedWorkspaces?: number;
   autoHideSidePanelOnFullscreen: boolean;
   smartGroupEnabled: boolean;
   smartGroupThreshold: number; // default 2, configurable to 1
@@ -265,6 +277,9 @@ export interface Settings {
   todoReminderLeadMinutes: number; // default 15
   cleanupStaleDays: number; // default 7 (3 | 7 | 14 | 30)
   deepseekApiKey?: string; // optional BYOK DeepSeek API key for AI workspace organize
+  cleanupUseAi?: boolean;
+  aiReading?: 'standard' | 'deep';
+  aiExcludedSites?: string;
   organizeUseAi?: boolean; // default false: whether workspace organize uses AI semantic grouping
   aiReadPageHeading?: boolean; // default true: read non-discarded root tab h1/meta description (<=80 chars)
   tagRuleCatalogVersion?: number; // one-time built-in preset migration
@@ -281,6 +296,10 @@ export type UngroupedRecoveryTab = TabNode & {
 export interface AppState {
   version: number;
   workspaces: Workspace[];
+  /** Expanded workspace IDs and ungrouped:<windowId> keys, oldest first. */
+  expandedWorkspaceIds?: string[];
+  /** Distinguishes first use from a deliberately collapsed ungrouped card. */
+  expansionWindowIds?: number[];
   widgets: PanelWidget[];
   panelOrder: PanelItemRef[];
   tabs: Record<number, TabNode>;
@@ -405,6 +424,7 @@ export type RuntimeMessage = (
       }>;
     }
   | { type: 'OPEN_QUICK_LINK'; url: string; active?: boolean }
+  | { type: 'SET_UNGROUPED_COLLAPSED'; windowId: number; collapsed: boolean }
   | { type: 'SET_ALL_WORKSPACES_COLLAPSED'; collapsed: boolean; windowId?: number }
   | { type: 'DELETE_WORKSPACE'; workspaceId: string; closeTabs?: boolean }
   | { type: 'ADD_TODO'; workspaceId: string; title: string; dueAt?: number; isCountdown?: boolean }
@@ -460,9 +480,11 @@ export type RuntimeMessage = (
     } & WorkspaceTarget)
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
   | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
-  | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string> } & CleanupTarget)
-  | { type: 'PREVIEW_AI_ORGANIZE_WORKSPACE'; workspaceId: string }
-  | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; sections: AiOrganizeSection[] }
+  | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string>; aiActions?: Record<number, AiCleanupAction> } & CleanupTarget)
+  | { type: 'CLEAR_AI_CONTEXT' }
+  | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
+  | { type: 'APPLY_AI_UNGROUPED'; windowId: number; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature: string }
+  | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; sections: AiOrganizeSection[]; signature?: string }
   | { type: 'TEST_DEEPSEEK_CONNECTION'; apiKey: string }
   | { type: 'PREVIEW_SMART_ORGANIZE'; windowId?: number }
   | { type: 'SMART_ORGANIZE_UNGROUPED'; windowId?: number; plan?: import('./smartOrganize').SmartOrganizeGroup[] }

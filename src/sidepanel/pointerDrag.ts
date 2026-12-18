@@ -89,7 +89,10 @@ export function trackPointerDrag(
     if (event.pointerId === pointerId) cancel();
   }
   function keyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape') cancel();
+    if (event.key !== 'Escape') return;
+    // Escape cancels a drag inside a modal without dismissing the modal itself.
+    if (session) event.preventDefault();
+    cancel();
   }
   function cancel() { finish(); }
   function preventNativeDrag(event: DragEvent) {

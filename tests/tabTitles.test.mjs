@@ -65,6 +65,8 @@ test('reject ambiguous ids, unsafe responses, omissions and missing issue number
   const parse = titles => validateTitles(JSON.stringify({ titles }), [{ title: 'SF-1234 release' }]);
   for (const title of ['<script>', 'bad\nSF-1234', 'a'.repeat(120), '', 'release']) assert.equal(parse([{ id: 1, title }]).size, 0);
   const good = { id: 1, title: 'SF-1234 · 发布' };
+  assert.equal(parse([]).size, 0);
+  assert.equal(parse([{ id: '1', title: good.title }]).size, 0);
   assert.equal(parse([good]).get(0), good.title);
   assert.equal(parse([good, good]).size, 0);
   assert.equal(parse([{ ...good, id: 9 }]).size, 0);
@@ -208,6 +210,53 @@ test('disambiguation respects the total page budget even at the smallest setting
   const fields = contextFor(tab, state, titleConfig({ budget: 100 }), { specific: '稿'.repeat(300) }, '重'.repeat(90));
   assert.ok(fields.avoid && fields.title);
   assert.equal(Array.from(Object.values(fields).join('')).length, 100);
+});
+
+test('a fenced title response is accepted without pausing or resending the page', async t => {
+  const h = harness(t, 1, () => Response.json({ choices: [{ message: {
+    content: '\n```json\n{"titles":[{"id":1,"title":"示例"}]}\n```\n',
+  } }] }));
+  await h.start();
+  await wait(() => h.db.meta.progress.paused || h.db.records.size);
+  assert.equal(h.db.meta.error, '');
+  assert.equal((await h.run('view')).rows[1].display, '示例');
+  assert.equal(h.requests.length, 1);
+});
+
+test('an empty completion retries automatically without a second page charge', async t => {
+  const h = harness(t, 1, (pages, n) => n === 1
+    ? Response.json({ choices: [{ message: { content: '' } }], usage: { total_tokens: 32 } })
+    : reply(pages));
+  await h.start({ limit: 1 });
+  await wait(() => h.db.meta.progress.paused || h.db.records.size);
+  assert.equal(h.db.meta.error, '');
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.db.meta.usage.charged, 1);
+  assert.equal(h.db.meta.usage.tokens, 132);
+});
+
+test('complete title arrays still require explicit numeric ids and pass the same safety checks', () => {
+  const pages = [{ title: 'One' }, { title: 'Two' }];
+  const rows = [{ id: 2, title: '第二页' }, { id: 1, title: '<unsafe>' }];
+  assert.deepEqual([...validateTitles(JSON.stringify(rows), pages)], [[1, '第二页']]);
+  assert.throws(() => validateTitles('["不能按顺序猜测"]', pages));
+  assert.throws(() => validateTitles('解释 ' + JSON.stringify(rows), pages));
+});
+
+test('failed completions have distinct safe reasons and never commit truncated titles', async t => {
+  for (const [body, reason] of [
+    ['SENSITIVE', 'AI 响应不是有效 JSON'],
+    [{ choices: [] }, 'AI 响应缺少消息'],
+    [{ choices: [{ message: { content: '  ' } }] }, 'AI 响应为空'],
+    [{ choices: [{ message: { content: '{"titles":' } }] }, 'AI 标题 JSON 无效'],
+    [{ choices: [{ message: { content: '{"SENSITIVE":1}' } }] }, 'AI 响应缺少标题列表'],
+    [{ choices: [{ finish_reason: 'length', message: { content: '{"titles":[{"id":1,"title":"示例"}]}' } }] }, 'AI 回复被截断'],
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => typeof body === 'string' ? new Response(body) : Response.json(body));
+    await assert.rejects(api.requestTitles([{ title: 'One' }], titleConfig(), 'test', new AbortController().signal),
+      { message: reason, retry: true });
+    t.mock.restoreAll();
+  }
 });
 
 test('retry transient errors twice, pause and preserve the pending task until resumed', async t => {

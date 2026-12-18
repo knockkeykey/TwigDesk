@@ -33,9 +33,15 @@ export function tabProtectionError(state: AppState, msg: RuntimeMessage): string
     case 'DELETE_WORKSPACE':
     case 'MOVE_WORKSPACE_TO_WINDOW':
     case 'QUICK_ORGANIZE_WORKSPACE':
-    case 'APPLY_AI_ORGANIZE_WORKSPACE':
       blocked = Object.values(state.tabs).some(tab => tab.workspaceId === msg.workspaceId && tab.positionPinned) ||
         Boolean(state.workspaces.find(ws => ws.id === msg.workspaceId)?.recoveryTabs?.some(tab => tab.positionPinned));
+      break;
+    case 'APPLY_AI_ORGANIZE_WORKSPACE':
+      // A preview with a checked layout is split into runs on either side of locked roots.
+      blocked = msg.signature && msg.sections.length
+        ? msg.sections.some(section => section.tabIds.some(id => locked.has(id)))
+        : Object.values(state.tabs).some(tab => tab.workspaceId === msg.workspaceId && tab.positionPinned);
+      blocked ||= Boolean(state.workspaces.find(ws => ws.id === msg.workspaceId)?.recoveryTabs?.some(tab => tab.positionPinned));
       break;
     case 'EXECUTE_WORKSPACE_CLEANUP':
       blocked = msg.tabIds.some(id => state.tabs[id]?.workspaceId === msg.workspaceId && locked.has(id));

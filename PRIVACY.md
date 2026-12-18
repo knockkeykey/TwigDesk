@@ -51,15 +51,23 @@ Only submitting feedback sends the category, description, extension and browser 
 
 This browser stores a receipt number, title excerpt, timestamp, status and random credential. Opening or refreshing My Feedback sends that credential to check status. Cloudflare retains the corresponding issue number mapping. Removing a local receipt or uninstalling the extension loses access without retracting the submission. To request remote deletion, submit feedback with the original number. Never share credentials or screenshot links publicly.
 
-### 可选 DeepSeek AI 整理 / Optional DeepSeek AI organization
+### 可选 DeepSeek AI 整理与清扫 / Optional DeepSeek AI organization and cleanup
 
-此功能需要你自行填写 DeepSeek API Key，并主动点击 AI 语义整理后才发送整理请求。扩展直接通过 HTTPS 请求 `api.deepseek.com`，发送当前工作区名称、根标签标题、精简站点路径（包括支持的 SPA 路由）、已有标签、子标签摘要，以及有限数量的未完成待办、自定义分组和手动分隔线名称。网址查询参数会被移除；标题、路径和待办仍可能包含私人或业务信息，请仅在愿意将这些信息交给 DeepSeek 处理时使用。
+整理和清扫的 AI 开关默认关闭。首次使用需同意。开启任一开关并授权后，本机按网址指纹汇总近 7 天的前台访问次数和估算停留时间，不读取浏览器已有历史。切换到后台或连续 60 秒没有交互时暂停计时。关闭两个开关可停止新增统计。统计、授权与页面摘要缓存不随工作区备份导出。
 
-页面主标题辅助识别默认开启，可在设置中关闭。开启时读取未休眠根标签页的首个合适 `h1` 或页面描述/标题元信息（最多 80 字）并随整理请求发送，不发送整页正文。点击“测试连接”会携带 API Key 请求 DeepSeek 的模型列表，不发送工作区内容。API Key 保存在本机设置中，仅作为访问 DeepSeek 的认证凭据；DeepSeek 对收到的数据的处理受其服务条款和隐私政策约束。
+手动请求 AI 分析时，扩展直接通过 HTTPS 向 `api.deepseek.com` 发送标题、去除查询参数的精简站点路径、标签、子树摘要、打开来源关系、最近访问间隔、访问统计、工作区名称和部分待办、分组规则名称、手动分隔线名称。仅在未分组整理开启「移入已有或新建工作区」时，才额外提供同窗口候选工作区名称及每个工作区最多 5 个页面标题。标签页和工作区用本次请求内的临时编号表示。
 
-AI organization requires your own DeepSeek API key and sends organization requests only when you explicitly invoke it. The extension contacts `api.deepseek.com` directly over HTTPS with the workspace name, root-tab titles, shortened site paths (including supported SPA routes), existing labels, child-tab summaries, and a limited number of unfinished to-do items, custom group names, and manual divider names. URL query parameters are removed. Titles, paths, and tasks may still contain private or business information; use the feature only if you wish to share that information with DeepSeek.
+页面主标题辅助默认开启，最多读取 80 字主标题或描述。深度模式默认选中，可能额外提取并发送每页最多 280 字正文片段。页面摘要可在浏览时预先提取，在本机当前浏览器会话中复用 30 分钟。标准模式不提取或发送正文片段。可以排除域名及其子域名、清除摘要缓存。标题、路径、待办和片段仍可能含私人或业务信息。请先排除敏感网站，确认愿意将其余信息交给 DeepSeek 处理后再使用。归档和稍后阅读会将选中页面的标题与原网址保存在本机常用链接中。
 
-Page-heading assistance is enabled by default and can be disabled in settings. When enabled, it reads a suitable `h1` or description/title metadata from non-discarded root tabs (up to 80 characters) and includes it in the request; it does not send full page bodies. “Test connection” authenticates with your API key to request DeepSeek's model list without sending workspace content. The key is stored in local settings and used to authenticate directly to DeepSeek. DeepSeek handles received data under its own terms and privacy policy.
+API Key 保存在本机，直接用于 DeepSeek 认证。测试连接仅请求模型列表。使用可能产生费用，DeepSeek 根据其服务条款和隐私政策处理收到的信息。
+
+AI organization and cleanup are off by default. Once you consent and enable either switch, the extension aggregates foreground visits and estimated active time locally by URL fingerprint for the most recent seven days. It does not read existing browser history. Time tracking pauses in the background or after 60 seconds without interaction. Turn off both switches to stop recording. Statistics, consent and page excerpts are excluded from workspace backups.
+
+Only manual AI analysis sends requests to `api.deepseek.com` over HTTPS. Inputs can include titles, shortened paths without query parameters, labels, child summaries, opener relationships, recency, visit totals, workspace names and selected tasks, rule names and divider names. Organizing ungrouped tabs can include candidate workspaces in the same window and up to five titles per workspace. Tab and workspace IDs are temporary aliases.
+
+Heading assistance is on by default and can include up to 80 characters from a heading or description. Deep mode, selected by default, can also extract and send up to 280 characters of body text per page when needed. Excerpts may be prepared as you browse and reused locally for 30 minutes within a browser session. Standard mode excludes body excerpts. You can exclude sites and their subdomains or clear the local cache. Titles, paths, tasks and snippets can contain sensitive information. Exclude sensitive sites before use. Archive and Read Later store selected titles and original URLs in local quick links.
+
+Your API key is stored locally and authenticates requests directly to DeepSeek. Testing the connection requests only the model list. Usage charges may apply. DeepSeek handles the information under its own terms and privacy policy.
 
 ### 可选 AI 标题精简 / Optional AI tab titles
 
