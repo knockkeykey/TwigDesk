@@ -83,8 +83,9 @@ export function createDefaultSettings(): Settings {
     aiExcludedSites: '',
     organizeUseAi: false,
     aiReadPageHeading: true,
+    tagRuleFormat: 2,
     tagRuleCatalogVersion: TAG_RULE_CATALOG_VERSION,
-    tagRules: DEFAULT_TAG_RULES.map((rule) => ({ ...rule })),
+    tagRules: DEFAULT_TAG_RULES.map((rule) => ({ ...rule, matchMode: 'legacy' })),
     smartGroupRules: DEFAULT_SMART_GROUP_RULES,
   };
 }
@@ -118,8 +119,12 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   const defaults = createDefaultSettings();
   // The old local-only display switch never authorizes remote title requests.
   const { simplifyTabTitles: _legacy, ...current } = saved as Partial<Settings> & { simplifyTabTitles?: boolean };
-  const savedVersion = saved.tagRuleCatalogVersion ?? 0;
-  const tagRules = Array.isArray(saved.tagRules) ? migrateTagRules(saved.tagRules) : defaults.tagRules;
+  // A schema upgrade must not re-run catalog pruning on the user's installed list.
+  const upgrading = Array.isArray(saved.tagRules) && (saved.tagRuleFormat ?? 1) < 2;
+  const savedVersion = upgrading ? TAG_RULE_CATALOG_VERSION : saved.tagRuleCatalogVersion ?? 0;
+  const tagRules = upgrading
+    ? saved.tagRules!.map(rule => ({ ...rule, matchMode: rule.matchMode ?? 'legacy' as const }))
+    : Array.isArray(saved.tagRules) ? (savedVersion < 4 ? migrateTagRules(saved.tagRules) : saved.tagRules.map(rule => ({ ...rule }))) : defaults.tagRules;
   const retired = new Set<string>();
   if (savedVersion < 3) {
     for (const rule of tagRules) {
@@ -174,6 +179,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.aiReadPageHeading === 'boolean'
         ? saved.aiReadPageHeading
         : defaults.aiReadPageHeading,
+    tagRuleFormat: Math.max(saved.tagRuleFormat ?? 1, 2),
     tagRuleCatalogVersion: Math.max(saved.tagRuleCatalogVersion ?? 0, TAG_RULE_CATALOG_VERSION),
     tagRules: keptRules,
     smartGroupRules,
@@ -182,6 +188,25 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
 
 export function migrateWorkspace({ archiveRestore, ...workspace }: Workspace & { archiveRestore?: unknown }): Workspace {
   return { ...workspace, ...workspaceTodoView(workspace) };
+}
+
+export async function backupTagRules(settings: Partial<Settings>, reason: 'migration' | 'reset') {
+  const { tagRules, smartGroupRules, tagRuleFormat, tagRuleCatalogVersion } = settings;
+  await chrome.storage.local.set({ ['tabspace_tags_before_' + reason]: {
+    createdAt: Date.now(), tagRules, smartGroupRules, tagRuleFormat, tagRuleCatalogVersion,
+  } });
+}
+
+async function loadSettings(saved: Partial<Settings>) {
+  if (!Array.isArray(saved.tagRules) || (saved.tagRuleFormat ?? 1) >= 2) return migrateSettings(saved);
+  // Do not touch the original state until the backup succeeds. The normal ordered
+  // state writer commits the complete new format with its version in one record.
+  try {
+    await backupTagRules(saved, 'migration');
+    return migrateSettings(saved);
+  } catch {
+    return { ...createDefaultSettings(), ...saved, tagRuleFormat: 1 };
+  }
 }
 
 export async function loadAppState(): Promise<AppState> {
@@ -227,7 +252,7 @@ export async function loadAppState(): Promise<AppState> {
     windows: [],
     ...(Array.isArray(saved.archives) && saved.archives.length ? { archives: saved.archives } : {}),
     snapshotRestores: saved.snapshotRestores && typeof saved.snapshotRestores === 'object' && !Array.isArray(saved.snapshotRestores) ? saved.snapshotRestores : undefined,
-    settings: migrateSettings(saved.settings ?? {}),
+    settings: await loadSettings(saved.settings ?? {}),
     domainTagging: sanitizeDomainTagging(saved.domainTagging),
     recentTagEmojis: Array.isArray(saved.recentTagEmojis)
       ? saved.recentTagEmojis.filter(isValidTagEmojiId).slice(0, MAX_RECENT_TAG_EMOJIS)

@@ -4798,6 +4798,7 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         const merged = { ...state.settings, ...incoming.settings };
         if (Array.isArray(incoming.settings.tagRules)) {
           merged.tagRuleCatalogVersion = incoming.settings.tagRuleCatalogVersion;
+          merged.tagRuleFormat = incoming.settings.tagRuleFormat;
           merged.smartGroupRules = incoming.settings.smartGroupRules!;
         }
         applySettings(migrateSettings(merged));

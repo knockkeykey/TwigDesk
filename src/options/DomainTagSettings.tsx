@@ -1,52 +1,134 @@
-import React, { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
 import { DomainTagForm } from '../shared/DomainTagForm';
-import { fetchAppState, sendMessage, subscribeEvents } from '../shared/runtime';
-import type { DomainTaggingState, RuntimeMessage } from '../shared/types';
+import { getTagHost, isTagHost } from '../shared/domainTagging';
+import { sendMessage } from '../shared/runtime';
+import type { DomainTaggingState, TabNode } from '../shared/types';
+import { Modal, PagePicker } from './TagParts';
+import { TagIllustration } from './TagIllustration';
+import { parseAddress } from './tagSuggestions';
 
-export const DomainTagSettings: React.FC = () => {
-  const [data, setData] = useState<DomainTaggingState | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    const update = (state: Awaited<ReturnType<typeof fetchAppState>>) => {
-      if (!cancelled) setData(state.domainTagging ?? { hosts: {} });
-    };
-    const unsubscribe = subscribeEvents(event => { if (event.type === 'STATE_UPDATED') update(event.state); });
-    fetchAppState().then(update).catch(() => { if (!cancelled) setStatus('未能加载域名标签，请刷新重试'); });
-    return () => { cancelled = true; unsubscribe(); };
-  }, []);
-  const act = async (message: RuntimeMessage, success: string) => {
-    setBusy(true); setStatus('');
-    try {
-      const result = await sendMessage<{ ok: boolean; error?: string }>(message);
-      if (!result?.ok) throw new Error(result?.error || '未能保存，请重试');
-      setStatus(success);
-    } catch (error) { setStatus(error instanceof Error ? error.message : '未能保存，请重试'); }
-    finally { setBusy(false); }
+export function DomainTagSettings({ hosts, tabs }: { hosts: DomainTaggingState['hosts']; tabs: TabNode[] }) {
+  const [editing, edit] = useState<string | null>(null);
+  const [input, setInput] = useState('');
+  const [pick, setPick] = useState(false);
+  const [query, search] = useState('');
+  const [status, report] = useState('');
+  const address = parseAddress(input);
+  const host = editing || (address && getTagHost(address.href));
+  const saved = Object.entries(hosts)
+    .filter(
+      ([domain, record]) =>
+        record.tag && (domain + ' ' + record.tag.label).toLowerCase().includes(query.trim().toLowerCase()),
+    )
+    .sort(([a], [b]) => a.localeCompare(b));
+  const close = () => {
+    edit(null);
+    setInput('');
+    setPick(false);
   };
-  const saved = Object.entries(data?.hosts ?? {}).filter(([, record]) => record.tag).sort(([a], [b]) => a.localeCompare(b));
-
-  return <section className="opt-section" id="domain-tags" aria-labelledby="domain-tags-title">
-    <h2 className="opt-section-title" id="domain-tags-title">域名标签</h2>
-    <div className="opt-card">
-      <div className="domain-tag-management">
-        <h3>已保存的域名标签</h3>
-        {!data && <p className="domain-tag-hint">正在加载域名标签…</p>}
-        {data && !saved.length && <p className="domain-tag-hint">还没有保存的域名标签。</p>}
-        {saved.map(([host, record]) => <div className="domain-tag-setting-row" key={host}>
-          <div className="domain-tag-setting-summary"><span className="domain-tag-host">{host}</span><span>{record.tag!.label}</span></div>
-          {editing === host ? <DomainTagForm key={host} host={host} tag={record.tag}
-            onDone={() => { setEditing(null); setStatus('域名标签已保存'); }} onCancel={() => setEditing(null)} /> :
-            <div className="domain-tag-actions">
-              <button disabled={busy} onClick={() => setEditing(host)}>修改标签</button>
-              <button disabled={busy} onClick={() => act({ type: 'SET_DOMAIN_TAG', host, tag: null }, '域名标签已移除')}>移除标签</button>
-            </div>}
-        </div>)}
-        <p className="domain-tag-hint">域名标签适用于相同主机名下的所有页面。单页手动标签优先；移除域名标签后恢复自动规则。</p>
-        {status && <p className="domain-tag-status" role="status">{status}</p>}
+  async function remove(domain: string) {
+    if (!confirm('移除 ' + domain + ' 的标签？这些页面将恢复自动识别。')) return;
+    try {
+      const result = await sendMessage({ type: 'SET_DOMAIN_TAG', host: domain, tag: null });
+      report(result.ok ? '域名标签已移除' : '移除失败，请重试');
+    } catch {
+      report('移除失败，请重试');
+    }
+  }
+  return (
+    <>
+      <div className="tg-tools">
+        <label className="tg-search">
+          <Search size={15} />
+          <input
+            type="search"
+            placeholder="搜索标签或域名"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+        <button className="tg-primary" onClick={() => edit('')}>
+          <Plus size={15} />
+          新增域名标签
+        </button>
       </div>
-    </div>
-  </section>;
-};
+      <div className="tg-list">
+        {!saved.length && (
+          <div className="rule-empty-state">
+            <TagIllustration mood="empty" />
+            {query ? '没有匹配的域名' : '还没有域名标签，试试添加一个常用网站。'}
+          </div>
+        )}
+        {saved.map(([domain, record]) => (
+          <div className="tg-row" key={domain}>
+            <button className="tg-heading" onClick={() => edit(domain)}>
+              <span className="tag-pill" data-tone={record.tag!.tone}>
+                {record.tag!.label}
+              </span>
+              <code className="tg-address">
+                <b>{domain}</b>
+              </code>
+            </button>
+            <button className="tg-link" onClick={() => edit(domain)}>
+              修改
+            </button>
+            <button onClick={() => remove(domain)}>移除</button>
+          </div>
+        ))}
+      </div>
+      <p role="status">{status}</p>
+      {editing !== null && (
+        <Modal close={close} title="域名标签">
+          <div className="tg-scroll">
+            <header className="tg-compact">
+              <TagIllustration mood="look" />
+              <h2>{editing ? '修改' : '新增'}域名标签</h2>
+            </header>
+            {!editing && (
+              <>
+                <input
+                  placeholder="粘贴网址或输入域名"
+                  aria-label="域名或网址"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                />
+                <button className="tg-link" onClick={() => setPick(!pick)}>
+                  从已打开的网页选择
+                </button>
+                {pick && (
+                  <PagePicker
+                    tabs={tabs}
+                    single
+                    onPick={([url]) => {
+                      setInput(url);
+                      setPick(false);
+                    }}
+                  />
+                )}
+              </>
+            )}
+            {host && isTagHost(host) ? (
+              <>
+                {!editing && hosts[host]?.tag && <p>该域名已有标签，保存将更新它。</p>}
+                <DomainTagForm
+                  key={host}
+                  host={host}
+                  tag={hosts[host]?.tag}
+                  onCancel={close}
+                  onDone={() => {
+                    close();
+                    search('');
+                    report('域名标签已保存');
+                  }}
+                />
+              </>
+            ) : (
+              input && <p>请输入有效的 HTTP 或 HTTPS 网址。</p>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

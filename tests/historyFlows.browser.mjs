@@ -1150,8 +1150,8 @@ test('R22 搜索跨越展开上限，清空搜索后恢复原顺序和折叠状�
       if (!empty?.textContent.includes('commonUnmatched') || document.documentElement.dataset.theme !== mode) return false;
       const visible = [...empty.querySelectorAll('img')].filter(img => img.getClientRects().length);
       const image = visible[0];
-      return visible.length === 1 && image.classList.contains('is-' + mode) && image.naturalWidth > 0 &&
-        image.src.includes('noResult') && empty.scrollWidth <= empty.clientWidth;
+      return visible.length === 1 && getComputedStyle(image).colorScheme === mode && image.naturalWidth > 0 &&
+        image.dataset.scene === 'noResult' && image.src.startsWith(chrome.runtime.getURL('')) && empty.scrollWidth <= empty.clientWidth;
     }, theme), theme + ' empty result illustration');
   }
   await click('.sp-search-clear');

@@ -5426,42 +5426,11 @@
 }
 
 .empty-illustration {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   flex-shrink: 0;
-  user-select: none;
-}
-
-.empty-illustration-img {
-  display: block;
-  width: 100%;
-  height: 100%;
   object-fit: contain;
-}
-
-.empty-illustration-img.is-dark {
-  display: none;
-}
-
-:root[data-theme="dark"] .empty-illustration-img.is-light,
-[data-theme="dark"] .empty-illustration-img.is-light {
-  display: none;
-}
-
-:root[data-theme="dark"] .empty-illustration-img.is-dark,
-[data-theme="dark"] .empty-illustration-img.is-dark {
-  display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .empty-illustration-img.is-light {
-    display: none;
-  }
-
-  :root:not([data-theme="light"]) .empty-illustration-img.is-dark {
-    display: block;
-  }
+  color-scheme: var(--tree-color-scheme);
+  user-select: none;
 }
 
 .ws-dialog-empty {

@@ -27,7 +27,7 @@ export const DomainTagForm: React.FC<{
   }}>
     <label>
       <span>标签名称</span>
-      <input autoFocus required maxLength={80} value={label} disabled={busy}
+      <input required maxLength={80} value={label} disabled={busy}
         placeholder="例如：Hapi生产客户端" onChange={event => setLabel(event.target.value)} />
     </label>
     <p className="domain-tag-hint">保存后，{host} 下的页面都自动沿用。</p>

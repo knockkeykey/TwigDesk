@@ -30,14 +30,13 @@ import { fetchAppState, sendMessage } from '../shared/runtime';
 import { collectStashedImages, deleteImageBlobs, exportImageBackup, prepareImageBackup } from '../shared/imageStash';
 import { normalizeSnapshotBackup, type FullSnapshotBackup } from '../shared/snapshotBackup';
 import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
-import { DEFAULT_SMART_GROUP_RULES, DEFAULT_TAG_RULES } from '../shared/tagEngine';
+import { DEFAULT_SMART_GROUP_RULES } from '../shared/tagEngine';
 import { applyTheme } from '../shared/theme';
-import type { Settings, SmartGroupRule, TagRule, ThemeMode } from '../shared/types';
+import type { Settings, SmartGroupRule, ThemeMode } from '../shared/types';
 import { workspaceLimit } from '../shared/workspaceExpansion';
 import { SettingsEditor } from './settingsEditor';
 import { AutoTagRulesSection } from './AutoTagRulesSection';
 import { DedupSettingsSection } from './DedupSettingsSection';
-import { DomainTagSettings } from './DomainTagSettings';
 import { SmartGroupRulesSection } from './SmartGroupRulesSection';
 import { SnapshotSettings } from './SnapshotSettings';
 import './options.css';
@@ -177,66 +176,6 @@ export const App: React.FC = () => {
 
   const changeSettings = (next: Settings) => {
     editor.current?.update(next);
-  };
-
-  // ==================== Tag Rule Helpers ====================
-
-  const updateRule = (id: string, patch: Partial<TagRule>) => {
-    if (!settings) return;
-    changeSettings({
-      ...settings,
-      tagRules: settings.tagRules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    });
-  };
-
-  const addRule = (): string => {
-    const id = `rule_${Date.now().toString(36)}`;
-    if (!settings) return id;
-    const newRule: TagRule = {
-      id,
-      name: '新标签',
-      tone: 'medium',
-      enabled: true,
-      urlPattern: '',
-      domSelector: '',
-      domTextPattern: '',
-    };
-    changeSettings({ ...settings, tagRules: [newRule, ...settings.tagRules] });
-    return id;
-  };
-
-  const deleteRule = (id: string) => {
-    if (!settings) return;
-    changeSettings({
-      ...settings,
-      tagRules: settings.tagRules.filter((r) => r.id !== id),
-      smartGroupRules: settings.smartGroupRules.map((sg) => ({
-        ...sg,
-        tagRuleIds: sg.tagRuleIds.filter((rid) => rid !== id),
-      })),
-    });
-  };
-
-  const moveRuleByDelta = (index: number, delta: -1 | 1) => {
-    if (!settings) return;
-    const targetIdx = index + delta;
-    if (targetIdx < 0 || targetIdx >= settings.tagRules.length) return;
-    const next = [...settings.tagRules];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIdx, 0, moved);
-    changeSettings({ ...settings, tagRules: next });
-  };
-
-  const reorderRule = (sourceId: string, targetId: string, position: 'before' | 'after') => {
-    if (!settings || sourceId === targetId) return;
-    const list = [...settings.tagRules];
-    const fromIdx = list.findIndex((r) => r.id === sourceId);
-    if (fromIdx === -1) return;
-    const [moved] = list.splice(fromIdx, 1);
-    const toIdx = list.findIndex((r) => r.id === targetId);
-    if (toIdx === -1) return;
-    list.splice(position === 'before' ? toIdx : toIdx + 1, 0, moved);
-    changeSettings({ ...settings, tagRules: list });
   };
 
   // ==================== Smart Group Helpers ====================
@@ -712,21 +651,8 @@ export const App: React.FC = () => {
 
                 {/* Category 2: Auto Tags & Domain Tags */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'tags'}>
-                  <AutoTagRulesSection
-                    rules={settings.tagRules}
-                    onUpdateRule={updateRule}
-                    onAddRule={addRule}
-                    onDeleteRule={deleteRule}
-                    onMoveRuleByDelta={moveRuleByDelta}
-                    onReorderRule={reorderRule}
-                    onResetDefaults={() =>
-                      changeSettings({
-                        ...settings,
-                        tagRules: DEFAULT_TAG_RULES.map((rule) => ({ ...rule })),
-                      })
-                    }
-                  />
-                  <DomainTagSettings />
+                  <AutoTagRulesSection settings={settings} active={activeCategory === 'tags'}
+                    hash={locationHash} onChange={changeSettings} />
                 </div>
 
                 {/* Category 3: Organize & Smart Groups */}
@@ -808,7 +734,7 @@ export const App: React.FC = () => {
                     className="opt-section"
                     id="ai-organize"
                   >
-                    <h2 className="opt-section-title-lg">DeepSeek AI 整理与清扫</h2>
+                    <h2 className="opt-section-title-lg">DeepSeek · 标签规则、整理与清扫</h2>
 
                     <div className={`opt-card ${highlightAiSection ? 'is-highlighted' : ''}`}>
                       <div className="opt-row opt-row-stack-mobile">

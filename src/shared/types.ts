@@ -184,6 +184,9 @@ export interface TabNode {
 }
 
 export interface TagRule {
+  /** Absent on v1 records. Legacy patterns keep the original regexp/substring fallback. */
+  matchMode?: 'legacy' | 'regex' | 'template';
+  description?: string;
   id: string;
   name: string; // Tag label displayed in pill, e.g. "ones-缺陷", "设计稿"
   tone: TagTone;
@@ -282,6 +285,7 @@ export interface Settings {
   aiExcludedSites?: string;
   organizeUseAi?: boolean; // default false: whether workspace organize uses AI semantic grouping
   aiReadPageHeading?: boolean; // default true: read non-discarded root tab h1/meta description (<=80 chars)
+  tagRuleFormat?: number;
   tagRuleCatalogVersion?: number; // one-time built-in preset migration
   tagRules: TagRule[];
   smartGroupRules: SmartGroupRule[];

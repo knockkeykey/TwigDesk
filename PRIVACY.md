@@ -1,6 +1,6 @@
 # TabSpace 隐私政策 / Privacy Policy
 
-最后更新 / Last updated: 2026-12-17
+最后更新 / Last updated: 2026-12-18
 
 ## 1. 用途 / Purpose
 
@@ -50,6 +50,12 @@ Local diagnostics are enabled by default. A separate IndexedDB stores timestamps
 Only submitting feedback sends the category, description, extension and browser versions, OS family and any contact details and screenshots you add to Cloudflare Workers. The default selection includes up to 80 sanitized entries, prioritizing recent actions and context around failures and warnings. You can preview them or uncheck the option before submitting. The service uses IP addresses for rate limiting. Text and screenshot links are stored in a private GitHub repository for the developer to investigate and follow up. Remove sensitive content first. Compressed images in Cloudflare Durable Objects can be viewed by anyone with their link for 30 days, after which access expires and deletion is scheduled. Feedback text and issue history remain until deleted by the developer.
 
 This browser stores a receipt number, title excerpt, timestamp, status and random credential. Opening or refreshing My Feedback sends that credential to check status. Cloudflare retains the corresponding issue number mapping. Removing a local receipt or uninstalling the extension loses access without retracting the submission. To request remote deletion, submit feedback with the original number. Never share credentials or screenshot links publicly.
+
+### 可选 AI 标签规则建议 / Optional AI tag rule suggestions
+
+手动点击生成或调整建议时，扩展使用已配置的 DeepSeek API Key 发送选定的示例与排除网址的域名、脱敏路径、参数名、补充要求和所选建议的范围描述。请求可能产生费用。扩展会隐藏查询参数值和可识别的敏感路径片段。域名、路径和要求仍可能含私人信息，请勿填入凭据或机密。命中预览、日常规则匹配及升级转换均在本机完成，不向模型发送其他已打开的网址、网页标题或正文。升级和重置前的标签规则与分组备份仅保留在本机。
+
+Generating or refining suggestions uses your DeepSeek key and may incur charges. The request includes example and exclusion hosts, redacted paths, parameter names, your instructions and the selected suggestion's scope. Query values and recognizable sensitive path segments are masked. Hosts, paths and instructions may still reveal private information. Do not enter secrets. Previews, matching, migration and pre-reset rule and group backups are local. Other open URLs, page titles and page contents are not included in this request.
 
 ### 可选 DeepSeek AI 整理与清扫 / Optional DeepSeek AI organization and cleanup
 
