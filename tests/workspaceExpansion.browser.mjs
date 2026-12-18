@@ -42,6 +42,17 @@ try {
     await until(async () => (await send('GET_STATE')).state.settings.maxExpandedWorkspaces === n, 'limit saved');
   };
   await until(() => options.run(sel => document.querySelector(sel)?.value === '3', field), 'default limit');
+  const visibleSettings = () => options.run(() => ({
+    category: document.querySelector('.opt-nav-item[aria-selected=true] .opt-nav-label')?.textContent,
+    sections: [...document.querySelectorAll('.opt-cat-panel:not([hidden]) > section')].map(section => section.id),
+  }));
+  const general = { category: '常规', sections: ['general', 'dedup', 'todo-reminders'] };
+  assert.deepEqual(await visibleSettings(), general);
+  await click(options, '.opt-nav-item:nth-child(2)');
+  assert.deepEqual(await visibleSettings(), { category: '外观', sections: ['appearance', 'toolbar', 'tree-colors'] });
+  await click(options, '.opt-nav-item:first-child');
+  assert.deepEqual(await visibleSettings(), general);
+  await panel.cdp('Page.bringToFront');
   const ids = {};
   let originalTab;
   for (const name of 'ABCD') {
@@ -180,26 +191,26 @@ try {
     const { tops, frames: samples } = await panel.run(() => window.finishMeasurement());
     const peak = Math.max(...samples.map(f => f.visible));
     const frames = samples.map(({ time, visible, progress }) => ({
-      time: closing ? 1 - time : time,
+      time,
       height: closing ? 1 - visible / peak : visible / peak,
-      progress: closing ? 1 - progress : progress,
+      progress,
     }));
     assert.ok(frames.every(f => Math.abs(f.height - f.progress) < 0.04),
       'visible height should follow easing throughout ' + (closing ? 'collapse' : 'expansion') + JSON.stringify(frames));
     if (closing) {
       const distance = tops.at(-1) - tops[0];
       assert.ok(distance > 40, 'expected scroll limit to move during collapse: ' + tops);
-      assert.ok(samples.every(f => Math.abs(f.top - tops[0] - distance * (1 - f.progress)) < 3),
+      assert.ok(samples.every(f => Math.abs(f.top - tops[0] - distance * f.progress) < 3),
         'heading should follow collapse to scroll limit: ' + tops);
     } else {
       assert.ok(tops.every((y, i) => !i || y <= tops[i - 1] + 1), 'heading bounced: ' + tops);
     }
     // Measure the actual layout, not just a declared transition duration.
-    assert.ok(frames.some(f => f.time > 0.15 && f.time < 0.35 && f.height > 0 && f.height < f.time * 0.65),
-      'missing gentle start: ' + JSON.stringify(frames));
-    assert.ok(frames.some(f => f.height > 0.25 && f.height < 0.75), 'missing middle of toggle');
-    assert.ok(frames.some(f => f.time > 0.65 && f.time < 0.85 && 1 - f.height < (1 - f.time) * 0.65),
-      'missing gentle stop: ' + JSON.stringify(frames));
+    assert.ok(frames.some(f => f.time > 0.1 && f.time < 0.4 && f.height > f.time * 1.25),
+      'missing responsive ease-out launch: ' + JSON.stringify(frames));
+    assert.ok(frames.some(f => f.height > 0.25 && f.height < 0.85), 'missing middle of toggle');
+    assert.ok(frames.some(f => f.time > 0.6 && f.time < 0.92 && 1 - f.height < (1 - f.time) * 0.5),
+      'missing gentle ease-out stop: ' + JSON.stringify(frames));
     return { ...await position(name), tops };
   };
   // The click helper centers the *folded heading*, leaving too little room for the tree.
@@ -237,7 +248,8 @@ try {
   const reversed = await panel.run(async id => {
     const card = document.getElementById('ws-card-' + id);
     const button = card.querySelector('.ws-collapse-btn');
-    const motion = () => card.querySelector(':scope > .collapsible-panel')?.getAnimations()[0];
+    const panelEl = () => card.querySelector(':scope > .collapsible-panel');
+    const height = () => panelEl()?.getBoundingClientRect().height ?? 0;
     const deadline = performance.now() + 2000;
     const waitFor = async condition => {
       while (!condition()) {
@@ -245,15 +257,16 @@ try {
         await new Promise(requestAnimationFrame);
       }
     };
-    await waitFor(() => motion()?.currentTime >= 240);
-    const original = motion();
+    await waitFor(() => panelEl()?.dataset.state === 'opening' && height() >= 60);
+    const openHeight = height();
     button.click();
-    await waitFor(() => original.playbackRate < 0 && original.currentTime < 190);
+    await waitFor(() => panelEl()?.dataset.state === 'closing' && height() < openHeight - 10 && height() > 20);
+    const closeHeight = height();
     button.click();
-    await waitFor(() => original.playbackRate > 0);
-    return original === motion() && original.currentTime > 0;
+    await waitFor(() => panelEl()?.dataset.state === 'opening' && height() > closeHeight + 10);
+    return openHeight > 60 && closeHeight < openHeight && closeHeight > 20;
   }, ids.F);
-  assert.ok(reversed, 'rapid toggles reverse the in-flight animation');
+  assert.ok(reversed, 'rapid toggles reverse smoothly from the in-flight height');
   await expectOpen('F');
   await send('SET_ALL_WORKSPACES_COLLAPSED', { collapsed: true });
   await expectOpen('');
@@ -279,6 +292,48 @@ try {
     return top >= 0 && top <= height / 4 && bottom <= height;
   }, 'workspace positioned without animation');
   console.log('PASS expanded workspace positioning, automatic collapse above, wheel interruption and reduced motion');
+
+  await click(options, '.opt-jump-links a[href="#dedup"]');
+  await until(() => options.run(() => location.hash === '#dedup' &&
+    document.querySelector('#dedup').getBoundingClientRect().bottom <= innerHeight), 'jump to duplicate tabs');
+  const auto = '#dedup [role=switch]';
+  const match = (scope, value) => `#dedup input[name="dedup-${scope}"][value="${value}"]`;
+  const checkRules = async (enabled, open, cleanup) => {
+    await until(async () => {
+      const settings = (await send('GET_STATE')).state.settings;
+      return settings.dedupEnabled === enabled && settings.dedupNormalizeUrl === open &&
+        settings.cleanupNormalizeUrl === cleanup;
+    }, 'independent duplicate settings saved');
+    assert.deepEqual(await options.run(() => [
+      document.querySelectorAll('#dedup [role=switch]').length,
+      document.querySelector('#dedup [role=switch]').ariaChecked,
+      document.querySelector('[name=dedup-open]:checked')?.value ?? null,
+      document.querySelector('[name=dedup-cleanup]:checked')?.value,
+    ]), [1, String(enabled), enabled ? (open ? 'normalized' : 'exact') : null, cleanup ? 'normalized' : 'exact']);
+  };
+  await checkRules(false, true, true);
+  await click(options, '#dedup summary');
+  const example = () => options.run(() => document.querySelector('#dedup [aria-live]').innerText);
+  assert.match(await example(), /两个标签页都会保留/);
+  await click(options, match('cleanup', 'exact'));
+  await checkRules(false, true, false);
+  assert.match(await example(), /不会列为重复页/);
+  await click(options, auto);
+  await checkRules(true, true, false);
+  assert.match(await example(), /切回原页/);
+  await click(options, match('open', 'exact'));
+  await click(options, match('cleanup', 'normalized'));
+  await click(options, auto);
+  await checkRules(false, false, true);
+  await options.cdp('Page.reload');
+  await until(() => options.run(() => !!document.querySelector('#dedup details:not([open])')).catch(() => false),
+    'duplicate example collapsed after reload');
+  await click(options, auto);
+  await checkRules(true, false, true);
+  await click(options, match('open', 'normalized'));
+  await click(options, auto);
+  await checkRules(false, true, true);
+  console.log('PASS duplicate tab settings, live example and independent rules after reload');
 } finally {
   await browser?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });

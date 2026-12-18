@@ -53,9 +53,14 @@ function followToggle(target: HTMLElement, expanding: boolean) {
       return;
     }
     const body = card.querySelector<HTMLElement>(':scope > .workspace-panel');
-    if (!body?.firstElementChild) return stop();
-    const current = body.getAnimations()[0]?.effect?.getComputedTiming().progress ?? (expanding ? 1 : 0);
-    const progress = expanding ? current : 1 - current;
+    if (!body?.firstElementChild) {
+      if (destination !== undefined) {
+        const nextScroll = card.offsetTop - destination;
+        if (Math.abs(panel.scrollTop - nextScroll) >= 0.5) panel.scrollTop = nextScroll;
+      }
+      return stop();
+    }
+    const progress = body.getAnimations()[0]?.effect?.getComputedTiming().progress ?? 1;
     if (destination === undefined) {
       initialProgress = progress;
       const extra = (expanding ? body.firstElementChild.scrollHeight : 0) - body.offsetHeight;
@@ -75,7 +80,8 @@ function followToggle(target: HTMLElement, expanding: boolean) {
     }
     // Follow the same eased timeline, including reversals and cards closing above us.
     const travel = initialProgress >= 1 ? 1 : (progress - initialProgress) / (1 - initialProgress);
-    panel.scrollTop = card.offsetTop - (start + (destination - start) * travel);
+    const nextScroll = card.offsetTop - (start + (destination - start) * travel);
+    if (Math.abs(panel.scrollTop - nextScroll) >= 0.5) panel.scrollTop = nextScroll;
     if (progress >= 1) return stop();
     requestAnimationFrame(follow);
   }

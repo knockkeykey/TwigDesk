@@ -1,0 +1,52 @@
+import { DEFAULT_TOOLBAR } from './toolbar';
+import type { RuntimeMessage } from './types';
+
+export const questPage = 'options.html#quests';
+export const mainQuests = ['panel', 'tree', 'workspace', 'tag', 'todo', 'widget', 'snapshot'] as const;
+export const toolbarQuests = ['search', ...DEFAULT_TOOLBAR, 'settings'] as const;
+export type ToolbarQuest = typeof toolbarQuests[number];
+export const quests = [...mainQuests, ...toolbarQuests, 'deepseek'] as const;
+export type Quest = typeof quests[number];
+
+export const questTitles: Record<Quest, string> = {
+  panel: '安顿好侧边栏',
+  tree: '长出第一条分支',
+  workspace: '新建一个工作区',
+  tag: '给网页打个标签',
+  todo: '记下一条待办',
+  widget: '添加一个小组件',
+  snapshot: '保存一份快照',
+  search: '搜索已打开的网页',
+  undo: '撤回上一步',
+  redo: '重做刚撤回的操作',
+  collapse: '一键折叠或展开',
+  playing: '静音或恢复声音',
+  locate: '定位当前标签页',
+  recent: '返回上一个标签页',
+  add: '打开新建菜单',
+  settings: '从侧边栏打开设置',
+  deepseek: '连接 AI',
+};
+
+// Separate, monotonic flags keep concurrent windows from overwriting each other.
+// No page data, settings or credentials belong to the quest history.
+export const questKey = (id: Quest) => 'twigdesk_quest_' + id;
+const recorded = new Set<Quest>();
+export async function completeQuest(id: Quest) {
+  if (recorded.has(id)) return;
+  await chrome.storage.local.set({ [questKey(id)]: true });
+  recorded.add(id);
+}
+
+export function earnedQuest(message: RuntimeMessage, savedKey?: string): Quest | undefined {
+  switch (message.type) {
+    case 'CREATE_WORKSPACE':
+    case 'CREATE_WORKSPACE_WITH_TAB': return 'workspace';
+    case 'CREATE_WIDGET': return 'widget';
+    case 'ADD_TODO': return 'todo';
+    case 'SET_TAB_TAG': return message.tag?.label.trim() ? 'tag' : undefined;
+    case 'CREATE_SNAPSHOT': return message.scheduled ? undefined : 'snapshot';
+    case 'TEST_DEEPSEEK_CONNECTION':
+      return savedKey?.trim() && message.apiKey.trim() === savedKey.trim() ? 'deepseek' : undefined;
+  }
+}

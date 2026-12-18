@@ -8,7 +8,8 @@ export const PlayingTabsButton: React.FC<{
   tabs?: Record<number, TabNode>;
   presence: { mounted: boolean; state: PresenceState };
   onShowToast: (message: string) => void;
-}> = ({ tabs, presence, onShowToast }) => {
+  onSuccess: () => void;
+}> = ({ tabs, presence, onShowToast, onSuccess }) => {
   const [pending, setPending] = useState(false);
   const soundingTabs = Object.values(tabs ?? {}).filter(tab => tab.audible && !tab.muted);
   // Chrome records which extension muted a tab, keeping restore available
@@ -35,6 +36,7 @@ export const PlayingTabsButton: React.FC<{
       const result = await sendMessage<{ ok: boolean; updatedCount?: number; failedCount?: number }>({
         type: 'SET_TABS_MUTED', tabIds: targets.map(tab => tab.tabId), muted: !restoring,
       });
+      if (result?.updatedCount) onSuccess();
       if (!result?.ok) {
         onShowToast(result?.updatedCount
           ? `已${action} ${result.updatedCount} 个标签页，另有 ${result.failedCount ?? 1} 个未成功，请重试`

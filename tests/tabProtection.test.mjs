@@ -68,6 +68,9 @@ for (const workspaceId of ['ws', null]) {
 
 for (const [name, message] of [
   ['single close', { type: 'CLOSE_TAB', tabId: 2 }],
+  ['replace pin', { type: 'REPLACE_WITH_VIRTUAL_TAB', tabId: 2, title: '资料' }],
+  ['replace pinned ancestor', { type: 'REPLACE_WITH_VIRTUAL_TAB', tabId: 1, title: '资料' }],
+  ['new tab replacement of a pinned ancestor', { type: 'REPLACE_WITH_NEW_TAB', tabId: 1 }],
   ['subtree close', { type: 'CLOSE_TAB', tabId: 1, includeSubtree: true }],
   ['ancestor close that would promote the pin', { type: 'CLOSE_TAB', tabId: 1 }],
   ['move', { type: 'MOVE_TAB', tabId: 2, targetWorkspaceId: null, targetParentTabId: null }],

@@ -1,8 +1,16 @@
+import { getTagHost } from './domainTagging';
 import type { SmartGroupRule, TagBadge, TagRule } from './types';
 
 export const LEGACY_ONES_ISSUE_URL_PATTERN = 'ones\\.cn/.*issue/';
 export const ONES_ISSUE_URL_PATTERN = 'ones\\.cn/(?!.*[?&]isHideDialog=1(?:[&#]|$)).*issue/';
 export const ONES_ISSUE_TYPE_DOM_SELECTOR = '.base-task-detail-form a[href*="issueTypeUUID="]';
+
+export interface DomTagResult {
+  url: string;
+  matchedIds: string[];
+  // Older content scripts only reported matches. No page text leaves the tab.
+  emptySelectorIds?: string[];
+}
 
 export const TAG_RULE_CATALOG_VERSION = 4;
 
@@ -116,12 +124,28 @@ function testPattern(pattern: string | undefined, value: string): boolean {
 }
 
 export function hasTagRuleCondition(rule: TagRule): boolean {
+  if (rule.matchMode === 'host') return Boolean(rule.urlPattern?.trim());
   // A selector only scopes the text search. It isn't a match condition on its own.
   return Boolean(rule.urlPattern?.trim() || rule.titlePattern?.trim() || rule.domTextPattern?.trim());
 }
 
 export function ruleNeedsDomCheck(rule: TagRule): boolean {
-  return Boolean(rule.enabled && rule.domTextPattern && rule.domTextPattern.trim());
+  return rule.matchMode !== 'host' && Boolean(rule.enabled && rule.domTextPattern && rule.domTextPattern.trim());
+}
+
+// A matching synchronous rule ends the search, including any lower-priority page reads.
+function* matchingRules(url: string, title: string, rules: TagRule[]) {
+  let host: string | null | undefined;
+  for (const rule of rules) {
+    if (!rule.enabled || !hasTagRuleCondition(rule)) continue;
+    if (rule.matchMode === 'host') {
+      if (host === undefined) host = getTagHost(url);
+      if (host !== rule.urlPattern) continue;
+    } else if (!testPattern(rule.urlPattern, url) || !testPattern(rule.titlePattern, title)) continue;
+
+    yield rule;
+    if (!ruleNeedsDomCheck(rule)) break;
+  }
 }
 
 /**
@@ -134,17 +158,8 @@ export function evaluateTagRules(
   rules: TagRule[],
   domMatchedRuleIds?: Set<string>
 ): TagBadge | null {
-  for (const rule of rules) {
-    if (!rule.enabled || !hasTagRuleCondition(rule)) continue;
-    if (!testPattern(rule.urlPattern, url)) continue;
-    if (!testPattern(rule.titlePattern, title)) continue;
-
-    if (ruleNeedsDomCheck(rule)) {
-      if (!domMatchedRuleIds || !domMatchedRuleIds.has(rule.id)) {
-        continue;
-      }
-    }
-
+  for (const rule of matchingRules(url, title, rules)) {
+    if (ruleNeedsDomCheck(rule) && !domMatchedRuleIds?.has(rule.id)) continue;
     return {
       label: rule.name,
       tone: rule.tone,
@@ -164,10 +179,8 @@ export function getCandidateDomRules(
   rules: TagRule[]
 ): Array<{ id: string; domSelector?: string; domTextPattern: string }> {
   const candidates: Array<{ id: string; domSelector?: string; domTextPattern: string }> = [];
-  for (const rule of rules) {
-    if (!ruleNeedsDomCheck(rule)) continue;
-    if (!testPattern(rule.urlPattern, url)) continue;
-    if (!testPattern(rule.titlePattern, title)) continue;
+  for (const rule of matchingRules(url, title, rules)) {
+    if (!ruleNeedsDomCheck(rule)) break;
     candidates.push({
       id: rule.id,
       domSelector: rule.domSelector,
@@ -180,7 +193,6 @@ export function getCandidateDomRules(
 export function getEffectiveTag(tab: {
   manualTag: TagBadge | null;
   autoTag: TagBadge | null;
-  domainTag?: TagBadge | null;
 }): TagBadge | null {
-  return tab.manualTag ?? tab.domainTag ?? tab.autoTag;
+  return tab.manualTag ?? tab.autoTag;
 }

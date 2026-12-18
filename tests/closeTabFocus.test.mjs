@@ -100,6 +100,27 @@ test('closing current tab returns to the last visited tab in its window before r
   assert.equal(live.get(3).active, true);
 });
 
+test('failed virtual replacement restores focus without changing the branch', async () => {
+  const { h, state, calls, live } = setup({ failRemove: true });
+  state.tabs[3].parentTabId = 2;
+  const result = await h.message({ type: 'REPLACE_WITH_VIRTUAL_TAB', tabId: 2, title: '资料' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /未关闭/);
+  assert.deepEqual(calls, [['activate', 1], ['remove', 2], ['activate', 2]]);
+  assert.equal(live.get(2).active, true);
+  assert.equal(state.tabs[3].parentTabId, 2);
+  assert.equal(Object.values(state.tabs).some(tab => tab.virtual), false);
+});
+
+test('replacement never closes the last page of a window or a stale target', async () => {
+  const { h, calls, live } = setup();
+  for (const tabId of [4, 99]) {
+    assert.equal((await h.message({ type: 'REPLACE_WITH_VIRTUAL_TAB', tabId, title: '资料' })).ok, false);
+  }
+  assert.equal(live.has(4), true);
+  assert.deepEqual(calls, []);
+});
+
 test('failed detachment restores the original page after selecting the last visit', async () => {
   const { h, live, activate, calls } = setup();
   await activate(3);

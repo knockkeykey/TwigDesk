@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 
 const { outputFiles } = await build({
   stdin: { contents: `export * from './domainTagging'; export * from './storage';
-    export { getEffectiveTag } from './tagEngine'; export { planWorkspaceCleanup } from './workspaceCleanup';`,
+    export { getEffectiveTag, evaluateTagRules } from './tagEngine'; export { planWorkspaceCleanup } from './workspaceCleanup';`,
     resolveDir: fileURLToPath(new URL('../src/shared/', import.meta.url)), loader: 'ts' },
   bundle: true, write: false, format: 'iife', globalName: 'api', platform: 'node',
 });
@@ -38,53 +38,74 @@ test('exact hostname unifies business routes, parameters, protocol, port; subdom
   }
 });
 
-test('user label survives reopening and follows exact host, manual override wins, removal restores rule', () => {
-  const state = sampleState();
-  state.tabs[2] = sample(2, { url: `https://${host}/other#business`, manualTag: { label: '单页备注', tone: 'soft' } });
-  state.tabs[3] = sample(3, { url: 'https://admin.ihapilive.com' });
-  assert.equal(api.setDomainTag(state, host, { label: ' Hapi生产客户端 ', tone: 'medium' }), true);
-  assert.equal(api.getEffectiveTag(state.tabs[1]).label, 'Hapi生产客户端');
-  assert.equal(api.getEffectiveTag(state.tabs[2]).label, '单页备注');
-  assert.equal(api.getEffectiveTag(state.tabs[3]), null);
-  delete state.tabs[1];
-  state.tabs[4] = sample(4);
-  api.refreshDomainTags(state);
-  assert.equal(api.getEffectiveTag(state.tabs[4]).label, 'Hapi生产客户端');
-  state.tabs[4].autoTag = { label: '原来的自动规则', tone: 'soft' };
-  api.setDomainTag(state, host, null);
-  assert.equal(api.getEffectiveTag(state.tabs[4]).label, '原来的自动规则');
-});
+const legacy = { enabled: true, hosts: {
+  [host]: { tag: { label: ' Hapi生产客户端 ', tone: 'medium' }, visits: [now], lastVisitedAt: now, snoozedUntil: now + day },
+  'ignored.test': { ignored: true, visits: [], lastVisitedAt: 0 },
+  'visited.test': { visits: [now], lastVisitedAt: now },
+} };
 
-test('loading older data retains labels and discards all reminder choices and visit activity', async () => {
-  let saved = { settings: {}, domainTagging: { enabled: true, hosts: {
-    [host]: { tag: { label: ' Hapi生产客户端 ', tone: 'medium' }, visits: [now], lastVisitedAt: now, snoozedUntil: now + day },
-    'ignored.test': { ignored: true, visits: [], lastVisitedAt: 0 },
-    'visited.test': { visits: [now], lastVisitedAt: now },
-  } } };
+test('legacy hosts migrate once, before existing rules, with a retryable backup and no credentials', async () => {
+  const old = api.createDefaultSettings();
+  old.deepseekApiKey = 'private';
+  const store = { [api.STORAGE_KEY]: { settings: old, tabs: { 1: sample(1, { domainTag: legacy.hosts[host].tag }) }, domainTagging: legacy } };
+  let fail = true;
   context.chrome = { storage: { local: {
-    get: async () => ({ [api.STORAGE_KEY]: saved }),
-    set: async value => { saved = plain(value[api.STORAGE_KEY]); },
+    get: async () => plain(store),
+    set: async data => { if (fail) throw Error('quota'); Object.assign(store, plain(data)); },
   } } };
   const state = await api.loadAppState();
-  assert.deepEqual(plain(state.domainTagging), { hosts: {
-    [host]: { tag: { label: 'Hapi生产客户端', tone: 'medium' } },
-  } });
+  const [first, ...rest] = state.settings.tagRules;
+  assert.equal(first.matchMode, 'host');
+  assert.equal(first.name, 'Hapi生产客户端');
+  assert.equal(first.urlPattern, host);
+  assert.equal(first.tone, 'medium');
+  assert.equal(first.protectFromCleanup, true);
+  assert.equal(state.tabs[1].autoTag.ruleId, first.id);
+  assert.equal(state.tabs[1].domainTag, undefined);
+  assert.deepEqual(plain(rest), plain(old.tagRules));
+  assert.deepEqual(plain(state.settings.smartGroupRules), plain(old.smartGroupRules));
+  await assert.rejects(api.saveAppState(state), /quota/);
+  assert.deepEqual(store[api.STORAGE_KEY].domainTagging, legacy);
+  fail = false;
   await api.saveAppState(state);
-  assert.deepEqual(saved.domainTagging, plain(state.domainTagging));
-  assert.equal(api.setDomainTag(state, host, { label: '  ', tone: 'soft' }), false);
-  api.setDomainTag(state, host, null);
-  assert.deepEqual(plain(state.domainTagging), { hosts: {} });
-  assert.deepEqual(plain(api.sanitizeDomainTagging(undefined)), { hosts: {} });
+  assert.equal(store[api.STORAGE_KEY].domainTagging, undefined);
+  assert.deepEqual(store.tabspace_tags_before_domain_merge.domainTagging.hosts[host],
+    { tag: { label: 'Hapi生产客户端', tone: 'medium' } });
+  assert.ok(!JSON.stringify(store.tabspace_tags_before_domain_merge).includes('private'));
+  const reopened = await api.loadAppState();
+  assert.deepEqual(plain(reopened.settings.tagRules), plain(state.settings.tagRules));
+  reopened.settings.tagRules.shift();
+  await api.saveAppState(reopened);
+  assert.deepEqual(plain((await api.loadAppState()).settings.tagRules), plain(old.tagRules));
   delete context.chrome;
 });
 
-test('a user-labeled domain protects matching pages from automatic noise cleanup', () => {
-  const state = sampleState();
-  state.tabs[1].lastAccessed = now - 30 * day;
-  api.setDomainTag(state, host, { label: 'Hapi生产客户端', tone: 'medium' });
-  const plan = api.planWorkspaceCleanup('ws', [state.tabs[1]], state.settings, now);
-  assert.equal(plan.protectedCount, 1);
-  assert.equal(plan.candidates.length, 0);
+test('host, content and URL rules share priority; only the winner protects from cleanup', () => {
+  const settings = api.mergeDomainRules(api.createDefaultSettings(), legacy);
+  const whole = settings.tagRules[0];
+  const precise = { id: 'specific', name: '客服', urlPattern: 'aiChat', enabled: true, tone: 'soft' };
+  const tab = sample(1, { lastAccessed: now - 30 * day });
+  for (const address of [url, 'http://' + host.toUpperCase() + '.:8003/home?a=1#x'])
+    assert.equal(api.evaluateTagRules(address, '', [whole]).ruleId, whole.id);
+  for (const address of ['https://sub.' + host, 'https://' + host + '.test/', 'https://other.test/?next=' + url, 'file://' + host + '/'])
+    assert.equal(api.evaluateTagRules(address, '', [whole]), null);
+  function protectedCount(...rules) {
+    settings.tagRules = rules;
+    tab.autoTag = api.evaluateTagRules(tab.url, tab.title, rules);
+    return api.planWorkspaceCleanup('ws', [tab], settings, now).protectedCount;
+  }
+  assert.equal(protectedCount(whole, precise), 1);
+  assert.equal(api.getEffectiveTag(tab).label, whole.name);
+  assert.equal(protectedCount(precise, whole), 0);
+  assert.equal(api.getEffectiveTag(tab).label, precise.name);
+  assert.equal(protectedCount({ ...whole, enabled: false }, precise), 0);
+  assert.equal(protectedCount({ ...precise, protectFromCleanup: true }, whole), 1);
+  const content = { ...precise, domTextPattern: '客服' };
+  assert.equal(api.evaluateTagRules(url, '', [content, whole], new Set([content.id])).ruleId, content.id);
+  assert.equal(api.evaluateTagRules(url, '', [whole, content], new Set([content.id])).ruleId, whole.id);
+  tab.manualTag = { label: '单页', tone: 'deep' };
+  assert.equal(protectedCount(precise), 1);
+  assert.equal(api.getEffectiveTag(tab).label, '单页');
 });
 
 const background = await readFile(new URL('../src/background/index.ts', import.meta.url), 'utf8');
@@ -111,21 +132,19 @@ test('background keeps saved labels and backup support without subscribing to vi
   assert.equal(visitListeners, 0);
   const h = ctx.harness;
   const state = h.initial(); state.tabs[1] = sample(); h.setState(state);
-  await h.message({ type: 'SET_DOMAIN_TAG', host, tag: { label: 'Hapi生产客户端', tone: 'medium' } });
-  assert.equal(h.refresh({ id: 5, windowId: 1, index: 1, url }).domainTag.label, 'Hapi生产客户端');
+  await h.message({ type: 'IMPORT_STATE', payload: { domainTagging: legacy } });
+  assert.equal(h.refresh({ id: 5, windowId: 1, index: 1, url }).autoTag.label, 'Hapi生产客户端');
   const exported = await h.message({ type: 'EXPORT_STATE' });
-  assert.deepEqual(plain(exported.data.domainTagging), { hosts: {
-    [host]: { tag: { label: 'Hapi生产客户端', tone: 'medium' } },
-  } });
-  assert.equal(saved[api.STORAGE_KEY].domainTagging.hosts[host].tag.label, 'Hapi生产客户端');
-  await h.message({ type: 'IMPORT_STATE', payload: { domainTagging: { enabled: true, hosts: {
-    'example.com': { visits: [], lastVisitedAt: 0, ignored: true },
-    [host]: { tag: { label: '导入的标签', tone: 'soft' }, visits: [now], lastVisitedAt: now },
-  } } } });
-  assert.deepEqual(plain(h.state.domainTagging), { hosts: {
+  assert.equal(exported.data.domainTagging, undefined);
+  assert.equal(exported.data.settings.tagRules[0].urlPattern, host);
+  assert.equal(saved[api.STORAGE_KEY].settings.tagRules[0].name, 'Hapi生产客户端');
+  const originalId = h.state.settings.tagRules[0].id;
+  await h.message({ type: 'IMPORT_STATE', payload: { domainTagging: { hosts: {
     [host]: { tag: { label: '导入的标签', tone: 'soft' } },
-  } });
-  assert.equal(h.state.tabs[1].domainTag.label, '导入的标签');
-  await h.message({ type: 'SET_DOMAIN_TAG', host, tag: null });
-  assert.equal(h.state.tabs[1].domainTag, null);
+  } } } });
+  assert.equal(h.state.settings.tagRules.filter(r => r.matchMode === 'host').length, 1);
+  assert.equal(h.state.tabs[1].autoTag.label, '导入的标签');
+  assert.equal(h.state.tabs[1].autoTag.ruleId, originalId);
+  await h.message({ type: 'UPDATE_SETTINGS', settings: { ...h.state.settings, tagRules: h.state.settings.tagRules.slice(1) } });
+  assert.equal(h.state.tabs[1].autoTag, null);
 });

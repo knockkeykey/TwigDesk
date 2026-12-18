@@ -1991,8 +1991,10 @@ test('sedentary timer keeps its deadline on worker restart, but backup and snaps
 test('manual tag, emoji, position pin and domain tag updates persist independently across navigation and worker boot', async () => {
   const env = setup({ tabs: [live(11, 'https://one.example/', 0, -1)] });
   const tag = { label: 'manual', tone: 'soft' };
-  await successful(env, 'SET_DOMAIN_TAG', { host: 'one.example', tag: { label: 'one', tone: 'deep' } });
-  await successful(env, 'SET_DOMAIN_TAG', { host: 'two.example', tag: { label: 'two', tone: 'subtle' } });
+  await successful(env, 'IMPORT_STATE', { payload: { domainTagging: { hosts: {
+    'one.example': { tag: { label: 'one', tone: 'deep' } },
+    'two.example': { tag: { label: 'two', tone: 'subtle' } },
+  } } } });
   await successful(env, 'SET_TAB_TAG', { tabId: 11, tag });
   await successful(env, 'SET_TAB_EMOJI', { tabId: 11, emoji: 'pushpin' });
   await successful(env, 'SET_TAB_POSITION_PINNED', { tabId: 11, pinned: true });
@@ -2004,20 +2006,22 @@ test('manual tag, emoji, position pin and domain tag updates persist independent
   await restarted.h.initialize();
   const tab = restarted.h.state.tabs[11];
   assert.deepEqual(copy(tab.manualTag), tag);
-  assert.equal(tab.domainTag.label, 'two');
+  assert.equal(tab.autoTag.label, 'two');
   assert.equal(tab.tagEmoji, 'pushpin');
   assert.equal(tab.positionPinned, true);
   await successful(restarted, 'SET_TAB_TAG', { tabId: 11, tag: null });
   await successful(restarted, 'SET_TAB_EMOJI', { tabId: 11, emoji: null });
   await successful(restarted, 'SET_TAB_POSITION_PINNED', { tabId: 11, pinned: false });
-  await successful(restarted, 'SET_DOMAIN_TAG', { host: 'two.example', tag: null });
+  const settings = restarted.h.state.settings;
+  await successful(restarted, 'UPDATE_SETTINGS', { settings: { ...settings,
+    tagRules: settings.tagRules.filter(rule => rule.urlPattern !== 'two.example') } });
   const after = restarted.storage.tabspace_state_v1.tabs[11];
   assert.equal(after.manualTag, null);
-  assert.equal(after.domainTag, null);
+  assert.equal(after.autoTag, null);
   assert.equal(after.tagEmoji, null);
   assert.equal(Boolean(after.positionPinned), false);
   assert.equal(after.url, env.browser.tabs[0].url);
-  assert.equal(restarted.storage.tabspace_state_v1.domainTagging.hosts['one.example'].tag.label, 'one');
+  assert.equal(restarted.storage.tabspace_state_v1.settings.tagRules[0].name, 'one');
 });
 
 test('imported settings reapply tag rules to live tabs without changing titles, pins or manual tags', async () => {
@@ -2176,7 +2180,8 @@ test('restored batches preserve interleaved panel order and global settings are 
   const settingsOnly = await env.h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: snapshot.id, workspaceIds: [], restoreSettings: true });
   assert.equal(settingsOnly.ok, true); assert.equal(env.h.state.workspaces.length, count);
   assert.equal(env.h.state.settings.theme, 'dark'); assert.equal(env.h.state.settings.deepseekApiKey, 'live-secret');
-  assert.equal(env.h.state.domainTagging.hosts['example.test'].tag.label, '历史标签');
+  assert.equal(env.h.state.settings.tagRules[0].name, '历史标签');
+  assert.equal(env.h.state.settings.tagRules[0].protectFromCleanup, true);
 });
 
 test('restoring the same request after a worker restart resumes its existing batch without duplicate copies', async () => {

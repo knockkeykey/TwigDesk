@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 /** Keep tab popovers inside the viewport, including deeply indented rows. */
 export const TabPopover: React.FC<{
   anchor: HTMLElement;
+  // A context menu is positioned against a row, but only its More button toggles it.
+  trigger?: HTMLElement | null;
   className?: string;
   role: 'menu' | 'dialog' | 'tooltip';
   label: string;
@@ -14,7 +16,7 @@ export const TabPopover: React.FC<{
   onMouseEnter?: React.MouseEventHandler<HTMLDivElement>;
   onMouseLeave?: React.MouseEventHandler<HTMLDivElement>;
   children: React.ReactNode;
-}> = ({ anchor, className = '', role, label, autoFocus = true, actionMenu = false, extraShortcuts, onClose, onMouseEnter, onMouseLeave, children }) => {
+}> = ({ anchor, trigger = anchor, className = '', role, label, autoFocus = true, actionMenu = false, extraShortcuts, onClose, onMouseEnter, onMouseLeave, children }) => {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -64,7 +66,11 @@ export const TabPopover: React.FC<{
     const closeOtherMenu = () => onClose();
     document.dispatchEvent(new Event('tabspace-menu-open'));
     document.addEventListener('tabspace-menu-open', closeOtherMenu);
-    return () => document.removeEventListener('tabspace-menu-open', closeOtherMenu);
+    window.addEventListener('blur', onClose);
+    return () => {
+      document.removeEventListener('tabspace-menu-open', closeOtherMenu);
+      window.removeEventListener('blur', onClose);
+    };
   }, [actionMenu, onClose]);
 
   useEffect(() => {
@@ -107,11 +113,11 @@ export const TabPopover: React.FC<{
 
   useEffect(() => {
     const dismiss = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose();
+      if (!ref.current?.contains(e.target as Node) && !trigger?.contains(e.target as Node)) onClose();
     };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [anchor, onClose]);
+    document.addEventListener('pointerdown', dismiss, actionMenu);
+    return () => document.removeEventListener('pointerdown', dismiss, actionMenu);
+  }, [trigger, actionMenu, onClose]);
 
   return createPortal(
     <div
@@ -124,7 +130,7 @@ export const TabPopover: React.FC<{
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget) && !anchor.contains(e.relatedTarget as Node | null)) onClose();
+        if (!e.currentTarget.contains(e.relatedTarget) && !trigger?.contains(e.relatedTarget as Node | null)) onClose();
       }}
       onKeyDown={(e) => {
         e.stopPropagation();

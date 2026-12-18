@@ -4,6 +4,7 @@ import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { collectSubtreeIds, newSiblingOrder, placeNewSibling, removeTabFromTree } from '../shared/tree';
 import { planSmartOrganize } from '../shared/smartOrganize';
+import { replaceTreeSlot, replaceWithVirtualTab } from '../shared/virtualTabs';
 import { applyHistoryEntry, createHistoryEntry, HISTORY_LABELS, historyStatus, recordHistory, type HistoryData } from '../shared/history';
 import { pinnedLayoutChanged, tabProtectionError, TAB_PINNED_ERROR } from '../shared/tabProtection';
 import { normalizeTagEmojiId, pushRecentTagEmoji } from '../shared/tagEmojis';
@@ -30,7 +31,6 @@ import {
   sanitizeSedentaryConfig,
 } from '../shared/widgets';
 import { DEMO_ICONS } from './demoIcons';
-import { refreshDomainTags, setDomainTag } from '../shared/domainTagging';
 import { updateImageStash } from '../shared/imageStash';
 
 const COLORS: WorkspaceColorId[] = ['blue', 'purple', 'teal', 'orange', 'green', 'indigo', 'pink', 'red'];
@@ -66,7 +66,6 @@ export function createDemoRuntime(initialState: AppState,
   const emitState = () => {
     syncWorkspaceExpansion(state, undefined, demoWindows());
     assignTreeColors(state);
-    refreshDomainTags(state);
     state.history = historyStatus(history);
     emit({ type: 'STATE_UPDATED', state: cloneState(state) });
   };
@@ -104,11 +103,6 @@ export function createDemoRuntime(initialState: AppState,
         state.settings.ungroupedAppearance = { ...state.settings.ungroupedAppearance, ...msg.patch };
         emitState();
         return { ok: true } as T;
-      }
-      case 'SET_DOMAIN_TAG': {
-        const ok = setDomainTag(state, msg.host, msg.tag);
-        if (ok) emitState();
-        return { ok } as T;
       }
       case 'UNDO':
       case 'REDO': {
@@ -268,6 +262,25 @@ export function createDemoRuntime(initialState: AppState,
         return { ok: true } as T;
       }
 
+      case 'REPLACE_WITH_NEW_TAB': {
+        const source = state.tabs[msg.tabId];
+        if (!source?.virtual) return { ok: false } as T;
+        const node = replaceTreeSlot(state, source, {
+          ...source, tabId: nextTabId++, virtual: undefined, title: '新标签页', url: 'chrome://newtab/', active: true,
+        });
+        for (const tab of Object.values(state.tabs)) {
+          if (tab.windowId === node.windowId && tab !== node) tab.active = false;
+        }
+        emitState();
+        return { ok: true, tabId: node.tabId } as T;
+      }
+      case 'REPLACE_WITH_VIRTUAL_TAB': {
+        const source = state.tabs[msg.tabId];
+        if (!source || source.virtual) return { ok: false } as T;
+        const node = replaceWithVirtualTab(state, source, msg.title);
+        emitState();
+        return { ok: true, tabId: node.tabId } as T;
+      }
       case 'CLOSE_TAB': {
         const ids = msg.includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
         for (const id of ids) {

@@ -226,7 +226,7 @@ try {
   });
   await scenario('D04', 'noopener links respect the saved child placement switch', 'settings + page pointer', async () => {
     const options = await browser.page('options.html');
-    const toggle = '[role="switch"][aria-label="新子标签紧跟父标签"]';
+    const toggle = '[role="switch"][aria-label="新子标签页排在首位"]';
     const checked = value => options.run((sel, expected) =>
       document.querySelector(sel)?.getAttribute('aria-checked') === String(expected), toggle, value).catch(() => false);
     await until(() => checked(true), 'new children first by default');

@@ -275,7 +275,7 @@ export class TitleService {
     }
     const total = realTabCount(Object.values(state.tabs));
     const points = this.points.map(({ data, ...summary }) => summary);
-    return { points, config, rows, decided, error: this.storageError || error || (config.enabled && !this.apiKey ? '请配置 DeepSeek API Key' : ''),
+    return { points, config, rows, decided, error: this.storageError || error || (config.enabled && !this.apiKey ? '请配置 AI API Key' : ''),
       usage, progress, pending, total, excluded: total - this.pages.size, cached: this.records.size,
       bytes: this.recordBytes };
   }

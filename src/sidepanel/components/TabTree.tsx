@@ -13,6 +13,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Replace,
   Smile,
   SmilePlus,
   Tag,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { positionLockedTabIds, TAB_PINNED_ERROR } from '../../shared/tabProtection';
 import { usePresence } from '../../shared/motion';
+import { isTrackableUrl } from '../../shared/url';
 import { pageIdentity } from '../../shared/tabTitles';
 import { sendMessage } from '../../shared/runtime';
 import { TabFavicon } from '../../shared/TabFavicon';
@@ -34,7 +36,6 @@ import { TabDetails, copyUrlToClipboard } from './TabDetails';
 import { TabPopover } from './TabPopover';
 import { TagEmojiIcon, TagEmojiPickerPanel } from './TagEmojiPicker';
 import { treeLayoutKey, useTreeRemovalMotion } from './useTreeRemovalMotion';
-import '../../shared/domainTagging.css';
 
 // Share the rendered geometry with all drag hit areas and insertion indicators.
 const DEFAULT_INDENT_STEP = 10;
@@ -194,7 +195,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   }, [cancelCloseDetails]);
   useEffect(() => cancelCloseDetails, [cancelCloseDetails]);
   const [editingTitle, setEditingTitle] = useState<{ id: number; identity: string }>();
-  const { settings: colors, search, titles, titleView, runTitle, counts } = React.useContext(TreeColorContext);
+  const { settings: colors, originRailEnabled, search, titles, titleView, runTitle, counts } = React.useContext(TreeColorContext);
   const [colorPickerTabId, setColorPickerTabId] = useState<number | null>(null);
 
   const [selected, setSelected] = useState<number[]>([]);
@@ -299,6 +300,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
   // Measure actual visible rows: collapsed subtrees and dividers can sit between siblings.
   useLayoutEffect(() => {
+    if (!originRailEnabled) {
+      setOriginGroups(previous => previous.length ? [] : previous);
+      return;
+    }
     const tree = treeRef.current;
     if (!tree) return;
     const measure = () => {
@@ -384,7 +389,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
       observer.disconnect();
       tree.removeEventListener('tree-motion-end', measure);
     };
-  }, [items, rows, forceExpanded, indentStep, dragLayout]);
+  }, [originRailEnabled, items, rows, forceExpanded, indentStep, dragLayout]);
 
   useTreeRemovalMotion(treeRef, effectiveRows, structure, indentStep, motionEnabled, dragLayout);
 
@@ -786,7 +791,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const isPickingColor = canSetTreeColor && colorPickerTabId === node.tabId;
     const previewLabel = tagInput.trim();
     const rawDisplayedTag = isEditingTag
-      ? (previewLabel ? { label: previewLabel, tone: tagTone } : node.domainTag ?? node.autoTag)
+      ? (previewLabel ? { label: previewLabel, tone: tagTone } : node.autoTag)
       : tag;
     const normalizedWorkspaceName = workspaceName?.trim().toLowerCase() ?? '';
     const displayedTag = !isEditingTag && rawDisplayedTag && normalizedWorkspaceName &&
@@ -854,6 +859,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
         style={color ? { '--tree-accent': color.accent, '--tree-tint': color.tint } as React.CSSProperties : undefined}>
         <div
           id={`tab-row-${node.tabId}`}
+          data-webpage={isTrackableUrl(node.url) || undefined}
           data-tree-motion={`tab:${node.tabId}`}
           className={[
             'tab-row',
@@ -1070,12 +1076,12 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 title="更多操作"
                 aria-label="更多操作"
                 aria-haspopup="menu"
-                aria-expanded={isMenuOpen && menu.source === 'more'}
+                aria-expanded={isMenuOpen}
                 onClick={(e) => {
                   setPopoverAnchor(e.currentTarget);
                   setEditingTagTabId(null);
                   setEmojiPickerTabId(null);
-                  setMenu(current => current?.tabId === node.tabId && current.source === 'more'
+                  setMenu(current => current?.tabId === node.tabId
                     ? null : { tabId: node.tabId, source: 'more' });
                 }}
               >
@@ -1117,6 +1123,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
           {isMenuOpen && popoverAnchor && (
             <TabPopover anchor={popoverAnchor} role="menu" label="标签页操作"
+              trigger={menu.source === 'context' ? popoverAnchor.querySelector<HTMLElement>('[aria-haspopup="menu"]') : popoverAnchor}
               actionMenu onClose={closeMenu}
               extraShortcuts={menu.source === 'more' ? { E: () => openEmojiPicker(node.tabId, popoverAnchor) } : undefined}>
               {(node.virtual ? ['C', 'S'] : ['S', 'C']).map(key => {
@@ -1136,6 +1143,24 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 <button className="popover-item" role="menuitem" disabled={group.some(id => lockedTabIds.has(id))}
                   onClick={beginVirtual}>
                   <RectangleHorizontal size={13} />在上方插入虚拟父标签页{group.length > 1 && `（${group.length} 项）`}
+                </button>
+              )}
+              {group.length === 1 && (
+                <button className="popover-item" role="menuitem" disabled={isPositionLocked}
+                  title={isPositionLocked ? TAB_PINNED_ERROR : node.virtual
+                    ? '在原位置打开新标签页，保留子标签页' : '关闭当前网页，保留标题、位置和子标签页'}
+                  onClick={async () => {
+                    closeMenu();
+                    closeDetails();
+                    setSelected([]);
+                    try {
+                      const result = await sendMessage<{ ok: boolean; error?: string }>(node.virtual
+                        ? { type: 'REPLACE_WITH_NEW_TAB', tabId: node.tabId }
+                        : { type: 'REPLACE_WITH_VIRTUAL_TAB', tabId: node.tabId, title: displayTitle });
+                      if (!result?.ok) onShowToast(result?.error || '替换失败，请检查标签页是否仍然存在');
+                    } catch { onShowToast('未收到替换结果，请检查标签页状态'); }
+                  }}>
+                  <Replace size={13} />{node.virtual ? '替换为新标签页' : '替换为虚拟标签页'}
                 </button>
               )}
               {!node.virtual && <button className="popover-item" role="menuitem" aria-keyshortcuts="D" onClick={() => {
@@ -1230,7 +1255,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 setTagEditorEmojiOpen(false);
               }}
             >
-              {node.domainTag && <p className="domain-tag-hint">此页沿用域名标签「{node.domainTag.label}」。这里仅修改当前标签页；域名标签可在设置中管理。</p>}
+              {node.autoTag && <p className="tag-rule-hint">这里仅修改当前页。清空名称后将按标签规则重新匹配。</p>}
               <div className="tag-input-row">
                 <button
                   type="button"
@@ -1354,7 +1379,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHoverTarget(null);
       }}
     >
-      <svg className="tab-origin-links" aria-hidden="true">
+      {originRailEnabled && <svg className="tab-origin-links" aria-hidden="true">
         {orderedOriginGroups.map(group => {
           const isHighlighted = activeOrigins.has(group.sourceId);
           const isDimmed = activeOrigins.size > 0 && !isHighlighted;
@@ -1384,7 +1409,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
             </g>
           );
         })}
-      </svg>
+      </svg>}
       {effectiveRows.map((row, index) =>
         row.kind === 'divider' ? renderDivider(row.divider) : renderBranch(row.item, [], effectiveRows[index - 1])
       )}

@@ -90,7 +90,7 @@ A separate local IndexedDB holds preferences, page fingerprints, titles, locks, 
 | 权限 / Permission | 用途 / Use |
 | --- | --- |
 | `tabs`, `tabGroups` | 读取标签信息，管理标签、窗口中的标签关系及分组，进行去重与标签页恢复。Read and manage tabs and tab groups for workspace organization, deduplication, and restoration. |
-| `webNavigation` | 区分主动打开网页与刷新、恢复、前进后退、自动跳转，用于本机常用域名标签提醒。Distinguish deliberate page visits from reloads, restoration, history traversal, and automatic redirects for local frequent-domain tagging reminders. |
+| `webNavigation` | 识别新标签页的来源页，在本机建立父子关系。Identify which tab opened a new page to organize parent and child tabs locally. |
 | `sidePanel` | 显示侧边栏工作区。Display the workspace side panel. |
 | `storage` | 保存本机配置、工作区数据和你填写的 DeepSeek API Key。Store local settings, workspace data, and your DeepSeek API key. |
 | `sessions` | 识别和恢复最近关闭的标签页，衔接工作区树形关系与分类。Identify and restore recently closed tabs and reconnect workspace hierarchy and categories. |

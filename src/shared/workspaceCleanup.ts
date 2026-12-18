@@ -91,31 +91,31 @@ function isSearchResultTab(tab: TabNode): string | null {
   return null;
 }
 
-function tabKeepPriority(tab: TabNode, parentIds: Set<number>): number {
+function tabKeepPriority(tab: TabNode, parentIds: Set<number>, tagged: Set<number>): number {
   let score = 0;
   if (tab.active) score += 1000;
   if (tab.positionPinned) score += 800;
   if (tab.audible) score += 500;
-  if (tab.manualTag || tab.domainTag || tab.tagEmoji) score += 200;
+  if (tagged.has(tab.tabId)) score += 200;
   if (parentIds.has(tab.tabId)) score += 100;
   return score;
 }
 
-function getProtectReasons(tab: TabNode, parentIds: Set<number>): CleanupProtectReason[] {
+function getProtectReasons(tab: TabNode, parentIds: Set<number>, tagged: Set<number>): CleanupProtectReason[] {
   const reasons: CleanupProtectReason[] = [];
   if (tab.active) reasons.push('active');
   if (tab.audible) reasons.push('audible');
   if (tab.positionPinned) reasons.push('pinned');
-  if (tab.manualTag || tab.domainTag || tab.tagEmoji) reasons.push('tagged');
+  if (tagged.has(tab.tabId)) reasons.push('tagged');
   if (parentIds.has(tab.tabId)) reasons.push('parent');
   return reasons;
 }
 
-function describeDuplicateReason(kept: TabNode, parentIds: Set<number>): string {
+function describeDuplicateReason(kept: TabNode, parentIds: Set<number>, tagged: Set<number>): string {
   if (kept.active) return '保留当前浏览';
   if (kept.positionPinned) return '保留已固定';
   if (kept.audible) return '保留播放中';
-  if (kept.manualTag || kept.domainTag || kept.tagEmoji) return '保留已打标';
+  if (tagged.has(kept.tabId)) return '保留已打标';
   if (parentIds.has(kept.tabId)) return '保留含子标签';
   return '保留最近访问';
 }
@@ -128,14 +128,19 @@ export function planWorkspaceCleanup(
   workspaceId: string | null,
   workspaceTabs: TabNode[],
   settings: Pick<Settings, 'cleanupStaleDays' | 'dedupNormalizeUrl'> &
-    Partial<Pick<Settings, 'cleanupNormalizeUrl'>>,
+    Partial<Pick<Settings, 'cleanupNormalizeUrl' | 'tagRules'>>,
   now = Date.now(),
 ): WorkspaceCleanupPlan {
   const staleDays = Math.max(1, settings.cleanupStaleDays || 7);
   const staleMs = staleDays * 86_400_000;
 
+  const protectedRules = new Set(settings.tagRules?.filter(r => r.enabled && r.protectFromCleanup).map(r => r.id));
+  const tagged = new Set<number>();
   const parentIds = new Set<number>();
   for (const tab of workspaceTabs) {
+    if (tab.manualTag || tab.tagEmoji || (tab.autoTag?.ruleId && protectedRules.has(tab.autoTag.ruleId))) {
+      tagged.add(tab.tabId);
+    }
     if (tab.parentTabId !== null) {
       parentIds.add(tab.parentTabId);
     }
@@ -144,7 +149,7 @@ export function planWorkspaceCleanup(
   const protectedIds = new Set<number>();
   const protectedTabs: ProtectedTabInfo[] = [];
   for (const tab of workspaceTabs) {
-    const reasons = getProtectReasons(tab, parentIds);
+    const reasons = getProtectReasons(tab, parentIds, tagged);
     if (reasons.length > 0) {
       protectedIds.add(tab.tabId);
       protectedTabs.push({
@@ -199,14 +204,14 @@ export function planWorkspaceCleanup(
   for (const [canonicalKey, group] of byCanonical.entries()) {
     if (group.length < 2) continue;
     const sorted = [...group].sort((a, b) => {
-      const scoreDiff = tabKeepPriority(b, parentIds) - tabKeepPriority(a, parentIds);
+      const scoreDiff = tabKeepPriority(b, parentIds, tagged) - tabKeepPriority(a, parentIds, tagged);
       if (scoreDiff !== 0) return scoreDiff;
       const accessDiff = (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0);
       if (accessDiff !== 0) return accessDiff;
       return a.order - b.order;
     });
     const kept = sorted[0];
-    const reason = describeDuplicateReason(kept, parentIds);
+    const reason = describeDuplicateReason(kept, parentIds, tagged);
     // Keep sorted[0], suggest closing unprotected duplicates
     for (const dup of sorted.slice(1)) {
       if (protectedIds.has(dup.tabId) || claimedIds.has(dup.tabId)) continue;

@@ -229,7 +229,9 @@ try {
   const { widget } = await ok('CREATE_WIDGET', { widgetType: 'quickLinks', name: 'Links' });
   const { link } = await ok('QUICK_LINK_ADD', { widgetId: widget.id, link: { title: 'Initial link', url: url('link') } });
   await ok('QUICK_LINK_UPDATE', { widgetId: widget.id, linkId: link.id, patch: { title: 'Updated link' } });
-  await ok('SET_DOMAIN_TAG', { host: '127.0.0.1', tag: { label: 'Local fixture', tone: 'subtle' } });
+  await ok('IMPORT_STATE', { payload: { domainTagging: { hosts: {
+    '127.0.0.1': { tag: { label: 'Local fixture', tone: 'subtle' } },
+  } } } });
   await ok('UPDATE_SETTINGS', { settings: { ...(await state()).settings, theme: 'dark' } });
   const imagePath = join(temp, 'fixture.png');
   await writeFile(imagePath, image);
@@ -269,6 +271,10 @@ try {
     panel = await browser.page('sidepanel.html');
     await verifyBuild(candidate);
     const migrated = await state();
+    assert.equal(migrated.settings.tagRules[0].matchMode, 'host');
+    assert.equal(migrated.settings.tagRules[0].urlPattern, '127.0.0.1');
+    assert.equal(migrated.settings.tagRules[0].protectFromCleanup, true);
+    assert.equal(migrated.domainTagging, undefined);
     assert.equal(wsById(migrated, target.id).todosEnabled, true);
     assert.equal(migrated.settings.cleanupUseAi, false);
     assert.deepEqual(migrated.tabs[child].manualTag, marker);
@@ -339,7 +345,7 @@ try {
   assert.deepEqual(await imageBytes(imageId), image);
   assert.equal(restarted.widgets.find(item => item.id === widget.id).links[0].title, 'Updated link');
   assert.equal(restarted.settings.theme, 'dark');
-  assert.equal(restarted.domainTagging.hosts['127.0.0.1'].tag.label, 'Local fixture');
+  assert.equal(restarted.settings.tagRules.find(r => r.matchMode === 'host' && r.urlPattern === '127.0.0.1').name, 'Local fixture');
   assert.ok((await ok('LIST_SNAPSHOTS')).snapshots.some(snapshot => snapshot.reason === 'manual'));
 
   if (upgrade) {
@@ -449,7 +455,7 @@ try {
     browser = undefined;
 
     await launch(freshProfile);
-    const freshOptions = await browser.page('options.html');
+    const freshOptions = await browser.page('options.html#settings/backup');
     const existing = await createTab('existing', null);
     const importSelector = '#backup input[type=file]';
     const bad = join(temp, 'broken.json');
@@ -497,6 +503,10 @@ try {
       return true;
     }), 'snapshot capture button');
     await until(() => textIn(freshOptions, '#snapshots .snapshot-notice', '快照已保存'), 'real snapshot capture');
+    assert.equal(await freshOptions.run(() => document.querySelector('.snapshot-row')?.checkVisibility({ visibilityProperty: true })), false);
+    await freshOptions.run(() => document.querySelector('.snapshot-history-toggle').click());
+    await until(() => freshOptions.run(() => document.querySelector('.snapshot-row button')?.checkVisibility({ visibilityProperty: true }) &&
+      !document.querySelector('#snapshot-history').getAnimations().length), 'snapshot preview button');
     await freshOptions.run(() => document.querySelector('.snapshot-row button').click());
     await until(() => freshOptions.run(name => {
       const dialog = document.querySelector('.snapshot-dialog[open]');

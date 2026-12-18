@@ -175,8 +175,8 @@ export function reconcileAiSections(
 
 export class AiHttpError extends Error {
   constructor(public status: number) {
-    super(status === 401 ? 'DeepSeek API Key 无效或已过期' : status === 402 ? 'DeepSeek 账户余额不足'
-      : status === 429 ? 'DeepSeek 请求过于频繁，请稍后重试' : 'DeepSeek 接口返回 ' + status);
+    super(status === 401 ? 'AI API Key 无效或已过期' : status === 402 ? 'AI 账户余额不足'
+      : status === 429 ? 'AI 请求过于频繁，请稍后重试' : 'AI 接口返回 ' + status);
   }
 }
 
@@ -213,14 +213,14 @@ export async function requestAiPlan(key: string, systemPrompt: string, userPaylo
     const content = data?.choices?.[0]?.message?.content;
     if (content != null && typeof content !== 'string') throw new Error('AI 返回格式无效，请重试');
     if (!content?.trim()) {
-      throw new Error('DeepSeek 未返回有效内容');
+      throw new Error('AI 未返回有效内容');
     }
 
     return content;
   } catch (err) {
     if (err instanceof SyntaxError) throw new Error('AI 返回格式无效，请重试');
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('DeepSeek 请求超时，请稍后重试');
+      throw new Error('AI 请求超时，请稍后重试');
     }
     throw err;
   } finally {
@@ -234,7 +234,7 @@ export async function testDeepSeekConnection(
 ): Promise<{ ok: boolean; error?: string }> {
   const key = apiKey.trim();
   if (!key) {
-    return { ok: false, error: '请先输入 DeepSeek API Key' };
+    return { ok: false, error: '请先输入 AI API Key' };
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);

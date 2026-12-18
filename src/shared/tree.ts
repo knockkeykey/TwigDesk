@@ -51,7 +51,7 @@ export function insertTabInRootOrder(
   tabs: Record<number, TabNode>,
   ws: Workspace,
   tabId: number,
-  referenceTabId: number,
+  referenceTabId: number | null,
   position: 'before' | 'after'
 ): void {
   const order = getNormalizedRootOrder(tabs, ws).filter(
@@ -64,12 +64,14 @@ export function insertTabInRootOrder(
   ws.rootOrder = order;
 }
 
-/** Siblings and copies stay beside their source regardless of the new-child preference. */
+/** A sibling or copy keeps its parent even when appended to the end of that level. */
 export function placeNewSibling(state: AppState, node: TabNode, sourceId: number): void {
-  positionSiblingOrder(state.tabs, node, sourceId, 'after');
+  const adjacent = state.settings.newSiblingAfterCurrent !== false;
+  if (adjacent) positionSiblingOrder(state.tabs, node, sourceId, 'after');
+  else node.order = newSiblingOrder(state.tabs, node);
   if (node.parentTabId !== null || node.workspaceId === null) return;
   const ws = state.workspaces.find(workspace => workspace.id === node.workspaceId);
-  if (ws) insertTabInRootOrder(state.tabs, ws, node.tabId, sourceId, 'after');
+  if (ws) insertTabInRootOrder(state.tabs, ws, node.tabId, adjacent ? sourceId : null, 'after');
 }
 
 /** Only assign a position at creation, so later refreshes respect saved and dragged order. */

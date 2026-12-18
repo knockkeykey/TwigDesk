@@ -71,7 +71,9 @@ try {
   const { workspace } = await send('CREATE_WORKSPACE', { name: '最近访问', color: 'pink' });
   const ids = [];
   for (const name of ['reference', 'design', 'notes']) {
-    const { tabId } = await send('CREATE_WORKSPACE_TAB', { workspaceId: workspace.id });
+    const { tabId } = name === 'notes'
+      ? await send('CREATE_SIBLING_TAB', { sourceTabId: ids[0] })
+      : await send('CREATE_WORKSPACE_TAB', { workspaceId: workspace.id });
     await panel.run((id, url) => chrome.tabs.update(id, { url }), tabId, fixture.url(name));
     await until(() => panel.run(async id => (await chrome.tabs.get(id)).status === 'complete', tabId), name);
     ids.push(tabId);
@@ -219,14 +221,28 @@ try {
   await clickElement(panel, '.sp-window-pill:first-child');
   await expectRanks(c, a);
   await panel.run(id => chrome.windows.remove(id), other.id);
-  const options = await browser.page('options.html');
-  const setting = '[role="switch"][aria-label="最近访问轨迹"]';
+  const options = await browser.page('options.html#appearance');
+  const setting = '[role="switch"][aria-label="右侧访问轨迹"]';
+  const rail = '[role="switch"][aria-label="左侧来源轨道"]';
+  const checkSwitch = async (selector, enabled) => {
+    await until(() => options.run((sel, on) => {
+      const control = document.querySelector(sel);
+      const row = control?.closest('.opt-slider-row');
+      return control?.getAttribute('aria-checked') === String(on) &&
+        row.querySelector('input').disabled === !on && (on || row.querySelector('.opt-reset-btn').disabled);
+    }, selector, enabled), selector + ' enabled=' + enabled);
+  };
+  await checkSwitch(setting, true);
+  await checkSwitch(rail, true);
+  await capture('appearance', options);
   await expectRanks((await panel.run(() => chrome.tabs.getCurrent())).id, c);
   // Keep resize frames running in the fixture while the options tab is active.
   await panel.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   const before = await layout(true);
   await clickElement(options, setting);
   await until(() => panel.run(() => !document.querySelector('.visit-trail')), 'trail disabled');
+  await checkSwitch(setting, false);
+  await checkSwitch(rail, true);
   const after = await layout(false);
   await panel.cdp('Emulation.setFocusEmulationEnabled', { enabled: false });
   assert.deepEqual(before, after, 'trail preserves card, tab, title and control positions and widths');
@@ -234,6 +250,42 @@ try {
     .tabspace_state_v1?.settings.recentVisitRipples === false), 'setting persisted');
   await clickElement(options, setting);
   await expectRanks((await panel.run(() => chrome.tabs.getCurrent())).id, c);
+  const link = `.tab-origin-links g[data-source-tab="${a}"][data-target-tab="${c}"]`;
+  await visible(link);
+  // Chrome can hide the options target after the panel's focus override is removed.
+  await options.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await clickElement(options, 'input[aria-label="左侧来源轨道深浅"]');
+  await until(() => panel.run(() => getComputedStyle(document.querySelector('.origin-track')).opacity === '0.5'), 'rail opacity');
+  await clickElement(options, rail);
+  await checkSwitch(rail, false);
+  await until(() => panel.run(() => !document.querySelector('.tab-origin-links') &&
+    !!document.querySelector('.visit-trail')), 'only visit trail visible');
+  const sourceMouse = type => panel.run((id, type) => {
+    document.getElementById('tab-row-' + id).dispatchEvent(new MouseEvent(type, { bubbles: true }));
+  }, a, type);
+  await sourceMouse('mouseover');
+  await capture('rail-off', options);
+  await clickElement(options, setting);
+  await until(() => panel.run(() => !document.querySelector('.tab-origin-links, .visit-trail')), 'both hidden');
+  assert.equal(await panel.run(() => document.querySelectorAll('.is-origin-related').length), 0);
+  await sourceMouse('mouseout');
+  const previousLoad = await options.run(() => performance.timeOrigin);
+  await options.cdp('Page.reload');
+  await until(() => options.run(start => performance.timeOrigin !== start &&
+    document.readyState === 'complete', previousLoad).catch(() => false), 'options reload');
+  await checkSwitch(rail, false);
+  await checkSwitch(setting, false);
+  await clickElement(options, rail);
+  await visible(link);
+  assert.equal(await panel.run(() => !!document.querySelector('.visit-trail')), false);
+  assert.equal(await panel.run(() => getComputedStyle(document.querySelector('.origin-track')).opacity), '0.5');
+  await sourceMouse('mouseover');
+  await visible(link + '.is-highlighted');
+  await clickElement(options, setting);
+  await visible('.visit-trail');
+  await visible(link);
+  console.log('Passed independent visit and origin switches, reload and retained opacity');
+  await options.cdp('Emulation.setFocusEmulationEnabled', { enabled: false });
   // Also exercise native side-panel geometry while real browser tabs change.
   const windowId = await options.run(async () => (await chrome.windows.getCurrent()).id);
   const opened = await options.cdp('Runtime.evaluate', {

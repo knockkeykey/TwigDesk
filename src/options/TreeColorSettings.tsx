@@ -1,31 +1,44 @@
 import React from 'react';
+import { Droplets, Paintbrush, Rows3, Sparkles, Trees } from 'lucide-react';
 import {
   DEFAULT_TREE_BACKGROUND_OPACITY,
   DEFAULT_TREE_COLORS,
   resolveTreeBackgroundOpacity,
   type TreeColorSettings,
 } from '../shared/treeColors';
+import { SettingRowLead, type IconTint } from './SettingsParts';
 
 export function PercentSliderRow({
+  icon,
+  tint = 'blue',
   label,
   description,
+  toggle,
   value,
   defaultValue,
   onChange,
 }: {
+  icon?: React.ReactNode;
+  tint?: IconTint;
   label: string;
   description: string;
+  toggle?: { enabled: boolean; onChange: (enabled: boolean) => void };
   value: number;
   defaultValue: number;
   onChange: (next: number) => void;
 }) {
-  const isDefault = value === defaultValue;
+  const disabled = toggle?.enabled === false;
+  const sliderLabel = toggle ? `${label}深浅` : label;
   return (
     <div className="opt-row opt-slider-row">
-      <div>
-        <div className="opt-row-title">{label}</div>
-        <div className="opt-row-desc">{description}</div>
-      </div>
+      {icon ? (
+        <SettingRowLead icon={icon} tint={tint} title={label} description={description} />
+      ) : (
+        <div>
+          <div className="opt-row-title">{label}</div>
+          <div className="opt-row-desc">{description}</div>
+        </div>
+      )}
       <div className="opt-slider-control">
         <input
           type="range"
@@ -33,7 +46,8 @@ export function PercentSliderRow({
           max={100}
           step={1}
           value={value}
-          aria-label={label}
+          aria-label={sliderLabel}
+          disabled={disabled}
           className="opt-range"
           onChange={(e) => onChange(Number(e.target.value))}
         />
@@ -41,12 +55,22 @@ export function PercentSliderRow({
         <button
           type="button"
           className="btn-secondary opt-reset-btn"
-          disabled={isDefault}
-          aria-label={`恢复${label}默认值`}
+          disabled={disabled || value === defaultValue}
+          aria-label={`恢复${sliderLabel}默认值`}
           onClick={() => onChange(defaultValue)}
         >
           恢复默认
         </button>
+        {toggle && (
+          <button
+            type="button"
+            role="switch"
+            aria-label={label}
+            aria-checked={toggle.enabled}
+            className={`apple-switch ${toggle.enabled ? 'on' : ''}`}
+            onClick={() => toggle.onChange(!toggle.enabled)}
+          />
+        )}
       </div>
     </div>
   );
@@ -58,20 +82,17 @@ export function TreeColorOptions({ value, onChange }: {
 }) {
   const settings = { ...DEFAULT_TREE_COLORS, ...value };
   const backgroundOpacity = resolveTreeBackgroundOpacity(value);
-  const toggle = (key: 'enabled' | 'automatic', label: string, description: string) => (
+  const toggle = (key: 'enabled' | 'automatic', label: string, description: string, icon: React.ReactNode, tint: IconTint) => (
     <div className="opt-row">
-      <div>
-        <div className="opt-row-title">{label}</div>
-        <div className="opt-row-desc">{description}</div>
-      </div>
+      <SettingRowLead icon={icon} tint={tint} title={label} description={description} />
       <button type="button" role="switch" aria-label={label} aria-checked={settings[key]}
         className={`apple-switch ${settings[key] ? 'on' : ''}`}
         onClick={() => onChange({ ...settings, [key]: !settings[key] })} />
     </div>
   );
-  const segments = <K extends 'spacing'>(key: K, label: string, items: [TreeColorSettings[K], string][]) => (
+  const segments = <K extends 'spacing'>(key: K, label: string, description: string, items: [TreeColorSettings[K], string][]) => (
     <div className="opt-row">
-      <div className="opt-row-title">{label}</div>
+      <SettingRowLead icon={<Rows3 size={17} />} tint="teal" title={label} description={description} />
       <div className="theme-segmented" role="group" aria-label={label}>
         {items.map(([id, text]) => (
           <button type="button" key={id} aria-pressed={settings[key] === id}
@@ -83,14 +104,19 @@ export function TreeColorOptions({ value, onChange }: {
   );
   return (
     <section className="opt-section" id="tree-colors">
-      <h2 className="opt-section-title-lg">树颜色</h2>
+      <h2 className="opt-section-title-lg">
+        <Trees size={16} aria-hidden="true" />
+        标签树配色
+      </h2>
       <div className="opt-card">
-        {toggle('enabled', '显示树颜色', '有父子关系的标签页才显示底色。右键点击树中任一标签页，可修改整棵树的颜色。')}
+        {toggle('enabled', '显示树颜色', '只有带子页面的标签树才上色；右键任意一页就能换整棵树的颜色。', <Paintbrush size={17} />, 'green')}
         {settings.enabled && <>
-          {toggle('automatic', '自动分配颜色', '为有子页面的标签树分配颜色，保留手动设置。')}
+          {toggle('automatic', '自动分配颜色', '新建标签树时自动配色，不会覆盖你手动选过的颜色。', <Sparkles size={17} />, 'purple')}
           <PercentSliderRow
+            icon={<Droplets size={17} />}
+            tint="blue"
             label="底色浓度"
-            description="调节整棵树的底色深浅（0% 为无底色，默认 33%）"
+            description="调淡或调深整棵树的背景色（0% 为透明，默认 33%）。"
             value={backgroundOpacity}
             defaultValue={DEFAULT_TREE_BACKGROUND_OPACITY}
             onChange={(next) =>
@@ -101,7 +127,7 @@ export function TreeColorOptions({ value, onChange }: {
               })
             }
           />
-          {segments('spacing', '树间距', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
+          {segments('spacing', '树间距', '调整相邻标签树之间的留白大小。', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
         </>}
       </div>
     </section>

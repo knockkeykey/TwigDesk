@@ -1,0 +1,235 @@
+.quests {
+  --quest-blue: color-mix(in srgb, var(--accent-system) 74%, var(--text-primary));
+  --quest-green: color-mix(in srgb, #11a777 73%, var(--text-primary));
+  --quest-muted: color-mix(in srgb, var(--text-secondary) 86%, var(--text-primary));
+  display: grid;
+  gap: 22px;
+}
+.quest-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: linear-gradient(110deg, color-mix(in srgb, #669fff 9%, var(--bg-surface)),
+    color-mix(in srgb, #7bcaff 38%, var(--bg-surface)));
+  box-shadow: var(--shadow-sm);
+}
+.quest-garden {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(52%, 420px);
+  mask-image: linear-gradient(to right, transparent, #000 27%);
+  z-index: -1;
+}
+.quest-hills { opacity: .89; }
+:root[data-theme="dark"] .quest-hills { opacity: .48; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .quest-hills { opacity: .48; }
+}
+.quest-summary { padding: 30px 32px 32px; width: 60%; }
+.quest-rank, .quest-progress, .quest-done, .quest-chapter h3, .quest-chapter h3 span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.quest-rank { color: var(--quest-blue); }
+.quest-summary h2 { font-size: 26px; letter-spacing: -.03em; margin: 7px 0 4px; }
+.quest-summary p, .quest-text p { color: var(--quest-muted); line-height: 1.6; }
+.quest-progress { position: relative; margin-top: 21px; font-size: 14px; white-space: nowrap; }
+.quest-progress [role="progressbar"] { display: flex; gap: 4px; width: min(310px, 74%); margin-right: 8px; }
+.quest-progress i {
+  flex: 1;
+  height: 9px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--quest-blue) 14%, transparent);
+  transition: background-color 480ms ease-in-out;
+}
+.quest-progress .earned { background: var(--accent-system); }
+.quest-chapter h3 { font-size: 16px; margin: 0 4px 10px; gap: 10px; }
+.quest-chapter h3 span, .quest-chapter small {
+  font-size: 12px;
+  color: var(--quest-muted);
+  font-weight: 500;
+}
+.quest-chapter h3 span { margin-left: auto; }
+.quest-chapter h3 svg { color: #d59720; }
+.quest-chapter ul { background: var(--bg-surface); border-radius: var(--radius-card); box-shadow: var(--shadow-sm); padding: 0 22px; }
+.quest-chapter ul > li {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  gap: 15px;
+  align-items: center;
+  padding: 16px 0;
+}
+.quest-chapter ul > li + li { border-top: 1px solid var(--border-hairline); }
+.quest-text h4 { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
+.quest-icon {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.quest-icon svg { fill: color-mix(in srgb, currentColor 12%, transparent); }
+.quest-link { display: inline-flex; align-items: center; gap: 3px; color: var(--quest-blue); }
+.quest-link:hover { text-decoration: underline; }
+.quest-action, .quest-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 94px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.quest-action {
+  border-radius: 9px;
+  padding: 8px 12px;
+  text-decoration: none;
+  background: color-mix(in srgb, var(--accent-system) 9%, transparent);
+  color: var(--quest-blue);
+  transition: background-color var(--motion-normal) ease-in-out;
+}
+.quest-action:hover { background: color-mix(in srgb, var(--accent-system) 16%, transparent); }
+.quest-action[data-next="true"] { background: #076ddd; color: white; }
+.quest-action[data-next="true"]:hover { background: #035bc4; }
+.quest-text .quest-tip { display: block; color: var(--quest-blue); margin-top: 4px; }
+.quest-text [role="alert"] { color: var(--danger-system); }
+.quest-done { color: var(--quest-green); }
+.quest-steps {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 9px 0 1px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--quest-muted);
+}
+.quest-steps li { display: inline-flex; align-items: center; gap: 7px; }
+.quest-steps li + li::before {
+  content: '';
+  width: 14px;
+  height: 1px;
+  margin-right: 3px;
+  background: var(--border-strong);
+}
+.quest-steps span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.quest-steps [data-past="true"] { color: var(--quest-green); }
+.quest-steps [aria-current] { color: var(--quest-blue); font-weight: 600; }
+.quest-steps [aria-current] span { background: #076ddd; color: white; }
+.quest-stop { background: var(--bg-canvas); color: var(--quest-muted); }
+@media (max-width: 760px) {
+  .quest-steps { flex-direction: column; align-items: flex-start; }
+  .quest-steps li + li::before { display: none; }
+}
+/* The active node breathes in time with Driver's instruction indicator. */
+.quest-steps [aria-current] span::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--accent-system);
+  border-radius: inherit;
+  opacity: .3;
+}
+.quest-steps li + li:is([data-past="true"], [aria-current])::before { background: var(--quest-green); }
+@media (prefers-reduced-motion: no-preference) {
+  .quest-steps [aria-current] span::after { animation: quest-ripple 1.6s ease-in-out infinite; }
+  .quest-steps span { transition: transform var(--motion-spatial) var(--ease-out); }
+  .quest-steps [aria-current] span { transform: scale(1.1); }
+  .quest-steps svg { animation: quest-check var(--motion-spatial) var(--ease-out); }
+  .quest-steps li + li:is([data-past="true"], [aria-current])::before {
+    transform-origin: left;
+    animation: quest-connect var(--motion-spatial) var(--ease-in-out);
+  }
+  @keyframes quest-ripple {
+    from { transform: scale(.94); opacity: .55; }
+    80%, to { transform: scale(1.32); opacity: 0; }
+  }
+  @keyframes quest-connect { from { transform: scaleX(.12); opacity: .3; } }
+  @keyframes quest-check {
+    from { opacity: 0; transform: scale(.9); }
+    65% { transform: scale(1.22); }
+  }
+  .quest-done svg { animation: quest-pop 500ms ease-in-out; }
+  @keyframes quest-pop { 45% { transform: scale(1.25); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quest-progress i, .quest-action { transition: none; }
+}
+@media (max-width: 760px) {
+  .quest-summary { padding: 20px; }
+  .quest-summary h2 { font-size: 22px; }
+  .quest-chapter ul { padding: 0 14px; }
+  .quest-chapter ul > li { gap: 10px; }
+}
+@media (max-width: 560px) {
+  .quest-summary { width: 100%; padding: 18px 18px 0; }
+  .quest-garden { width: min(75%, 275px); }
+  .quest-hero { padding-bottom: min(31vw, 120px); }
+  .quest-progress { position: relative; margin-top: 12px; }
+  .quest-chapter ul > li { grid-template-columns: 32px 1fr auto; gap: 7px; }
+  .quest-icon { height: 32px; border-radius: 9px; }
+  .quest-icon svg { width: 18px; }
+  .quest-text { display: contents; }
+  .quest-text h4 { margin: 0; }
+  .quest-text p { grid-column: 1 / -1; }
+  .quest-action, .quest-done { grid-area: 1 / 3; min-width: 0; padding: 7px 9px; }
+  .opt-tabs { gap: 14px; }
+  .opt-tabs button { gap: 4px; font-size: 13px; }
+}
+@media (max-width: 370px) {
+  .opt-tabs button svg { display: none; }
+}
+.quest-return, .quest-return span, .quest-reward:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.quest-return {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent-system) 9%, var(--bg-surface));
+}
+.quest-return a { color: color-mix(in srgb, var(--accent-system) 70%, var(--text-primary)); }
+@media (prefers-reduced-motion: no-preference) {
+  .quest-reward:not(:empty) { animation: quest-reward-in 320ms var(--ease-out); }
+  @keyframes quest-reward-in { from { opacity: 0; translate: 0 10px; } }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quest-burst {
+    position: absolute;
+    bottom: min(6.4vw, 55px);
+    right: min(22.8%, 184px);
+  }
+  .quest-burst i {
+    position: absolute;
+    width: 6px;
+    height: 10px;
+    border-radius: 4px;
+    background: #ffc83a;
+    animation: quest-burst 880ms ease-out both;
+  }
+  .quest-burst i:nth-child(even) { background: #66b0ff; }
+  @keyframes quest-burst {
+    from { opacity: 0; transform: translateY(-28px); }
+    30% { opacity: 1; }
+    to { opacity: 0; transform: translateY(-103px) rotate(135deg); }
+  }
+}

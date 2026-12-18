@@ -36,16 +36,14 @@ export function previewRule(rules: TagRule[], draft: TagRule, tabs: TabNode[], e
       ? '未启用'
       : tab.manualTag
         ? '手动标签'
-        : tab.domainTag
-          ? '域名标签'
-          : priorHit
-            ? '优先匹配「' + priorHit.label + '」'
-            : (ruleNeedsDomCheck(test) && !dom.has(test.id)) ||
-                getCandidateDomRules(url, title, preceding).some(
-                  (r) => !dom.has(r.id) && tab.autoTag?.ruleId !== draft.id,
-                )
-              ? '待核对页面内容'
-              : '';
+        : priorHit
+          ? '优先匹配「' + priorHit.label + '」'
+          : (ruleNeedsDomCheck(test) && !dom.has(test.id)) ||
+              getCandidateDomRules(url, title, preceding).some(
+                (r) => !dom.has(r.id) && tab.autoTag?.ruleId !== draft.id,
+              )
+            ? '待核对页面内容'
+            : '';
     return { tab, reason };
   });
   return { rows, before, conflict };

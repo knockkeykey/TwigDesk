@@ -36,7 +36,10 @@ export function describeTagRule(rule: TagRule): string {
     return '暂不生效，请填写匹配网址或页面文本关键词';
   }
   const pattern = rule.urlPattern?.trim() ?? '';
+  if (rule.matchMode === 'host') return '整个域名（不含子域名）';
   const hasDom = Boolean(rule.domTextPattern?.trim());
+  if (!pattern && hasDom && !rule.titlePattern) return `匹配页面内容「${rule.domTextPattern}」`;
+  if (!pattern && hasDom) return `匹配标题「${rule.titlePattern}」和页面内容「${rule.domTextPattern}」`;
   if (!pattern && !hasDom) return `匹配标题「${rule.titlePattern}」`;
 
   // Use curated plain-Chinese description for unmodified built-in presets
@@ -47,6 +50,7 @@ export function describeTagRule(rule: TagRule): string {
     return PRESET_DESCRIPTIONS[rule.id];
   }
 
+  if (rule.titlePattern) return `匹配网址和标题「${rule.titlePattern}」${hasDom ? '（含页面内容识别）' : ''}`;
   const domains = extractReadableDomains(pattern);
   if (domains.length > 0) {
     const preview =
@@ -65,6 +69,5 @@ export function matchesTagRuleQuery(rule: TagRule, rawQuery: string): boolean {
   if (!q) return true;
   if (rule.name.toLowerCase().includes(q)) return true;
   if (describeTagRule(rule).toLowerCase().includes(q)) return true;
-  if (rule.urlPattern?.toLowerCase().includes(q)) return true;
-  return false;
+  return [rule.urlPattern, rule.titlePattern, rule.domTextPattern, rule.domSelector].some(value => value?.toLowerCase().includes(q));
 }

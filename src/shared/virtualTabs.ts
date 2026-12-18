@@ -2,6 +2,7 @@ import { setUngroupedCollapsed } from './workspaceExpansion';
 import type { AppState, TabNode, WorkspaceRootEntry, WorkspaceTarget } from './types';
 import { buildTabTree, type TreeTabItem, buildWorkspaceRootRows, releaseUngroupedDividers } from './tree';
 import { positionLockedTabIds, TAB_PINNED_ERROR } from './tabProtection';
+import { getEffectiveTag } from './tagEngine';
 
 export type VirtualPlacement =
   | { mode: 'root' }
@@ -38,24 +39,52 @@ function selectedBranches(roots: TreeTabItem[], tabIds: number[]) {
   return pending.size ? [] : branches;
 }
 
+function virtualNode(state: AppState, workspaceId: string | null, windowId: number, title: string): TabNode {
+  return {
+    virtual: true, title: title.trim().slice(0, 150), tabId: newVirtualId(state), workspaceId, windowId,
+    parentTabId: null, order: 0, url: '',
+    active: false, discarded: false, audible: false, muted: false, collapsed: false,
+    openedExternally: false, autoTag: null, manualTag: null,
+  };
+}
+
+// Replace the tree slot without promoting its children or changing their creation source.
+export function replaceWithVirtualTab(state: AppState, source: TabNode, title: string) {
+  return replaceTreeSlot(state, source, virtualNode(state, source.workspaceId, source.windowId, title));
+}
+
+export function replaceTreeSlot(state: AppState, source: TabNode, replacement: TabNode) {
+  const { workspaceId, windowId, parentTabId, order, collapsed, treeColor, autoTreeColor, tagEmoji, ungroupedDividers } = source;
+  const node: TabNode = {
+    ...replacement, workspaceId, windowId, parentTabId, order, collapsed, treeColor, autoTreeColor, tagEmoji, ungroupedDividers,
+    manualTag: getEffectiveTag(source),
+  };
+  const ws = state.workspaces.find(w => w.id === workspaceId);
+  for (const ref of ws?.rootOrder ?? []) {
+    if (ref.kind === 'tab' && ref.tabId === source.tabId) ref.tabId = node.tabId;
+  }
+  const pending = (ws ? ws.recoveryTabs : state.ungroupedRecoveryTabs) ?? [];
+  for (const child of [...Object.values(state.tabs), ...pending]) {
+    if (child.parentTabId === source.tabId) child.parentTabId = node.tabId;
+  }
+  delete state.tabs[source.tabId];
+  state.tabs[node.tabId] = node;
+  return node;
+}
+
 export function createVirtualTab(state: AppState, request: VirtualCreation) {
   const { workspaceId, placement } = request;
   const ws = state.workspaces.find(w => w.id === workspaceId);
   const windowId = request.workspaceId === null ? request.windowId : ws?.windowId;
-  const title = request.title.trim().slice(0, 150);
   if (windowId == null) throw new Error('工作区已不存在');
   const tabs = Object.values(state.tabs).filter(t => t.workspaceId === workspaceId && t.windowId === windowId);
   const rows = buildWorkspaceRootRows(tabs, ws?.dividers, ws?.rootOrder);
   const roots = rows.flatMap(row => row.kind === 'tab' ? [row.item] : []);
   const order = rows.map<WorkspaceRootEntry>(row => row.kind === 'tab'
     ? { kind: 'tab', tabId: row.item.node.tabId } : { kind: 'divider', id: row.divider.id });
-  const tabId = newVirtualId(state);
-  const node: TabNode = {
-    virtual: true, title, tabId, workspaceId, windowId, parentTabId: null,
-    order: Math.max(-1, ...roots.map(r => r.node.order)) + 1, url: '',
-    active: false, discarded: false, audible: false, muted: false, collapsed: false,
-    openedExternally: false, autoTag: null, manualTag: null,
-  };
+  const node = virtualNode(state, workspaceId, windowId, request.title);
+  const { tabId } = node;
+  node.order = Math.max(-1, ...roots.map(r => r.node.order)) + 1;
   const children = placement.mode === 'wrap'
     ? selectedBranches(roots, placement.tabIds).map(item => item.node) : [];
   if (placement.mode !== 'root') {

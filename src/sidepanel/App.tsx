@@ -1,6 +1,9 @@
+import { completeQuest, type ToolbarQuest } from '../shared/quests';
+import { QuestGuide } from './components/QuestGuide';
+import { QuestShortcut } from './components/QuestShortcut';
 import { AiPlanning } from './components/AiPlanning';
 import { expansionLimit, ungroupedKey } from '../shared/workspaceExpansion';
-import { toolbarOrder, type ToolbarAction } from '../shared/toolbar';
+import { DEFAULT_SEARCH_WIDTH, toolbarItems, toolbarLayout, type ToolbarItem } from '../shared/toolbar';
 import { StorageNotice } from '../shared/StorageNotice';
 import { positionLockedTabIds } from '../shared/tabProtection';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -138,13 +141,16 @@ export const App: React.FC<SidePanelAppProps> = ({
   const lastToastRef = useRef<string>('');
   if (toast) lastToastRef.current = toast;
   const toastPresence = usePresence(Boolean(toast), 140);
-  const actions = toolbarOrder(state?.settings.toolbarOrder);
   const toolbarLayoutRef = useRef<HTMLDivElement>(null);
   const playingPresence = usePresence(Object.values(state?.tabs ?? {}).some(tab =>
     (tab.audible && !tab.muted) || (tab.muted && tab.mutedByExtension)), 140);
-  const toolbarSignature = `${actions.join(',')}:${playingPresence.mounted}`;
-  // Measure from the stable header, since the right-aligned toolbar changes
-  // width and position when the audio button mounts or finishes exiting.
+  const searchWidth = state?.settings.toolbarSearchWidth ?? DEFAULT_SEARCH_WIDTH;
+  const searchHidden = state?.settings.toolbarSearchHidden === true;
+  const [temporarySearch, setTemporarySearch] = useState(false);
+  const showSearch = !searchHidden || temporarySearch;
+  const actions = toolbarItems(state?.settings.toolbarOrder, state?.settings.toolbarSearchIndex, !showSearch)
+    .filter(key => key !== 'playing' || playingPresence.mounted);
+  const toolbarSignature = `${actions.join(',')}:${searchWidth}`;
   useFlipList(toolbarLayoutRef, toolbarSignature, {
     itemSelector: '.sp-actions > [data-toolbar-key]',
     keyAttr: 'toolbarKey',
@@ -174,11 +180,20 @@ export const App: React.FC<SidePanelAppProps> = ({
   const locateTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (searchHidden) setSearchQuery('');
+    setTemporarySearch(false);
+  }, [searchHidden]);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
   const historyLock = useRef(false);
   const [historyPending, setHistoryPending] = useState(false);
 
-  const handleHistory = async (type: 'UNDO' | 'REDO') => {
+  const recordToolbar = (id: ToolbarQuest) => {
+    if (demoMode || staticState || isMockRuntimeActive()) return;
+    void completeQuest(id).catch(() => showToast('新手任务进度未能保存，请重试'));
+  };
+
+  const handleHistory = async (type: 'UNDO' | 'REDO', fromToolbar = false) => {
     if (historyLock.current || state?.history?.busy) return;
     const label = type === 'UNDO' ? state?.history?.undoLabel : state?.history?.redoLabel;
     if (!label) return;
@@ -188,7 +203,10 @@ export const App: React.FC<SidePanelAppProps> = ({
       const result = await sendMessage<{ ok: boolean; label?: string; error?: string; reopened?: number; skipped?: number; changed?: boolean }>({ type });
       if (!result?.ok) showToast(result?.error || '恢复未完成，请重试');
       else if (!result.changed) showToast('相关标签已变化，已跳过失效的记录');
-      else showToast(`${type === 'UNDO' ? '已撤回' : '已重做'}：${result.label}${result.reopened ? '（部分页面已重新打开）' : ''}${result.skipped ? '（已保留浏览器中的后续修改）' : ''}`);
+      else {
+        if (fromToolbar) recordToolbar(type === 'UNDO' ? 'undo' : 'redo');
+        showToast(`${type === 'UNDO' ? '已撤回' : '已重做'}：${result.label}${result.reopened ? '（部分页面已重新打开）' : ''}${result.skipped ? '（已保留浏览器中的后续修改）' : ''}`);
+      }
     } catch {
       showToast('恢复未完成，请重试');
     } finally {
@@ -336,8 +354,11 @@ export const App: React.FC<SidePanelAppProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        if (!searchInputRef.current) setTemporarySearch(true);
+        else {
+          searchInputRef.current.focus();
+          searchInputRef.current.select();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -562,6 +583,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const titles = useMemo(() => state ? displayTitles(Object.values(state.tabs), titleView) : undefined, [state, titleView]);
   const treeColors = useMemo(() => ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
+    originRailEnabled: state?.settings.originRailEnabled !== false,
     titles, titleView, runTitle, counts: state ? descendantCounts(Object.values(state.tabs)) : undefined,
     search: isSearching && state ? indexTreeRoots(state.tabs) : undefined,
   }), [isSearching, state, titles, titleView, runTitle]);
@@ -779,11 +801,12 @@ export const App: React.FC<SidePanelAppProps> = ({
     ? `展开最后 ${maxExpanded} 个工作区` : '全部展开工作区';
 
   const handleToggleCollapseAll = async () => {
-    await sendMessage({
+    const result = await sendMessage({
       type: 'SET_ALL_WORKSPACES_COLLAPSED',
       collapsed: hasExpandedSections,
       windowId: viewedWindowId ?? undefined,
     });
+    if (result?.ok) recordToolbar('collapse');
   };
 
   const handleSearchEnter = () => {
@@ -834,6 +857,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     });
     if (res?.ok && res.tabId !== undefined) {
       triggerLocateEffect(res.tabId, res.workspaceId ?? null);
+      recordToolbar('locate');
     }
   };
 
@@ -920,7 +944,9 @@ export const App: React.FC<SidePanelAppProps> = ({
       showToast('演示模式：设置页入口');
       return;
     }
-    chrome.tabs.create({ url: chrome.runtime.getURL(path) });
+    void chrome.tabs.create({ url: chrome.runtime.getURL(path) }).then(() => {
+      if (path === 'options.html') recordToolbar('settings');
+    }).catch(() => showToast('无法打开设置页，请重试'));
   };
 
   const triggerWorkspaceAbsorb = (ids: string[]) => {
@@ -1253,7 +1279,49 @@ export const App: React.FC<SidePanelAppProps> = ({
     );
   }
 
-  const toolbarButtons: Record<ToolbarAction, React.ReactNode> = {
+  const toolbarButtons: Record<ToolbarItem, React.ReactNode> = {
+    search: (
+      <div className="sp-search-bar" data-toolbar-key="search" title="搜索标签页、链接、标签或工作区 (⌘K)">
+        <Search size={13} className="sp-search-icon" />
+        <input
+          ref={searchInputRef}
+          autoFocus={temporarySearch}
+          onBlur={() => {
+            if (temporarySearch && !searchQuery.trim()) setTemporarySearch(false);
+          }}
+          className="sp-search-input"
+          placeholder="搜索…"
+          value={searchQuery}
+          onChange={e => {
+            setSearchQuery(e.target.value);
+            if (e.target.value.trim()) recordToolbar('search');
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              if (searchQuery) {
+                setSearchQuery('');
+              } else {
+                e.currentTarget.blur();
+              }
+            } else if (e.key === 'Enter') {
+              handleSearchEnter();
+            }
+          }}
+        />
+        {searchQuery && (
+          <button
+            className="sp-search-clear"
+            title="清空搜索"
+            onClick={() => {
+              setSearchQuery('');
+              searchInputRef.current?.focus();
+            }}
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+    ),
     undo: (
       <button
         data-toolbar-key="undo"
@@ -1261,7 +1329,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         aria-label={state?.history?.undoLabel ? `撤回：${state.history.undoLabel}` : '撤回'}
         title={state?.history?.undoLabel ? `撤回：${state.history.undoLabel} (⌘Z / Ctrl+Z)` : '暂无可撤回的操作'}
         disabled={!state?.history?.undoLabel || state.history.busy || historyPending}
-        onClick={() => void handleHistory('UNDO')}
+        onClick={() => void handleHistory('UNDO', true)}
       ><Undo2 size={15} /></button>
     ),
     redo: (
@@ -1271,7 +1339,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         aria-label={state?.history?.redoLabel ? `重做：${state.history.redoLabel}` : '重做'}
         title={state?.history?.redoLabel ? `重做：${state.history.redoLabel} (⌘⇧Z / Ctrl+Shift+Z)` : '暂无可重做的操作'}
         disabled={!state?.history?.redoLabel || state.history.busy || historyPending}
-        onClick={() => void handleHistory('REDO')}
+        onClick={() => void handleHistory('REDO', true)}
       ><Redo2 size={15} /></button>
     ),
     collapse: (
@@ -1285,7 +1353,8 @@ export const App: React.FC<SidePanelAppProps> = ({
       </button>
     ),
     playing: (
-      <PlayingTabsButton tabs={state?.tabs} presence={playingPresence} onShowToast={showToast} />
+      <PlayingTabsButton tabs={state?.tabs} presence={playingPresence} onShowToast={showToast}
+        onSuccess={() => recordToolbar('playing')} />
     ),
     locate: (
       <button
@@ -1299,6 +1368,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     ),
     recent: (
       <RecentTabsButton
+        onSuccess={() => recordToolbar('recent')}
         ungroupedName={ungroupedName}
         recentTabIds={currentWindowId === null ? undefined : state?.recentReturnTabs?.[currentWindowId]}
         tabs={state?.tabs}
@@ -1312,7 +1382,10 @@ export const App: React.FC<SidePanelAppProps> = ({
         <button
           className={`icon-btn ${showAddMenu ? 'is-active' : ''}`}
           title="新建标签页、工作区或小组件"
-          onClick={() => setAddMenuOpen((v) => !v)}
+          onClick={() => {
+            if (!showAddMenu) recordToolbar('add');
+            setAddMenuOpen(v => !v);
+          }}
         >
           <Plus size={16} />
         </button>
@@ -1322,7 +1395,7 @@ export const App: React.FC<SidePanelAppProps> = ({
               <Plus size={13} />
               <span>新建标签页</span>
             </button>
-            <button className="popover-item" onClick={handleCreateWorkspace}>
+            <button className="popover-item" data-create="workspace" onClick={handleCreateWorkspace}>
               <FolderPlus size={13} />
               <span>新建工作区</span>
             </button>
@@ -1331,6 +1404,7 @@ export const App: React.FC<SidePanelAppProps> = ({
             {WIDGET_CATALOG.map((item) => (
               <button
                 key={item.type}
+                data-create={item.type}
                 className="popover-item"
                 onClick={() => handleCreateWidget(item.type)}
               >
@@ -1356,51 +1430,11 @@ export const App: React.FC<SidePanelAppProps> = ({
       }}
     >
       <header className="sp-header">
+        {currentWindowId !== null && state && !demoMode && !staticState && !isMockRuntimeActive() &&
+          <QuestGuide windowId={currentWindowId} />}
         <div className="sp-header-row" ref={toolbarLayoutRef}>
-          <div className="sp-search-bar" title="搜索标签页、链接、标签或工作区 (⌘K)">
-            <Search size={13} className="sp-search-icon" />
-            <input
-              ref={searchInputRef}
-              className="sp-search-input"
-              placeholder="搜索…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  if (searchQuery) {
-                    setSearchQuery('');
-                  } else {
-                    e.currentTarget.blur();
-                  }
-                } else if (e.key === 'Enter') {
-                  handleSearchEnter();
-                }
-              }}
-            />
-            {searchQuery && (
-              <button
-                className="sp-search-clear"
-                title="清空搜索"
-                onClick={() => {
-                  setSearchQuery('');
-                  searchInputRef.current?.focus();
-                }}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          <div className="sp-actions">
+          <div className="sp-actions" style={toolbarLayout(actions, searchWidth)}>
             {actions.map(key => <React.Fragment key={key}>{toolbarButtons[key]}</React.Fragment>)}
-            <button
-              className="icon-btn"
-              title="设置"
-              data-toolbar-key="settings"
-              onClick={() => openExtensionPage('options.html')}
-            >
-              <Settings size={15} />
-            </button>
           </div>
         </div>
 
@@ -1521,10 +1555,19 @@ export const App: React.FC<SidePanelAppProps> = ({
 
       <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={Boolean(state?.settings.deepseekApiKey?.trim())}
         settings={() => openExtensionPage('options.html#ai-titles')} />
-      {!demoMode && <button type="button" className="sp-feedback" title="反馈与诊断"
-        onClick={() => openExtensionPage('options.html#feedback')}>
-        <MessageSquarePlus size={14} />反馈与诊断
-      </button>}
+      <footer className="sp-footer">
+        {!demoMode && state && !staticState && !isMockRuntimeActive() && <QuestShortcut state={state} />}
+        {!demoMode && (
+          <button type="button" className="sp-feedback" title="反馈与诊断"
+            onClick={() => openExtensionPage('options.html#feedback')}>
+            <MessageSquarePlus size={14} />反馈与诊断
+          </button>
+        )}
+        <button type="button" className="icon-btn sp-settings" title="设置" aria-label="设置"
+          data-toolbar-key="settings" onClick={() => openExtensionPage('options.html')}>
+          <Settings size={15} />
+        </button>
+      </footer>
       {smartPlan && (
         <SmartOrganizeDialog
           plan={smartPlan}

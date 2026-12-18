@@ -11,7 +11,9 @@
   import { App as Panel } from '/src/sidepanel/App';
   import { App as Options } from '/src/options/App';
   import { createInitialState } from '/src/shared/storage';
-  import { setDomainTag } from '/src/shared/domainTagging';
+  import { mergeDomainRules } from '/src/shared/domainTagging';
+  import { evaluateTagRules } from '/src/shared/tagEngine';
+  import { previewCommands } from '/src/preview/runtime';
   import { createDemoRuntime } from '/src/demo/mockRuntime';
   import { setMockRuntime } from '/src/shared/runtime';
   const host = 'hub.ihapilive.com';
@@ -22,13 +24,15 @@
     parentTabId: null, order: tabId, url: tabId === 1 ? url : `https://${host}/other#/business`,
     title: tabId === 1 ? 'AI 客服' : '另一个业务页面', active: tabId === 1, collapsed: false,
     audible: false, muted: false, discarded: false, autoTag: null, manualTag: null, openedExternally: true }]));
-  setDomainTag(state, host, { label: 'Hapi生产客户端', tone: 'medium' });
+  const hosts = { [host]: { tag: { label: 'Hapi生产客户端', tone: 'medium' } } };
   const options = new URLSearchParams(location.search).get('view') === 'options';
   if (options) {
-    setDomainTag(state, 'saved.example.com', { label: '我的生产后台', tone: 'medium' });
+    hosts['saved.example.com'] = { tag: { label: '我的生产后台', tone: 'medium' } };
   } else document.body.classList.add('panel');
   window.chrome = { windows: { getCurrent: async () => ({ id: 1, incognito: false }) } };
-  const controller = createDemoRuntime(state);
+  state.settings = mergeDomainRules(state.settings, { hosts });
+  for (const tab of Object.values(state.tabs)) tab.autoTag = evaluateTagRules(tab.url, tab.title, state.settings.tagRules);
+  const controller = createDemoRuntime(state, previewCommands());
   window.domainReview = { controller, fail: false, host, messages: [] };
   setMockRuntime({ ...controller.bridge, sendMessage: async message => {
     window.domainReview.messages.push(message);

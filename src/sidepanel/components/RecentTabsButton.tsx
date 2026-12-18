@@ -15,7 +15,8 @@ export const RecentTabsButton: React.FC<{
   workspaces?: Workspace[];
   currentWindowId: number | null;
   onShowToast: (message: string) => void;
-}> = ({ ungroupedName, recentTabIds, tabs, workspaces, currentWindowId, onShowToast }) => {
+  onSuccess: () => void;
+}> = ({ ungroupedName, recentTabIds, tabs, workspaces, currentWindowId, onShowToast, onSuccess }) => {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [pending, setPending] = useState(false);
   const lockRef = useRef(false);
@@ -66,7 +67,8 @@ export const RecentTabsButton: React.FC<{
         windowId: currentWindowId,
         tabId,
       });
-      if (!result?.ok) onShowToast(result?.error || '返回未完成，请重试');
+      if (result?.ok) onSuccess();
+      else onShowToast(result?.error || '返回未完成，请重试');
     } catch {
       onShowToast('返回未完成，请重试');
     } finally {

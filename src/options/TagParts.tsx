@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
-import type { TabNode, TagRule } from '../shared/types';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, ChevronUp, Folder, X } from 'lucide-react';
+import type { Settings, TabNode, TagRule, Workspace } from '../shared/types';
 import { DEFAULT_TAG_RULES } from '../shared/tagEngine';
 
-export function Modal({ children, close, title }: { children: ReactNode; close: () => void; title: string }) {
+export function Modal({ children, close, title, picking }: { children: ReactNode; close: () => void; title: string; picking?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -21,9 +21,15 @@ export function Modal({ children, close, title }: { children: ReactNode; close: 
         close();
       }}
     >
-      <button className="tg-close" aria-label="关闭" onClick={close}>
-        <X size={17} />
-      </button>
+      {picking ? (
+        <button className="tg-collapse tg-link" onClick={close}>
+          <ChevronUp size={16} />收起
+        </button>
+      ) : (
+        <button className="tg-close" aria-label="关闭" onClick={close}>
+          <X size={17} />
+        </button>
+      )}
       {children}
     </dialog>
   );
@@ -78,44 +84,83 @@ export function Pattern({ rule }: { rule: TagRule }) {
 }
 
 export function PagePicker({
-  tabs,
-  onPick,
-  single = false,
+  tabs, workspaces, ungrouped, single, selected, select, onPick,
 }: {
   tabs: TabNode[];
+  workspaces: Workspace[];
+  ungrouped: Settings['ungroupedAppearance'];
+  single: boolean;
+  selected: string[];
+  select: (urls: string[]) => void;
   onPick: (urls: string[]) => void;
-  single?: boolean;
 }) {
+  // null represents ungrouped tabs, undefined shows the workspace list.
+  const [scope, setScope] = useState<string | null>();
   const [query, search] = useState('');
-  const [selected, select] = useState<string[]>([]);
-  const visible = tabs.filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(query.toLowerCase()));
+  const groups = useMemo(() => {
+    const byId = new Map<string | null, TabNode[]>();
+    for (const tab of tabs) {
+      if (!byId.has(tab.workspaceId)) byId.set(tab.workspaceId, []);
+      byId.get(tab.workspaceId)!.push(tab);
+    }
+    return [{ id: null, name: ungrouped?.name || '未分组', color: ungrouped?.color ?? 'blue' }, ...workspaces]
+      .map(({ id, name, color }) => ({ id, name, color, pages: byId.get(id) ?? [] }))
+      .filter((group) => group.pages.length);
+  }, [tabs, workspaces, ungrouped]);
+  const current = groups.find((group) => group.id === scope);
+  const keyword = query.trim().toLowerCase();
+  const visible = current?.pages.filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(keyword));
+  const matching = groups.filter((group) => group.name.toLowerCase().includes(keyword));
+  const placeholder = current ? '搜索标题或网址' : '搜索工作区';
+  function navigate(id?: string | null) {
+    search('');
+    setScope(id);
+  }
   return (
     <div className="tg-picker">
-      <input placeholder="搜索标题或网址" value={query} onChange={(e) => search(e.target.value)} />
-      <div className="tg-pages">
-        {visible.map((t) => (
-          <label key={t.tabId}>
+      <header>
+        {current && (
+          <button className="tg-link" aria-label="返回工作区" onClick={() => navigate()}>
+            <ChevronLeft size={16} />工作区
+          </button>
+        )}
+        <h2 title={current?.name}>{current ? current.name : '选择工作区'}</h2>
+      </header>
+      <input key={placeholder} autoFocus type="text" aria-label={placeholder} placeholder={placeholder}
+        value={query} onChange={(e) => search(e.target.value)} />
+      <div key={current ? 'pages' : 'workspaces'} className="tg-picker-list">
+        {visible ? visible.map((t) => (
+          <label key={t.tabId} title={t.title + '\n' + t.url}>
             <input
               type={single ? 'radio' : 'checkbox'}
-              checked={selected.includes(t.url)}
-              onChange={(e) =>
-                single
-                  ? onPick([t.url])
-                  : select(e.target.checked ? [...selected, t.url] : selected.filter((u) => u !== t.url))
-              }
+              checked={!single && selected.includes(t.url)}
+              onChange={(e) => single ? onPick([t.url])
+                : select(e.target.checked ? [...selected, t.url] : selected.filter((u) => u !== t.url))}
             />
             <span>
-              {t.title}
-              <Address url={new URL(t.url)} />
+              <span>{t.title || new URL(t.url).host}</span>
+              <small>{t.url}</small>
             </span>
           </label>
+        )) : matching.map(({ id, name, color, pages }) => (
+          <button key={id ?? 'ungrouped'} data-ws-color={color} onClick={() => navigate(id)}>
+            <Folder size={18} />
+            <span title={name}>{name}</span>
+            {!single && pages.some((t) => selected.includes(t.url)) && <small className="tg-picked">已选</small>}
+            <small>{pages.length} 个网页</small>
+            <ChevronRight size={15} />
+          </button>
         ))}
-        {!visible.length && <p>没有符合条件的网页</p>}
+        {!(visible ?? matching).length && (
+          <p>{!groups.length ? '暂无可选择的网页' : current ? '没有符合条件的网页' : '没有符合条件的工作区'}</p>
+        )}
       </div>
-      {!single && (
-        <button className="tg-secondary" disabled={!selected.length} onClick={() => onPick(selected)}>
-          添加选中网址（{selected.length}）
-        </button>
+      {!single && (current || selected.length > 0) && (
+        <footer className="tg-footer">
+          <span aria-live="polite">共选 {selected.length} 个网址</span>
+          <button className="tg-link" disabled={!selected.length} onClick={() => select([])}>清空</button>
+          <button className="tg-primary" disabled={!selected.length} onClick={() => onPick(selected)}>添加网址</button>
+        </footer>
       )}
     </div>
   );

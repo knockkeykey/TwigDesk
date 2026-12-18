@@ -14,7 +14,7 @@ const state = async () => (await ok('GET_STATE')).state;
 async function launch() {
   browser = await launchExtension(executable, profile);
   panel = await browser.page('sidepanel.html'); await state();
-  options = await browser.page('options.html');
+  options = await browser.page('options.html#settings/backup');
 }
 async function imageBytes(id, remove = false) {
   return panel.run((imageId, remove) => new Promise((resolve, reject) => {
@@ -117,6 +117,31 @@ try {
   assert.equal((await ok('GET_SNAPSHOT', { snapshotId: snapshot.id })).snapshot.data.workspaces.find(ws => ws.id === workspace.id).stashedImages[0].id, image.id);
   console.log('PASS missing originals block recovery until explicitly accepted; partial recovery omits broken cards and keeps source metadata');
 
+  await options.cdp('Emulation.setDeviceMetricsOverride', { width: 1300, height: 1000, deviceScaleFactor: 1, mobile: false });
+  const snapshotBounds = () => options.run(() => {
+    const { left, right } = document.querySelector('#snapshots').getBoundingClientRect();
+    return { left, right, scrollable: document.documentElement.scrollHeight > innerHeight };
+  });
+  const historyVisible = expanded => options.run(open =>
+    document.querySelector('.snapshot-history-toggle')?.ariaExpanded === String(open) &&
+    document.querySelector('.snapshot-meta-strip')?.checkVisibility({ visibilityProperty: true }) === open &&
+    document.querySelector('.snapshot-row')?.checkVisibility({ visibilityProperty: true }) === open &&
+    !document.querySelector('#snapshot-history').getAnimations().length, expanded);
+  const toggleHistory = () => options.run(() => document.querySelector('.snapshot-history-toggle').click());
+  assert.ok(await historyVisible(false));
+  assert.ok(await options.run(() => document.querySelector('.snapshot-controls')?.checkVisibility() &&
+    document.querySelector('#snapshots .snapshot-error')?.checkVisibility()));
+  const collapsed = await snapshotBounds();
+  assert.equal(collapsed.scrollable, false);
+  await toggleHistory();
+  await until(() => historyVisible(true), 'show history with storage details');
+  assert.deepEqual(await snapshotBounds(), { ...collapsed, scrollable: true }, 'page scrollbar must not shift the card');
+  await toggleHistory();
+  await until(() => historyVisible(false), 'collapse history');
+  assert.deepEqual(await snapshotBounds(), collapsed);
+  await toggleHistory();
+  await until(() => historyVisible(true), 'reopen history');
+  console.log('PASS snapshot history defaults to collapsed, keeps warnings visible and reopens');
   await options.run(() => { window.prompt = () => 'Renamed in browser'; window.confirm = () => true; });
   await until(() => options.run(() => {
     const row = document.querySelector('.snapshot-row');

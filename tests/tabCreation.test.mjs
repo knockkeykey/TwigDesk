@@ -31,7 +31,7 @@ function setup({ workspaceId = 'ws', nested = false, eventTiming = 'before', fai
   let created;
   const chrome = { runtime: api, windows: api, alarms: api, notifications: api, sidePanel: api,
     webNavigation: { onCommitted: event, onCreatedNavigationTarget: { addListener(fn) { onNavigationTarget = fn; } } },
-    storage: { local: { set: async () => {} } },
+    storage: { local: { get: async () => ({}), set: async () => {} } },
     tabs: { ...api, onCreated: { addListener(fn) { onCreated = fn; } }, onUpdated: { addListener(fn) { onUpdated = fn; } },
       sendMessage: async () => undefined,
       onRemoved: event, onActivated: event, onMoved: { addListener(fn) { onMoved = fn; } }, onAttached: event, onDetached: event,
@@ -238,6 +238,32 @@ for (const newChildFirst of [true, false]) for (const workspaceId of ['ws', null
   }
 }
 
+for (const workspaceId of ['ws', null]) for (const type of ['CREATE_SIBLING_TAB', 'DUPLICATE_TAB']) {
+  for (const nested of [false, true]) for (const newChildFirst of [false, true]) {
+    test(`${type} appends at its own level (${workspaceId}, nested=${nested}, child first=${newChildFirst})`, async () => {
+      const { h, calls, lateEvent } = setup({ workspaceId, nested, eventTiming: 'after' });
+      const { tabs, settings } = h.state;
+      settings.newSiblingAfterCurrent = false;
+      settings.newChildFirst = newChildFirst;
+      tabs[4] = { ...tabs[1], tabId: 4, order: 90 };
+      tabs[5] = { ...tabs[2], tabId: 5, parentTabId: 4 };
+      if (nested) tabs[6] = { ...tabs[3], tabId: 6, order: 100 };
+      const before = visibleTabRows(h, workspaceId);
+      const result = await h.message(type === 'CREATE_SIBLING_TAB' ? { type, sourceTabId: 1 } : { type, tabId: 1 });
+      assert.equal(result.ok, true);
+      await lateEvent();
+      assert.equal(tabs[result.tabId].parentTabId, tabs[1].parentTabId);
+      if (type === 'CREATE_SIBLING_TAB') {
+        assert.equal(tabs[result.tabId].createdFrom.tabId, 1);
+        assert.equal(calls[0].index, 7);
+      }
+      const expected = [...before];
+      expected.splice(expected.indexOf(5) + 1, 0, result.tabId);
+      assert.deepEqual(visibleTabRows(h, workspaceId), expected);
+    });
+  }
+}
+
 test('child remains a child and expands its source', async () => {
   const { h } = setup();
   assert.equal((await h.message({ type: 'CREATE_CHILD_TAB', parentTabId: 1 })).ok, true);
@@ -349,6 +375,54 @@ test('missing source and refused browser creation do not create a tree entry', a
   assert.equal((await h.message({ type: 'CREATE_SIBLING_TAB', sourceTabId: 99 })).ok, false);
   assert.equal((await h.message({ type: 'CREATE_SIBLING_TAB', sourceTabId: 1 })).ok, false);
   assert.equal(h.state.tabs[10], undefined);
+});
+
+for (const workspaceId of ['ws', null]) for (const eventTiming of ['before', 'after']) {
+  test(`replace virtual node without changing its subtree (${workspaceId}, ${eventTiming})`, async () => {
+    const env = setup({ workspaceId, eventTiming, inheritedGroup: !workspaceId,
+      interleavedTab: { id: 20, windowId: 1, index: 8, groupId: -1, url: 'https://other.test/' } });
+    const { h, calls } = env;
+    const { tabs, workspaces } = h.state;
+    const parent = workspaceId ? null : 3;
+    const source = tabs[-2] = { ...tabs[1], tabId: -2, virtual: true, title: '资料', url: '', parentTabId: parent,
+      treeColor: 'pink', tagEmoji: 'rocket', manualTag: { label: '收藏', tone: 'medium' } };
+    tabs[1].parentTabId = -2;
+    if (workspaceId) workspaces[0].rootOrder[0].tabId = -2;
+    const before = visibleTabRows(h, workspaceId);
+    const result = await h.message({ type: 'REPLACE_WITH_NEW_TAB', tabId: -2 });
+    assert.equal(result.ok, true);
+    if (eventTiming === 'after') await env.lateEvent();
+    assert.equal(result.tabId, 10);
+    assert.equal(calls[0].index, 4);
+    assert.equal(calls[0].active, true);
+    assert.equal(tabs[-2], undefined);
+    assert.equal(tabs[10].virtual, undefined);
+    assert.equal(tabs[10].title, '新标签页');
+    assert.equal(tabs[10].url, 'chrome://newtab/');
+    for (const key of ['workspaceId', 'parentTabId', 'order', 'collapsed', 'treeColor', 'tagEmoji', 'manualTag']) {
+      assert.deepEqual(tabs[10][key], source[key], key);
+    }
+    assert.equal(tabs[1].parentTabId, 10);
+    assert.equal(tabs[2].parentTabId, 1);
+    assert.deepEqual(visibleTabRows(h, workspaceId).filter(id => id !== 20), before.map(id => id === -2 ? 10 : id));
+    assert.equal(h.history.undo.length, 1);
+    const ids = h.history.undo[0].tabs.map(change => change.id);
+    assert.ok(ids.includes('-2') && ids.includes('10') && !ids.includes('20'));
+  });
+}
+
+test('new tab replacement rejects missing or real sources and keeps the virtual subtree if creation fails', async () => {
+  const { h, calls } = setup({ fail: true });
+  const { tabs } = h.state;
+  tabs[-2] = { ...tabs[1], tabId: -2, virtual: true, url: '' };
+  tabs[1].parentTabId = -2;
+  const before = JSON.stringify(tabs);
+  for (const tabId of [-99, 1, -2]) {
+    assert.equal((await h.message({ type: 'REPLACE_WITH_NEW_TAB', tabId })).ok, false);
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.stringify(tabs), before);
+  assert.equal(h.history.undo.length, 0);
 });
 
 for (const eventTiming of ['after', 'navigation-during-create']) {

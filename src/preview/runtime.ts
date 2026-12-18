@@ -1,3 +1,4 @@
+import { evaluateTagRules } from '../shared/tagEngine';
 import { aiRoots, applyWorkspacePlan, destinations } from '../shared/aiPlan';
 import { snapshotData, snapshotSummary, type Snapshot } from '../shared/snapshots';
 import { collectSubtreeIds, removeTabFromTree } from '../shared/tree';
@@ -32,6 +33,11 @@ export function previewCommands() {
     const unsupported = { ok: false, error: '此操作需要在桌面扩展中完成' };
     switch (msg.type) {
       case 'UPDATE_SETTINGS':
+        if (JSON.stringify(state.settings.tagRules) !== JSON.stringify(msg.settings.tagRules)) {
+          for (const tab of Object.values(state.tabs)) {
+            if (!tab.virtual) tab.autoTag = evaluateTagRules(tab.url, tab.title, msg.settings.tagRules);
+          }
+        }
         state.settings = { ...msg.settings, deepseekApiKey: '仅限演示' };
         break;
       case 'CREATE_VIRTUAL_TAB': {

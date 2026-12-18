@@ -143,9 +143,9 @@ export async function requestTitles(items: Fields[], cfg: TitleConfig, key: stri
         }) }],
       }),
     });
-    if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 DeepSeek API Key', false, res.status);
-    if (res.status === 402) throw new RequestFailure('DeepSeek 余额不足', false, res.status);
-    if (!res.ok) throw new RequestFailure('DeepSeek HTTP ' + res.status, res.status === 429 || res.status >= 500 || res.status === 408, res.status);
+    if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 AI API Key', false, res.status);
+    if (res.status === 402) throw new RequestFailure('AI 余额不足', false, res.status);
+    if (!res.ok) throw new RequestFailure('AI HTTP ' + res.status, res.status === 429 || res.status >= 500 || res.status === 408, res.status);
     const data = await res.json().catch(error => {
       if (error instanceof SyntaxError) throw new TitleResponseFailure('AI 响应不是有效 JSON');
       throw error;

@@ -11,7 +11,7 @@ const { outputFiles } = await build({
   },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { createVirtualTab, buildWorkspaceRootRows, searchTree, realTabCount, descendantCounts, removeTabFromTree, createHistoryEntry,
+const { createVirtualTab, replaceWithVirtualTab, buildWorkspaceRootRows, searchTree, realTabCount, descendantCounts, removeTabFromTree, createHistoryEntry,
   applyHistoryEntry, planSmartOrganize, restoreWorkspaceTabs, restoreUngroupedTabs, normalizeSnapshotBackup,
   createInitialState } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
 
@@ -28,6 +28,36 @@ function fixture(workspaceId = 'ws') {
   const create = (placement, title = '调研') => createVirtualTab(state, { ...target, placement, title });
   return { state, tabs: state.tabs, ws, create };
 }
+
+for (const workspaceId of ['ws', null]) test('replace root in place with a single undo in ' + (workspaceId ?? 'ungrouped'), () => {
+  const { state, tabs, ws } = fixture(workspaceId);
+  const badge = { label: '资料', tone: 'medium' };
+  Object.assign(tabs[1], { treeColor: 'pink', collapsed: true, manualTag: badge, tagEmoji: 'rocket',
+    active: true, audible: true, favIconUrl: 'https://example.org/icon' });
+  if (!workspaceId) tabs[1].ungroupedDividers = { before: [{ id: 'line' }], after: [] };
+  const before = structuredClone(state);
+  const node = replaceWithVirtualTab(state, tabs[1], '自定义标题');
+  assert.ok(node.virtual && node.tabId < 0);
+  assert.equal(node.title, '自定义标题');
+  assert.equal(node.url, '');
+  assert.equal(node.favIconUrl, undefined);
+  assert.equal(node.active || node.audible, false);
+  for (const key of ['order', 'treeColor', 'collapsed', 'manualTag', 'tagEmoji', 'ungroupedDividers']) {
+    assert.deepEqual(node[key], before.tabs[1][key]);
+  }
+  assert.equal(tabs[1], undefined);
+  assert.equal(tabs[2].parentTabId, node.tabId);
+  assert.equal(tabs[3].parentTabId, 2);
+  if (workspaceId) assert.deepEqual(ws.rootOrder, [
+    { kind: 'tab', tabId: 4 }, { kind: 'divider', id: 'line' }, { kind: 'tab', tabId: node.tabId },
+  ]);
+  const entry = createHistoryEntry(before, state, '替换为虚拟标签页');
+  applyHistoryEntry(state, entry, 'undo');
+  assert.deepEqual(state.tabs, before.tabs);
+  if (workspaceId) assert.deepEqual(ws.rootOrder, before.workspaces[0].rootOrder);
+  applyHistoryEntry(state, entry, 'redo');
+  assert.equal(tabs[2].parentTabId, node.tabId);
+});
 
 test('multi-select follows visual order, keeps dividers and never detaches selected descendants', () => {
   const { state, tabs, ws, create } = fixture();

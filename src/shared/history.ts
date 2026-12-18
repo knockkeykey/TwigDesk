@@ -15,6 +15,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   CREATE_WORKSPACE_TAB: '新建标签页', CREATE_SIBLING_TAB: '新建同级标签',
   CREATE_CHILD_TAB: '新建子标签', DUPLICATE_TAB: '复制标签页', CLOSE_TAB: '关闭标签页',
   CREATE_VIRTUAL_TAB: '新建虚拟标签页', RENAME_VIRTUAL_TAB: '重命名虚拟标签页',
+  REPLACE_WITH_VIRTUAL_TAB: '替换为虚拟标签页', REPLACE_WITH_NEW_TAB: '替换为新标签页',
   SET_TREE_COLOR: '设置树颜色',
   TOGGLE_TAB_COLLAPSE: '折叠标签', SET_TAB_TAG: '修改标签文字和颜色', SET_TAB_EMOJI: '修改标签表情', MOVE_TAB: '移动标签页',
   MOVE_TAB_TO_NEW_WINDOW: '移至新窗口',

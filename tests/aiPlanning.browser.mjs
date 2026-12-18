@@ -352,7 +352,7 @@ try {
   const members = () => options.run(async () => (await chrome.tabs.query({})).map(t => [t.id, t.groupId, t.url]));
   const baseline = await members();
   for (const [status, reason] of [[401, /无效/], [402, /余额/], [403, /403.*访问权限/], [429, /频繁/],
-    [503, /服务暂时不可用.*503/], [-1, /无法连接 DeepSeek.*检查网络/], [-2, /超时/], [-3, /格式/], [-4, /有效内容/]]) {
+    [503, /服务暂时不可用.*503/], [-1, /无法连接 AI.*检查网络/], [-2, /超时/], [-3, /格式/], [-4, /有效内容/]]) {
     await worker.run(code => { globalThis.statusCode = code; }, status);
     const bad = await send('PREVIEW_AI_CLEANUP', { workspaceId: ws });
     assert.equal(bad.ok, false);

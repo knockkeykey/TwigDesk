@@ -1,3 +1,5 @@
+import { SidePanelSettings } from './SidePanelSettings';
+import { QuestPanel, QuestReturn } from './QuestPanel';
 import { ToolbarSettings } from './ToolbarSettings';
 import { AiTitleSettings } from './AiTitleSettings';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
@@ -10,29 +12,51 @@ import { FeedbackPanel } from './FeedbackPanel';
 import { StorageNotice } from '../shared/StorageNotice';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowDown,
+  Bell,
+  BookOpen,
+  CheckCircle2,
   ChevronDown,
+  Clock,
+  Database,
   Download,
-  ExternalLink,
   Eye,
   EyeOff,
+  FileJson2,
   FolderKanban,
+  GitBranch,
+  GitFork,
+  GitPullRequest,
+  GlobeLock,
   HardDrive,
+  Heading1,
+  KeyRound,
+  Layers,
+  ListFilter,
+  Maximize2,
   MessageSquarePlus,
   Monitor,
   Moon,
+  Palette,
+  Play,
+  Route,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Sprout,
   Sun,
   Tag,
+  Trash2,
   Upload,
 } from 'lucide-react';
+import { CategoryHero, SettingRowLead } from './SettingsParts';
 import { fetchAppState, sendMessage } from '../shared/runtime';
 import { collectStashedImages, deleteImageBlobs, exportImageBackup, prepareImageBackup } from '../shared/imageStash';
 import { normalizeSnapshotBackup, type FullSnapshotBackup } from '../shared/snapshotBackup';
 import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
-import { DEFAULT_SMART_GROUP_RULES } from '../shared/tagEngine';
 import { applyTheme } from '../shared/theme';
-import type { Settings, SmartGroupRule, ThemeMode } from '../shared/types';
+import type { Settings, ThemeMode } from '../shared/types';
 import { workspaceLimit } from '../shared/workspaceExpansion';
 import { SettingsEditor } from './settingsEditor';
 import { AutoTagRulesSection } from './AutoTagRulesSection';
@@ -41,12 +65,16 @@ import { SmartGroupRulesSection } from './SmartGroupRulesSection';
 import { SnapshotSettings } from './SnapshotSettings';
 import './options.css';
 
-type SettingsCategory = 'general' | 'tags' | 'organize' | 'ai' | 'backup';
+const categoryIds = ['general', 'appearance', 'tags', 'organize', 'ai', 'backup'] as const;
+type SettingsCategory = typeof categoryIds[number];
 
 function categoryFromHash(hash: string): SettingsCategory | null {
   switch (hash.replace(/^#/, '')) {
     case 'toolbar':
     case 'appearance':
+    case 'tree-colors':
+      return 'appearance';
+    case 'general':
     case 'dedup':
     case 'todo-reminders':
     case 'links-reminders':
@@ -58,13 +86,15 @@ function categoryFromHash(hash: string): SettingsCategory | null {
     case 'smart-groups':
       return 'organize';
     case 'ai-titles':
+    case 'quest-deepseek':
     case 'ai-organize':
       return 'ai';
+    case 'quest-snapshot':
     case 'snapshots':
     case 'backup':
       return 'backup';
     default:
-      return null;
+      return categoryIds.find(id => hash === `#settings/${id}`) ?? null;
   }
 }
 
@@ -72,14 +102,13 @@ type ImportPoints = Awaited<ReturnType<typeof normalizeSnapshotBackup>>;
 
 export const App: React.FC = () => {
   const [locationHash, setLocationHash] = useState(window.location.hash);
-  const activeTab = locationHash === '#feedback' ? 'feedback' : 'settings';
+  const activeTab = locationHash === '#feedback' ? 'feedback' : locationHash === '#quests' ? 'quests' : 'settings';
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>(
     () => categoryFromHash(window.location.hash) ?? 'general'
   );
   const [settings, setSettings] = useState<Settings | null>(null);
   const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState('');
-  const [sidePanelSettingsError, setSidePanelSettingsError] = useState(false);
   const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
   const [deepseekTesting, setDeepseekTesting] = useState(false);
   const [deepseekTestResult, setDeepseekTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -140,8 +169,9 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (activeTab === 'quests') window.scrollTo(0, 0);
     if (!settings || activeTab !== 'settings') return;
-    const id = locationHash.slice(1);
+    const id = locationHash === '#domain-tags' ? 'auto-tags' : locationHash.slice(1);
     const mapped = categoryFromHash(locationHash);
     if (mapped) setActiveCategory(mapped);
     if (!id) return;
@@ -158,12 +188,14 @@ export const App: React.FC = () => {
     setDeepseekTesting(true);
     setDeepseekTestResult(null);
     try {
+      await editor.current?.flush();
+      if (editor.current?.current.deepseekApiKey !== settings.deepseekApiKey) return;
       const res = await sendMessage<{ ok: boolean; error?: string }>({
         type: 'TEST_DEEPSEEK_CONNECTION',
         apiKey: settings.deepseekApiKey ?? '',
       });
       if (res?.ok) {
-        setDeepseekTestResult({ ok: true, text: '连接成功，DeepSeek API 可用' });
+        setDeepseekTestResult({ ok: true, text: '连接成功，AI API 可用' });
       } else {
         setDeepseekTestResult({ ok: false, text: res?.error || '连接失败，请检查 API Key' });
       }
@@ -176,57 +208,6 @@ export const App: React.FC = () => {
 
   const changeSettings = (next: Settings) => {
     editor.current?.update(next);
-  };
-
-  // ==================== Smart Group Helpers ====================
-
-  const updateSmartGroup = (id: string, patch: Partial<SmartGroupRule>) => {
-    if (!settings) return;
-    changeSettings({
-      ...settings,
-      smartGroupRules: settings.smartGroupRules.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-    });
-  };
-
-  const toggleSmartGroupTag = (groupId: string, tagRuleId: string) => {
-    if (!settings) return;
-    changeSettings({
-      ...settings,
-      smartGroupRules: settings.smartGroupRules.map((g) => {
-        if (g.id !== groupId) return g;
-        const exists = g.tagRuleIds.includes(tagRuleId);
-        return {
-          ...g,
-          tagRuleIds: exists
-            ? g.tagRuleIds.filter((id) => id !== tagRuleId)
-            : [...g.tagRuleIds, tagRuleId],
-        };
-      }),
-    });
-  };
-
-  const addSmartGroup = (): string => {
-    const id = `sg_${Date.now().toString(36)}`;
-    if (!settings) return id;
-    const newGroup: SmartGroupRule = {
-      id,
-      name: '新分组',
-      enabled: true,
-      tagRuleIds: [],
-    };
-    changeSettings({
-      ...settings,
-      smartGroupRules: [...settings.smartGroupRules, newGroup],
-    });
-    return id;
-  };
-
-  const deleteSmartGroup = (id: string) => {
-    if (!settings) return;
-    changeSettings({
-      ...settings,
-      smartGroupRules: settings.smartGroupRules.filter((g) => g.id !== id),
-    });
   };
 
   // ==================== Export / Import ====================
@@ -317,15 +298,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const openSidePanelSettings = async () => {
-    setSidePanelSettingsError(false);
-    try {
-      await chrome.tabs.create({ url: 'chrome://settings/appearance' });
-    } catch {
-      setSidePanelSettingsError(true);
-    }
-  };
-
   const expandedLimit = workspaceLimit(settings?.maxExpandedWorkspaces);
   const enabledTagCount = settings ? settings.tagRules.filter((r) => r.enabled).length : 0;
   const enabledGroupCount = settings ? settings.smartGroupRules.filter((g) => g.enabled).length : 0;
@@ -334,24 +306,38 @@ export const App: React.FC = () => {
     id: SettingsCategory;
     label: string;
     Icon: typeof SlidersHorizontal;
-    badge?: string;
+    hint: string;
   }> = [
-    { id: 'general', label: '常规与外观', Icon: SlidersHorizontal },
-    { id: 'tags', label: '自动标签', Icon: Tag, badge: settings ? `${enabledTagCount}` : undefined },
-    { id: 'organize', label: '整理与分组', Icon: FolderKanban, badge: settings ? `${enabledGroupCount}` : undefined },
-    { id: 'ai', label: 'AI 整理与标题', Icon: Sparkles },
-    { id: 'backup', label: '快照与备份', Icon: HardDrive },
+    { id: 'general', label: '常规', Icon: SlidersHorizontal, hint: '标签页顺序、重复页、提醒' },
+    { id: 'appearance', label: '外观', Icon: Palette, hint: '主题、工具栏、标签树配色' },
+    { id: 'tags', label: '标签规则', Icon: Tag, hint: `标签规则已启用 ${enabledTagCount} 条` },
+    { id: 'organize', label: '分组与清扫', Icon: FolderKanban, hint: `已启用 ${enabledGroupCount} 条分组规则` },
+    { id: 'ai', label: 'AI 整理与标题', Icon: Sparkles, hint: '连接 AI、精简标题' },
+    { id: 'backup', label: '快照与备份', Icon: HardDrive, hint: '恢复工作区、导入和导出' },
   ];
 
   return (
     <div className="opt-shell">
       <div className="opt-container">
         <StorageNotice />
-        <h1 className="opt-title">TwigDesk 设置</h1>
+        <header className="opt-header">
+          <img
+            className="opt-brand-icon"
+            src="/icons/icon-48.png"
+            width={40}
+            height={40}
+            alt=""
+            draggable={false}
+          />
+          <div className="opt-header-copy">
+            <h1 className="opt-title">TwigDesk 设置</h1>
+            <p className="opt-subtitle">{activeTab === 'settings' ? '选择要调整的功能，修改后会自动保存。' : activeTab === 'quests' ? '跟着任务熟悉侧边栏的常用操作。' : '提交使用反馈，查看诊断信息。'}</p>
+          </div>
+        </header>
 
-        <nav className="opt-tabs" role="tablist" aria-label="设置与反馈"
+        <nav className="opt-tabs" role="tablist" aria-label="设置、新手任务与反馈"
           onKeyDown={event => {
-            const ids = ['settings', 'feedback'];
+            const ids = ['settings', 'quests', 'feedback'];
             const index = ids.indexOf(activeTab);
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1
               : event.key === 'ArrowRight' ? (index + 1) % ids.length
@@ -364,10 +350,18 @@ export const App: React.FC = () => {
           <button type="button" role="tab" id="opt-tab-settings" aria-controls="opt-panel-settings"
             aria-selected={activeTab === 'settings'} tabIndex={activeTab === 'settings' ? 0 : -1}
             onClick={() => { window.location.hash = 'settings'; }}><SlidersHorizontal size={15} />设置</button>
+          <button type="button" role="tab" id="opt-tab-quests" aria-controls="opt-panel-quests"
+            aria-selected={activeTab === 'quests'} tabIndex={activeTab === 'quests' ? 0 : -1}
+            onClick={() => { window.location.hash = 'quests'; }}><Sprout size={16} />新手任务</button>
           <button type="button" role="tab" id="opt-tab-feedback" aria-controls="opt-panel-feedback"
             aria-selected={activeTab === 'feedback'} tabIndex={activeTab === 'feedback' ? 0 : -1}
             onClick={() => { window.location.hash = 'feedback'; }}><MessageSquarePlus size={15} />反馈与诊断</button>
         </nav>
+
+        <div className="opt-tab-panel" role="tabpanel" id="opt-panel-quests" aria-labelledby="opt-tab-quests"
+          hidden={activeTab !== 'quests'} tabIndex={0}>
+          {activeTab === 'quests' && <QuestPanel toolbar={settings?.toolbarOrder} searchHidden={settings?.toolbarSearchHidden} />}
+        </div>
 
         <div className="opt-tab-panel" role="tabpanel" id="opt-panel-feedback" aria-labelledby="opt-tab-feedback"
           hidden={activeTab !== 'feedback'} tabIndex={0}>
@@ -390,7 +384,7 @@ export const App: React.FC = () => {
               {/* Left Category Navigation */}
               <aside className="opt-sidebar" aria-label="设置分类">
                 <div className="opt-nav-list" role="tablist" aria-orientation="vertical">
-                  {categories.map(({ id, label, Icon, badge }) => {
+                  {categories.map(({ id, label, Icon, hint }) => {
                     const selected = activeCategory === id;
                     return (
                       <button
@@ -399,11 +393,19 @@ export const App: React.FC = () => {
                         role="tab"
                         aria-selected={selected}
                         className={`opt-nav-item ${selected ? 'active' : ''}`}
-                        onClick={() => setActiveCategory(id)}
+                        onClick={() => {
+                          setActiveCategory(id);
+                          const hash = `#settings/${id}`;
+                          history.replaceState(null, '', hash);
+                          setLocationHash(hash);
+                          window.scrollTo(0, 0);
+                        }}
                       >
                         <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
-                        <span className="opt-nav-label">{label}</span>
-                        {badge !== undefined && <span className="opt-nav-badge">{badge}</span>}
+                        <span className="opt-nav-copy">
+                          <span className="opt-nav-label">{label}</span>
+                          <span className="opt-nav-hint">{hint}</span>
+                        </span>
                       </button>
                     );
                   })}
@@ -412,66 +414,34 @@ export const App: React.FC = () => {
 
               {/* Right Focused Content Area (all panels stay mounted for hash links & tests) */}
               <main className="opt-content">
-                {/* Category 1: General & Appearance */}
+                {/* General */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'general'}>
-                  <section className="opt-section" id="appearance">
-                    <h2 className="opt-section-title-lg">外观与显示</h2>
+                  <CategoryHero
+                    art="general"
+                    tint="blue"
+                    title="常规设置"
+                    description="调整侧边栏里标签页的排列方式，决定重复打开网页时是否保留新标签页。"
+                  >
+                    <nav className="opt-jump-links" aria-label="常规设置快捷导航">
+                      <a href="#general">工作区与标签页<ArrowDown size={13} /></a>
+                      <a href="#dedup">重复标签页<ArrowDown size={13} /></a>
+                      <a href="#todo-reminders">待办提醒<ArrowDown size={13} /></a>
+                    </nav>
+                  </CategoryHero>
+                  <section className="opt-section" id="general">
+                    <h2 className="opt-section-title-lg">
+                      <SlidersHorizontal size={16} aria-hidden="true" />
+                      工作区与标签页
+                    </h2>
                     <div className="opt-card">
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">主题模式</div>
-                          <div className="opt-row-desc">切换浅色、深色或自动跟随系统外观</div>
-                        </div>
-                        <div className="theme-segmented">
-                          {(
-                            [
-                              { id: 'system', label: '跟随系统', Icon: Monitor },
-                              { id: 'light', label: '浅色', Icon: Sun },
-                              { id: 'dark', label: '深色', Icon: Moon },
-                            ] as Array<{ id: ThemeMode; label: string; Icon: typeof Monitor }>
-                          ).map(({ id, label, Icon }) => (
-                            <button
-                              key={id}
-                              type="button"
-                              className={`theme-seg-btn ${(settings.theme ?? 'system') === id ? 'active' : ''}`}
-                              onClick={() => changeSettings({ ...settings, theme: id })}
-                            >
-                              <Icon size={13} />
-                              <span>{label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="opt-row opt-side-panel-position">
-                        <div className="opt-side-panel-help">
-                          <div className="opt-row-title">侧边栏位置</div>
-                          <p className="opt-row-desc">
-                            在 Chrome「设置 → 外观 → 侧边栏」中选择左侧或右侧显示。
-                          </p>
-                          {sidePanelSettingsError && (
-                            <p className="opt-row-desc" role="alert">
-                              未能打开设置，请复制 <code className="opt-settings-address-inline">chrome://settings/appearance</code> 到地址栏打开。
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-secondary opt-open-browser-settings"
-                          onClick={openSidePanelSettings}
-                        >
-                          <ExternalLink size={13} aria-hidden="true" />
-                          打开 Chrome 外观设置
-                        </button>
-                      </div>
-
-                      <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">限制同时展开的工作区数量</div>
-                          <div className="opt-row-desc" id="workspace-limit-desc">
-                            每个窗口单独计算，包含「未分组」。超过上限时自动收起最早展开的工作区，标签页保持打开。
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Layers size={17} />}
+                          tint="blue"
+                          title="限制同时展开的工作区数量"
+                          description="超过上限会收起最早展开的工作区，网页仍保留。每个窗口单独计数，含「未分组」。"
+                          descId="workspace-limit-desc"
+                        />
                         <div className="opt-inline-control">
                           <input
                             type="number"
@@ -507,16 +477,17 @@ export const App: React.FC = () => {
                       </div>
 
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">新子标签紧跟父标签</div>
-                          <div className="opt-row-desc" id="new-child-first-desc">
-                            新建子标签或打开链接时，默认紧跟父标签，关闭后排在子树末尾。新建同级标签页和复制副本始终排在来源标签的整个分支之后。
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<GitBranch size={17} />}
+                          tint="teal"
+                          title="新子标签页排在首位"
+                          description="新子页紧跟父页。关掉此选项，新子页排在其他子页之后。"
+                          descId="new-child-first-desc"
+                        />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="新子标签紧跟父标签"
+                          aria-label="新子标签页排在首位"
                           aria-describedby="new-child-first-desc"
                           aria-checked={settings.newChildFirst !== false}
                           className={`apple-switch ${settings.newChildFirst !== false ? 'on' : ''}`}
@@ -525,45 +496,31 @@ export const App: React.FC = () => {
                       </div>
 
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">最近访问轨迹</div>
-                          <div className="opt-row-desc">在标签右侧用蓝色虚线标出最近两次访问的页面</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<GitPullRequest size={17} />}
+                          tint="blue"
+                          title="新同级标签页紧跟当前分支"
+                          description="新页和副本排在当前页及其子页之后。关掉此选项则排在同级末尾。"
+                          descId="new-sibling-after-current-desc"
+                        />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="最近访问轨迹"
-                          aria-checked={settings.recentVisitRipples !== false}
-                          className={`apple-switch ${settings.recentVisitRipples !== false ? 'on' : ''}`}
-                          onClick={() => changeSettings({ ...settings, recentVisitRipples: settings.recentVisitRipples === false })}
+                          aria-label="新同级标签页紧跟当前分支"
+                          aria-describedby="new-sibling-after-current-desc"
+                          aria-checked={settings.newSiblingAfterCurrent !== false}
+                          className={`apple-switch ${settings.newSiblingAfterCurrent !== false ? 'on' : ''}`}
+                          onClick={() => changeSettings({ ...settings, newSiblingAfterCurrent: settings.newSiblingAfterCurrent === false })}
                         />
                       </div>
 
-                      {settings.recentVisitRipples !== false && (
-                        <PercentSliderRow
-                          label="右侧访问轨迹深浅"
-                          description="调节右侧蓝色虚线与圆点在平时状态下的颜色深浅（悬停时自动高亮）"
-                          value={clampPercent(settings.visitTrailOpacity, DEFAULT_VISIT_TRAIL_OPACITY)}
-                          defaultValue={DEFAULT_VISIT_TRAIL_OPACITY}
-                          onChange={(visitTrailOpacity) => changeSettings({ ...settings, visitTrailOpacity })}
-                        />
-                      )}
-
-                      <PercentSliderRow
-                        label="左侧来源轨道深浅"
-                        description="调节左侧标签来源连线在平时状态下的颜色深浅（悬停关联页时自动高亮）"
-                        value={clampPercent(settings.originRailOpacity, DEFAULT_ORIGIN_RAIL_OPACITY)}
-                        defaultValue={DEFAULT_ORIGIN_RAIL_OPACITY}
-                        onChange={(originRailOpacity) => changeSettings({ ...settings, originRailOpacity })}
-                      />
-
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">全屏时自动隐藏侧边栏</div>
-                          <div className="opt-row-desc">
-                            观看视频或网页全屏演示时自动收起 TwigDesk
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Maximize2 size={17} />}
+                          tint="purple"
+                          title="全屏时自动隐藏侧边栏"
+                          description="看视频或全屏演示时自动收起侧边栏，不挡画面。"
+                        />
                         <button
                           type="button"
                           role="switch"
@@ -581,12 +538,6 @@ export const App: React.FC = () => {
                     </div>
                   </section>
 
-                  <ToolbarSettings value={settings.toolbarOrder}
-                    onChange={toolbarOrder => changeSettings({ ...settings, toolbarOrder })} />
-
-                  <TreeColorOptions value={settings.treeColors}
-                    onChange={treeColors => changeSettings({ ...settings, treeColors })} />
-
                   <DedupSettingsSection
                     dedupEnabled={settings.dedupEnabled}
                     dedupNormalizeUrl={settings.dedupNormalizeUrl}
@@ -594,28 +545,23 @@ export const App: React.FC = () => {
                     onToggleDedup={() =>
                       changeSettings({ ...settings, dedupEnabled: !settings.dedupEnabled })
                     }
-                    onToggleDedupNormalize={() =>
-                      changeSettings({
-                        ...settings,
-                        dedupNormalizeUrl: !settings.dedupNormalizeUrl,
-                      })
-                    }
-                    onToggleCleanupNormalize={() =>
-                      changeSettings({
-                        ...settings,
-                        cleanupNormalizeUrl: !settings.cleanupNormalizeUrl,
-                      })
-                    }
+                    onDedupNormalizeChange={dedupNormalizeUrl => changeSettings({ ...settings, dedupNormalizeUrl })}
+                    onCleanupNormalizeChange={cleanupNormalizeUrl => changeSettings({ ...settings, cleanupNormalizeUrl })}
                   />
 
                   <section className="opt-section" id="todo-reminders">
-                    <h2 className="opt-section-title-lg">待办提醒</h2>
+                    <h2 className="opt-section-title-lg">
+                      <Bell size={16} aria-hidden="true" />
+                      待办提醒
+                    </h2>
                     <div className="opt-card">
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">待办到期前系统通知</div>
-                          <div className="opt-row-desc">在工作区待办截止时间前发送桌面提醒</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Bell size={17} />}
+                          tint="orange"
+                          title="待办到期前发送桌面通知"
+                          description="为设了截止时间的工作区待办选择提前提醒的时间。"
+                        />
                         <div className="opt-inline-control">
                           <input
                             type="number"
@@ -649,39 +595,121 @@ export const App: React.FC = () => {
                   </section>
                 </div>
 
-                {/* Category 2: Auto Tags & Domain Tags */}
-                <div className="opt-cat-panel" hidden={activeCategory !== 'tags'}>
-                  <AutoTagRulesSection settings={settings} active={activeCategory === 'tags'}
-                    hash={locationHash} onChange={changeSettings} />
+                {/* Appearance */}
+                <div className="opt-cat-panel" hidden={activeCategory !== 'appearance'}>
+                  <CategoryHero
+                    art="appearance"
+                    tint="purple"
+                    title="侧边栏外观"
+                    description="切换明暗主题，调整顶部按钮的顺序和标签树的颜色。"
+                  />
+                  <section className="opt-section" id="appearance">
+                    <h2 className="opt-section-title-lg">
+                      <Palette size={16} aria-hidden="true" />
+                      主题与界面线索
+                    </h2>
+                    <div className="opt-card">
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<Sun size={17} />}
+                          tint="orange"
+                          title="主题模式"
+                          description="选浅色、深色，或者跟着电脑系统自动切换。"
+                        />
+                        <div className="theme-segmented">
+                          {(
+                            [
+                              { id: 'system', label: '跟随系统', Icon: Monitor },
+                              { id: 'light', label: '浅色', Icon: Sun },
+                              { id: 'dark', label: '深色', Icon: Moon },
+                            ] as Array<{ id: ThemeMode; label: string; Icon: typeof Monitor }>
+                          ).map(({ id, label, Icon }) => (
+                            <button
+                              key={id}
+                              type="button"
+                              className={`theme-seg-btn ${(settings.theme ?? 'system') === id ? 'active' : ''}`}
+                              onClick={() => changeSettings({ ...settings, theme: id })}
+                            >
+                              <Icon size={13} />
+                              <span>{label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {activeTab === 'settings' && activeCategory === 'appearance' && <SidePanelSettings />}
+
+                      <PercentSliderRow
+                        icon={<Route size={17} />}
+                        tint="blue"
+                        label="右侧访问轨迹"
+                        description="在右侧用蓝色虚线标出刚看过的两页，鼠标放上去会高亮。"
+                        toggle={{
+                          enabled: settings.recentVisitRipples !== false,
+                          onChange: recentVisitRipples => changeSettings({ ...settings, recentVisitRipples }),
+                        }}
+                        value={clampPercent(settings.visitTrailOpacity, DEFAULT_VISIT_TRAIL_OPACITY)}
+                        defaultValue={DEFAULT_VISIT_TRAIL_OPACITY}
+                        onChange={(visitTrailOpacity) => changeSettings({ ...settings, visitTrailOpacity })}
+                      />
+
+                      <PercentSliderRow
+                        icon={<GitFork size={17} />}
+                        tint="teal"
+                        label="左侧来源轨道"
+                        description="在左侧用细线连出「谁打开了谁」，悬停时一眼看清来龙去脉。"
+                        toggle={{
+                          enabled: settings.originRailEnabled !== false,
+                          onChange: originRailEnabled => changeSettings({ ...settings, originRailEnabled }),
+                        }}
+                        value={clampPercent(settings.originRailOpacity, DEFAULT_ORIGIN_RAIL_OPACITY)}
+                        defaultValue={DEFAULT_ORIGIN_RAIL_OPACITY}
+                        onChange={(originRailOpacity) => changeSettings({ ...settings, originRailOpacity })}
+                      />
+                    </div>
+                  </section>
+
+                  <ToolbarSettings value={settings.toolbarOrder} searchWidth={settings.toolbarSearchWidth}
+                    searchIndex={settings.toolbarSearchIndex} searchHidden={settings.toolbarSearchHidden}
+                    onChange={patch => changeSettings({ ...settings, ...patch })} />
+
+                  <TreeColorOptions value={settings.treeColors}
+                    onChange={treeColors => changeSettings({ ...settings, treeColors })} />
                 </div>
 
-                {/* Category 3: Organize & Smart Groups */}
+                {/* Auto Tags & Domain Tags */}
+                <div className="opt-cat-panel" hidden={activeCategory !== 'tags'}>
+                  <AutoTagRulesSection settings={settings} active={activeCategory === 'tags'}
+                    onChange={changeSettings} />
+                </div>
+
+                {/* Organize & Smart Groups */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'organize'}>
+                  <CategoryHero
+                    art="organize"
+                    tint="green"
+                    title="整理与清扫"
+                    description="点「整理」时按规则给网页分组，点「清扫」时先预览可以关闭的标签页。"
+                  />
                   <SmartGroupRulesSection
                     groups={settings.smartGroupRules}
                     tagRules={settings.tagRules}
-                    onUpdateGroup={updateSmartGroup}
-                    onToggleGroupTag={toggleSmartGroupTag}
-                    onAddGroup={addSmartGroup}
-                    onDeleteGroup={deleteSmartGroup}
-                    onResetDefaults={() =>
-                      changeSettings({
-                        ...settings,
-                        smartGroupRules: DEFAULT_SMART_GROUP_RULES,
-                      })
-                    }
+                    onChange={(smartGroupRules) => changeSettings({ ...settings, smartGroupRules })}
                   />
 
                   <section className="opt-section" id="organize-rules">
-                    <h2 className="opt-section-title-lg">噪音清理与整理规则</h2>
+                    <h2 className="opt-section-title-lg">
+                      <ListFilter size={16} aria-hidden="true" />
+                      清扫建议与保护范围
+                    </h2>
                     <div className="opt-card">
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">长期未访问天数阈值</div>
-                          <div className="opt-row-desc">
-                            超过此天数未访问的页面会列入清理候选（默认不勾选，确认后才关闭）
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Clock size={17} />}
+                          tint="orange"
+                          title="多久没看算「长期未访问」"
+                          description="清扫时会列出超过这个天数没看过的网页，默认不勾选。"
+                        />
                         <select
                           className="opt-select"
                           aria-label="长期未访问天数阈值"
@@ -703,24 +731,29 @@ export const App: React.FC = () => {
                       <details className="opt-info-disclosure">
                         <summary>
                           <ChevronDown size={14} className="opt-info-chevron" />
-                          <span>查看整理顺序与清理保护机制</span>
+                          <span>整理时如何分组？清扫时会保留哪些网页？</span>
                         </summary>
                         <div className="opt-info-body">
                           <div className="opt-info-item">
-                            <strong>工作区整理顺序：</strong>
-                            <span>
-                              依次按「自定义分组映射 → 单个标签 → 站点与仓库路径」归组并生成分隔线；保留手动命名的分隔线边界，父子标签树整棵移动不拆散。
-                            </span>
+                            <FolderKanban size={14} className="opt-info-item-icon" aria-hidden="true" />
+                            <div>
+                              <strong>整理顺序</strong>
+                              <span>先按自定义分组，再按标签，最后按网站归类。手动命名的分隔线和父子标签树不会被拆散。</span>
+                            </div>
                           </div>
                           <div className="opt-info-item">
-                            <strong>噪音清理默认项：</strong>
-                            <span>
-                              重复链接、空白 / 报错 / 登录回调页默认勾选；搜索结果页与长期未访问页默认不勾选，均支持撤销。
-                            </span>
+                            <ListFilter size={14} className="opt-info-item-icon" aria-hidden="true" />
+                            <div>
+                              <strong>清扫建议</strong>
+                              <span>本地清扫默认勾选重复页、空白页、报错页和登录跳转页。搜索页和久未访问页默认不勾选。AI 清扫需要手动勾选。</span>
+                            </div>
                           </div>
                           <div className="opt-info-item">
-                            <strong>自动受保护（绝不清理）：</strong>
-                            <span>当前活跃页、正在播放声音、已手动打标签、含有子标签的父页。</span>
+                            <ShieldCheck size={14} className="opt-info-item-icon" aria-hidden="true" />
+                            <div>
+                              <strong>自动保护</strong>
+                              <span>本地清扫会保留当前页、固定页、正在播放声音的页面、带手动标签、表情或命中清扫保护规则的页面，以及有子页的父标签页。</span>
+                            </div>
                           </div>
                         </div>
                       </details>
@@ -728,20 +761,32 @@ export const App: React.FC = () => {
                   </section>
                 </div>
 
-                {/* Category 4: AI Organize */}
+                {/* AI Organize */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'ai'}>
+                  {locationHash === '#quest-deepseek' && <QuestReturn id="deepseek" hasKey={Boolean(settings.deepseekApiKey?.trim())} />}
+                  <CategoryHero
+                    art="ai"
+                    tint="indigo"
+                    title="AI 整理与标题精简"
+                    description="填写 API Key 后，AI 可以帮你归类网页、精简标题。"
+                  />
                   <section
                     className="opt-section"
                     id="ai-organize"
                   >
-                    <h2 className="opt-section-title-lg">DeepSeek · 标签规则、整理与清扫</h2>
+                    <h2 className="opt-section-title-lg">
+                      <Sparkles size={16} aria-hidden="true" />
+                      AI 助手
+                    </h2>
 
                     <div className={`opt-card ${highlightAiSection ? 'is-highlighted' : ''}`}>
                       <div className="opt-row opt-row-stack-mobile">
-                        <div>
-                          <div className="opt-row-title">DeepSeek API Key</div>
-                          <div className="opt-row-desc">仅保存在本地浏览器，不会被包含在 JSON 备份中</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<KeyRound size={17} />}
+                          tint="indigo"
+                          title="AI API Key"
+                          description="密钥保存在本机，导出备份时不会包含密钥。"
+                        />
                         <div className="ai-key-controls">
                           <div className="ai-key-input-wrap">
                             <input
@@ -750,7 +795,7 @@ export const App: React.FC = () => {
                               placeholder="sk-..."
                               autoComplete="off"
                               spellCheck={false}
-                              aria-label="DeepSeek API Key"
+                              aria-label="AI API Key"
                               value={settings.deepseekApiKey ?? ''}
                               onChange={(e) => {
                                 setDeepseekTestResult(null);
@@ -784,18 +829,21 @@ export const App: React.FC = () => {
                             className={`deepseek-test-status ${deepseekTestResult.ok ? 'is-ok' : 'is-err'}`}
                             role="status"
                           >
-                            {deepseekTestResult.text}
+                            {deepseekTestResult.ok
+                              ? <CheckCircle2 size={15} aria-hidden="true" />
+                              : <AlertCircle size={15} aria-hidden="true" />}
+                            <span>{deepseekTestResult.text}</span>
                           </div>
                         </div>
                       )}
 
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">读取页面主标题辅助识别</div>
-                          <div className="opt-row-desc">
-                            开启后读取未休眠页面的主标题（h1 / 描述，最多 80 字）帮助 AI 判断页面主题
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Heading1 size={17} />}
+                          tint="blue"
+                          title="顺带读取网页大标题"
+                          description="帮 AI 看一眼未休眠页面的主标题（最多 80 字），判断主题更准。"
+                        />
                         <button
                           type="button"
                           role="switch"
@@ -812,10 +860,12 @@ export const App: React.FC = () => {
                       </div>
 
                       <div className="opt-row opt-row-stack-mobile">
-                        <div>
-                          <div className="opt-row-title">数据读取范围</div>
-                          <div className="opt-row-desc">标准模式使用页面信息和近期访问统计。深度模式还会按需提取正文摘要。</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<BookOpen size={17} />}
+                          tint="purple"
+                          title="AI 可以看多少内容"
+                          description="标准模式不读取正文。深度模式会按需提取部分网页正文供 AI 分析。"
+                        />
                         <select className="opt-select" aria-label="数据读取范围" value={settings.aiReading ?? 'deep'}
                           onChange={e => changeSettings({ ...settings, aiReading: e.target.value === 'standard' ? 'standard' : 'deep' })}>
                           <option value="standard">标准模式</option>
@@ -823,27 +873,39 @@ export const App: React.FC = () => {
                         </select>
                       </div>
                       <div className="opt-row opt-row-stack-mobile">
-                        <div>
-                          <div className="opt-row-title">排除网站</div>
-                          <div className="opt-row-desc">用逗号分隔域名，包含子域名。仅作用于 AI 整理与清扫。</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<GlobeLock size={17} />}
+                          tint="orange"
+                          title="不让 AI 看的网站"
+                          description="用逗号隔开域名（自动包含子域名），仅对 AI 整理和清扫生效。"
+                        />
                         <input className="ai-key-input ai-exclusions" aria-label="排除网站" placeholder="mail.example.com, bank.example.com"
                           value={settings.aiExcludedSites ?? ''} onChange={e => changeSettings({ ...settings, aiExcludedSites: e.target.value })} />
                       </div>
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">本地摘要缓存</div>
-                          <div className="opt-row-desc">只在当前浏览器会话中复用 30 分钟，切换模式或调整排除网站时清除。</div>
-                        </div>
+                        <SettingRowLead
+                          icon={<Database size={17} />}
+                          tint="teal"
+                          title="本地摘要缓存"
+                          description="分析过的摘要临时记 30 分钟，换模式或改排除名单会自动清掉。"
+                        />
                         <button type="button" className="btn-secondary" onClick={async () => {
                           try {
                             const result = await sendMessage({ type: 'CLEAR_AI_CONTEXT' });
                             flashStatus(result.ok ? '摘要缓存已清除' : '清除失败，请重试');
                           } catch { flashStatus('清除失败，请重试'); }
-                        }}>清除缓存</button>
+                        }}>
+                          <Trash2 size={13} aria-hidden="true" />
+                          清除缓存
+                        </button>
                       </div>
                       <div className="opt-privacy-note">
-                        首次使用需同意。开启 AI 后在本机统计近 7 天的访问次数与前台停留时间。手动分析时向 DeepSeek 发送标题、精简网址、标签、打开关系、统计、工作区与待办信息。深度模式还可能发送每页最多 280 字正文片段。请排除含私人信息的网站。
+                        <ShieldCheck size={16} className="opt-privacy-icon" aria-hidden="true" />
+                        <div className="opt-privacy-list">
+                          <strong>隐私说明</strong>
+                          <span>仅在你手动分析时，才把标题、精简网址、标签、工作区与近 7 天访问统计发给 AI。</span>
+                          <span>深度模式会额外附带每页最多 280 字正文片段；邮箱、网银等私人网站请先加到上方排除名单。</span>
+                        </div>
                       </div>
                     </div>
                   </section>
@@ -851,8 +913,15 @@ export const App: React.FC = () => {
                     flush={async () => { await editor.current?.flush(); }} />
                 </div>
 
-                {/* Category 5: Snapshots & Local Backup */}
+                {/* Snapshots & Local Backup */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'backup'}>
+                  {locationHash === '#quest-snapshot' && <QuestReturn id="snapshot" />}
+                  <CategoryHero
+                    art="backup"
+                    tint="teal"
+                    title="快照与本地备份"
+                    description="从快照找回之前的工作区，或导出备份文件，在另一台电脑上恢复。"
+                  />
                   <SnapshotSettings
                     beforeRestore={async () => { await editor.current?.flush(); }}
                     afterRestore={async () => {
@@ -863,15 +932,18 @@ export const App: React.FC = () => {
                   />
 
                   <section className="opt-section" id="backup">
-                    <h2 className="opt-section-title-lg">本地数据备份</h2>
+                    <h2 className="opt-section-title-lg">
+                      <FileJson2 size={16} aria-hidden="true" />
+                      本地文件备份
+                    </h2>
                     <div className="opt-card">
                       <div className="opt-row">
-                        <div>
-                          <div className="opt-row-title">导出 / 导入 JSON</div>
-                          <div className="opt-row-desc">
-                            导出内容不含 API Key；导入时仅合并恢复点，预览后再选择恢复。
-                          </div>
-                        </div>
+                        <SettingRowLead
+                          icon={<HardDrive size={17} />}
+                          tint="teal"
+                          title="导出 / 导入备份文件"
+                          description="备份不含 API Key。导入后会先生成恢复点，预览确认后再恢复。"
+                        />
                         <div className="opt-inline-control">
                           <button type="button" className="btn-secondary" onClick={handleExport}>
                             <Download size={14} />
@@ -902,7 +974,8 @@ export const App: React.FC = () => {
 
                 <footer className="opt-footer">
                   <button type="button" className="opt-demo-link" onClick={openDemoPage}>
-                    演示示例
+                    <Play size={12} aria-hidden="true" />
+                    打开演示示例
                   </button>
                 </footer>
               </main>

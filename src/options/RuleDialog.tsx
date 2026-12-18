@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Plus, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, PanelsTopLeft, Sparkles, X } from 'lucide-react';
 import type { AppState, Settings, TabNode, TagRule, TagTone } from '../shared/types';
+import { getTagHost, isTagHost } from '../shared/domainTagging';
 import { hasTagRuleCondition } from '../shared/tagEngine';
 import { TagIllustration } from './TagIllustration';
 import { Address, Modal, PagePicker, Pattern } from './TagParts';
@@ -23,6 +24,18 @@ type Props = {
   close: () => void;
   save: (rule: TagRule, before?: string) => void;
 };
+
+const ranges = { host: '整个域名', url: '指定网址', title: '页面标题', content: '页面内容', combined: '组合条件' };
+type Range = keyof typeof ranges;
+
+function ruleRange(rule: TagRule): Range {
+  if (rule.matchMode === 'host') return 'host';
+  if ([rule.urlPattern, rule.titlePattern, rule.domTextPattern || rule.domSelector].filter(Boolean).length > 1)
+    return 'combined';
+  if (rule.titlePattern) return 'title';
+  if (rule.domTextPattern || rule.domSelector) return 'content';
+  return 'url';
+}
 
 const tones: [TagTone, string][] = [
   ['deep', '醒目'],
@@ -85,13 +98,43 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   const rules = settings.tagRules;
   const existing = rules.find((r) => r.id === initial.id);
   const [assist, setAssist] = useState(ai);
-  const [draft, setDraft] = useState(initial);
-  const [typed, setTyped] = useState(initial.urlPattern);
+  const [range, setRange] = useState(() => ruleRange(initial));
+  const [hostInput, setHostInput] = useState(initial.matchMode === 'host' ? initial.urlPattern : '');
+  const [typed, setTyped] = useState(initial.matchMode === 'host' ? '' : initial.urlPattern);
+  const [fields, setFields] = useState<TagRule>(() => initial.matchMode === 'host'
+    ? { ...initial, matchMode: 'regex', urlPattern: '' } : initial);
+  // Keep edits when switching ranges, but never save or preview a hidden condition.
+  const draft = useMemo<TagRule>(() => {
+    if (range === 'combined') return fields;
+    const rule = { ...fields };
+    if (range !== 'title') delete rule.titlePattern;
+    if (range !== 'content') {
+      delete rule.domSelector;
+      delete rule.domTextPattern;
+    }
+    if (range !== 'url') {
+      rule.urlPattern = '';
+      rule.matchMode = 'regex';
+      delete rule.description;
+    }
+    if (range === 'host') {
+      const address = parseAddress(hostInput);
+      rule.matchMode = 'host';
+      rule.urlPattern = address ? getTagHost(address.href) ?? '' : isTagHost(hostInput.trim()) ? hostInput.trim() : '';
+    }
+    return rule;
+  }, [fields, range, hostInput]);
   const [raw, setRaw] = useState('');
   const [negative, setNegative] = useState('');
   const [note, setNote] = useState('');
   const [more, setMore] = useState(false);
   const [pick, setPick] = useState(false);
+  const [pendingUrls, setPendingUrls] = useState<string[]>([]);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
+  function collapsePicker() {
+    setPick(false);
+    requestAnimationFrame(() => pickerTrigger.current?.focus());
+  }
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState<Suggestion[]>([]);
   const [selected, select] = useState(0);
@@ -128,7 +171,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
     examples.include.length !== lines(raw).length || examples.exclude.length !== lines(negative).length;
   const tooMany = examples.include.length + examples.exclude.length > 30;
   const suggestion = options[selected];
-  const patch = (fields: Partial<TagRule>) => setDraft((prev) => ({ ...prev, ...fields }));
+  const patch = (fields: Partial<TagRule>) => setFields((prev) => ({ ...prev, ...fields }));
   function changePattern(input: string) {
     setTyped(input);
     const urlPattern = assist ? input : manualPattern(input);
@@ -137,10 +180,12 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   }
   function choose(s: Suggestion, index: number) {
     select(index);
+    setRange(draft.titlePattern || draft.domTextPattern || draft.domSelector ? 'combined' : 'url');
     setTyped(s.pattern);
     setPromote(!existing);
     setCopied(false);
-    patch({
+    setFields({
+      ...draft,
       name: named.current ? draft.name : s.name,
       description: s.description,
       urlPattern: s.pattern,
@@ -154,7 +199,6 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   }
   async function generate() {
     setBusy(true);
-    setPick(false);
     setNotice('');
     const controller = new AbortController();
     request.current = controller;
@@ -163,7 +207,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
       const { suggestions, reason } = await suggest(settings, examples, prompt, controller.signal);
       if (controller.signal.aborted) return;
       const fresh = suggestions.filter(
-        (s) => !rules.some((r) => r.id !== draft.id && sameConditions(r, { ...draft, urlPattern: s.pattern })),
+        (s) => !rules.some((r) => r.id !== draft.id && sameConditions(r, { ...draft, matchMode: 'template', urlPattern: s.pattern })),
       );
       setOptions(fresh);
       if (!fresh.length) expand(true);
@@ -187,23 +231,24 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   const fieldError = (['titlePattern', 'domTextPattern'] as const).some(
     (k) => draft[k]?.trim() && draft[k] !== initial[k] && validatePattern(draft[k]!),
   );
-  const error =
-    suggestion && !draft.urlPattern.trim()
-      ? '请填写匹配表达式'
-      : fieldError
-        ? '请检查标题或页面文字中的正则表达式'
-        : !hasTagRuleCondition(draft)
-          ? '请至少填写一项匹配条件'
-          : draft.urlPattern && (draft.urlPattern !== existing?.urlPattern || suggestion)
-            ? validatePattern(draft.urlPattern, suggestion ? examples : undefined)
-            : '';
+  function validationError() {
+    if (range === 'host')
+      return isTagHost(draft.urlPattern) && !draft.urlPattern.includes('*') ? '' : '请填写有效的域名或网址';
+    if (assist && suggestion && !draft.urlPattern.trim()) return '请填写匹配表达式';
+    if (fieldError) return '请检查标题或页面文字中的正则表达式';
+    if (!hasTagRuleCondition(draft)) return '请至少填写一项匹配条件';
+    if (draft.urlPattern && (draft.urlPattern !== existing?.urlPattern || suggestion))
+      return validatePattern(draft.urlPattern, assist && suggestion ? examples : undefined);
+    return '';
+  }
+  const error = validationError();
   const duplicate =
     existing && sameConditions(existing, draft)
       ? undefined
       : rules.find((r) => r.id !== draft.id && sameConditions(r, draft));
   const preview = useMemo(
-    () => (!editing || error ? null : previewRule(rules, draft, tabs, examples.include, promote)),
-    [rules, draft, tabs, examples, promote, editing, error],
+    () => (!editing || error ? null : previewRule(rules, draft, tabs, assist ? examples.include : [], promote)),
+    [rules, draft, tabs, examples, promote, editing, error, assist],
   );
   const rows = preview?.rows.filter(({ tab }) => scope === 'all' || (tab.workspaceId ?? 'none') === scope) ?? [];
   const show = assist && !suggestion;
@@ -216,6 +261,34 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
     : existing
       ? '编辑标签规则'
       : '手动创建规则';
+  const pickerButton = (
+    <button ref={pickerTrigger} className="tg-link" onClick={() => setPick(true)}>
+      <PanelsTopLeft size={15} />
+      从已打开的网页选择{assist && pendingUrls.length > 0 && '（' + pendingUrls.length + '）'}
+    </button>
+  );
+  if (pick) return (
+    <Modal title="从已打开的网页选择" picking close={collapsePicker}>
+      <PagePicker
+        tabs={tabs}
+        workspaces={workspaces}
+        ungrouped={settings.ungroupedAppearance}
+        single={!assist}
+        selected={pendingUrls}
+        select={setPendingUrls}
+        onPick={(urls) => {
+          if (assist) {
+            setRaw([...new Set([...lines(raw), ...urls])].join('\n'));
+            setPendingUrls([]);
+            clear();
+          } else {
+            setHostInput(getTagHost(urls[0]) ?? '');
+          }
+          collapsePicker();
+        }}
+      />
+    </Modal>
+  );
   return (
     <Modal title={title} close={close}>
       <div className="tg-scroll" ref={scroll}>
@@ -249,25 +322,12 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
               }}
             />
             <div className="tg-between">
-              <button aria-expanded={pick} onClick={() => setPick(!pick)}>
-                <Plus size={14} />
-                从已打开的网页选择
-              </button>
+              {pickerButton}
               <button aria-expanded={more} onClick={() => setMore(!more)}>
-                <Plus size={14} />
+                {more ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 {more ? '收起要求' : '补充要求'}
               </button>
             </div>
-            {pick && (
-              <PagePicker
-                tabs={tabs}
-                onPick={(urls) => {
-                  setRaw([...new Set([...lines(raw), ...urls])].join('\n'));
-                  clear();
-                  setPick(false);
-                }}
-              />
-            )}
             {more && (
               <>
                 <textarea
@@ -296,11 +356,11 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
               <p>
                 可直接使用本地建议，或
                 <a href="#ai-organize" onClick={close}>
-                  配置 DeepSeek
+                  配置 AI
                 </a>
               </p>
             ) : (
-              <p>仅发送脱敏网址和补充要求给 DeepSeek。请勿填写私密信息。</p>
+              <p>只向 AI 发送脱敏后的网址和补充要求。请勿填写私密信息。</p>
             )}
             <button
               className={suggestion ? 'tg-secondary' : 'tg-primary tg-generate'}
@@ -405,43 +465,70 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
               </details>
             ) : (
               <>
-                <label>
-                  匹配网址或正则表达式
-                  <input
-                    spellCheck={false}
-                    value={typed}
-                    placeholder="例如 figma.com 或 github.com/pulls"
-                    onChange={(e) => changePattern(e.target.value)}
-                  />
-                </label>
-                {typed !== draft.urlPattern && <Pattern rule={draft} />}
-                <details open={!!(initial.titlePattern || initial.domTextPattern || initial.domSelector)}>
-                  <summary>高级 · 标题和页面内容</summary>
+                <div className="tg-range" role="group" aria-label="匹配范围">
+                  {(Object.keys(ranges) as Range[]).map((value) => (
+                    <button key={value} aria-pressed={range === value} onClick={() => {
+                      setRange(value);
+                    }}>
+                      {ranges[value]}
+                    </button>
+                  ))}
+                </div>
+                {range === 'host' && (
+                  <div className="tg-host">
+                    <div className="tg-between">
+                      <label htmlFor="tg-host-input">域名或网址</label>
+                      {pickerButton}
+                    </div>
+                    <input id="tg-host-input" spellCheck={false} value={hostInput}
+                      placeholder="例如 docs.example.com" onChange={(e) => setHostInput(e.target.value)} />
+                    <p>{draft.urlPattern ? '匹配 ' + draft.urlPattern + ' 下的所有页面' : '自动提取域名'}，不含子域名。</p>
+                  </div>
+                )}
+                {range === 'combined' && <p>只匹配同时满足所有已填条件的页面。</p>}
+                {(range === 'url' || range === 'combined') && (
+                  <>
+                    <label>
+                      匹配网址或正则表达式
+                      <input
+                        spellCheck={false}
+                        value={typed}
+                        placeholder="例如 figma.com 或 github.com/pulls"
+                        onChange={(e) => changePattern(e.target.value)}
+                      />
+                    </label>
+                    {typed !== draft.urlPattern && <Pattern rule={draft} />}
+                  </>
+                )}
+                {(range === 'title' || range === 'combined') && (
                   <label>
                     标题关键词或正则
-                    <input
-                      value={draft.titlePattern ?? ''}
-                      onChange={(e) => patch({ titlePattern: e.target.value })}
-                    />
+                    <input value={draft.titlePattern ?? ''}
+                      onChange={(e) => patch({ titlePattern: e.target.value, description: undefined })} />
                   </label>
-                  <label>
-                    页面文字关键词或正则
-                    <input
-                      value={draft.domTextPattern ?? ''}
-                      onChange={(e) => patch({ domTextPattern: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    CSS 选择器（留空时查找全文）
-                    <input
-                      value={draft.domSelector ?? ''}
-                      onChange={(e) => patch({ domSelector: e.target.value })}
-                    />
-                  </label>
-                </details>
+                )}
+                {(range === 'content' || range === 'combined') && (
+                  <>
+                    <label>
+                      页面文字关键词或正则
+                      <input value={draft.domTextPattern ?? ''}
+                        onChange={(e) => patch({ domTextPattern: e.target.value, description: undefined })} />
+                    </label>
+                    <label>
+                      CSS 选择器（留空时查找全文）
+                      <input value={draft.domSelector ?? ''} onChange={(e) => patch({ domSelector: e.target.value })} />
+                    </label>
+                  </>
+                )}
               </>
             )}
-            {error && (draft.urlPattern || draft.name) && <p role="alert">{error}</p>}
+            <div className="tg-between tg-protection">
+              <span>清扫时保护这些网页</span>
+              <button role="switch" aria-label="清扫时保护这些网页" aria-checked={!!draft.protectFromCleanup}
+                className={'apple-switch apple-switch-sm' + (draft.protectFromCleanup ? ' on' : '')}
+                onClick={() => patch({ protectFromCleanup: !draft.protectFromCleanup })} />
+            </div>
+            {error && (range === 'host' ? hostInput : draft.urlPattern || draft.name) && <p role="alert">{error}</p>}
             {duplicate && <p role="alert">与「{duplicate.name}」条件重复，请调整范围。</p>}
             {assist && suggestion?.pattern !== draft.urlPattern && (
               <p>已手动修改表达式，预览以修改后的内容为准。</p>
@@ -486,7 +573,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
         )}
       </div>
       <footer className="tg-footer">
-        <button className="tg-link" disabled={busy} onClick={() => setAssist(!assist)}>
+        <button className="tg-link" disabled={busy} onClick={() => { clear(); setAssist(!assist); }}>
           {assist ? (existing ? '手动编辑' : '手动创建') : '使用 AI 生成'}
         </button>
         {editing && (

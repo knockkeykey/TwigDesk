@@ -177,7 +177,7 @@ export interface TabNode {
   positionPinned?: boolean; // fixed in the tree; independent of Chrome native pinning
   autoTag: TagBadge | null;
   manualTag: TagBadge | null;
-  domainTag?: TagBadge | null; // derived from the saved exact-host label
+  domainTag?: TagBadge | null; // legacy snapshot only
   tagEmoji?: string | null; // optional Fluent Emoji ID overlaid independently of text tag
   openedExternally: boolean; // true if no opener in an existing workspace
   lastAccessed?: number; // Unix ms from chrome.tabs.Tab.lastAccessed or activation tracking
@@ -185,13 +185,14 @@ export interface TabNode {
 
 export interface TagRule {
   /** Absent on v1 records. Legacy patterns keep the original regexp/substring fallback. */
-  matchMode?: 'legacy' | 'regex' | 'template';
+  matchMode?: 'legacy' | 'regex' | 'template' | 'host';
+  protectFromCleanup?: boolean;
   description?: string;
   id: string;
   name: string; // Tag label displayed in pill, e.g. "ones-缺陷", "设计稿"
   tone: TagTone;
   enabled: boolean;
-  urlPattern: string; // regex or substring matched against URL
+  urlPattern: string; // canonical hostname in host mode, otherwise a URL expression
   titlePattern?: string; // legacy optional regex matched against page title
   domSelector?: string; // optional CSS selector (empty => document.body.innerText)
   domTextPattern?: string; // optional regex matched against selected DOM text
@@ -261,13 +262,18 @@ export interface SmartGroupRule {
 
 export interface Settings {
   toolbarOrder?: ToolbarAction[];
+  toolbarSearchWidth?: number;
+  toolbarSearchIndex?: number;
+  toolbarSearchHidden?: boolean;
   treeColors?: TreeColorSettings;
   ungroupedAppearance?: Partial<Pick<Workspace, 'name' | 'color'>>;
   theme: ThemeMode;
   recentVisitRipples?: boolean; // Keep the existing preference key for the visit trail.
+  originRailEnabled?: boolean;
   originRailOpacity?: number; // 0..100, default 33
   visitTrailOpacity?: number; // 0..100, default 33
   newChildFirst?: boolean;
+  newSiblingAfterCurrent?: boolean;
   limitExpandedWorkspaces?: boolean;
   maxExpandedWorkspaces?: number;
   autoHideSidePanelOnFullscreen: boolean;
@@ -449,6 +455,8 @@ export type RuntimeMessage = (
   | { type: 'CREATE_WORKSPACE_TAB'; workspaceId: string | null; windowId?: number }
   | { type: 'CREATE_SIBLING_TAB'; sourceTabId: number }
   | ({ type: 'CREATE_VIRTUAL_TAB' } & import('./virtualTabs').VirtualCreation)
+  | { type: 'REPLACE_WITH_NEW_TAB'; tabId: number }
+  | { type: 'REPLACE_WITH_VIRTUAL_TAB'; tabId: number; title: string }
   | { type: 'RENAME_VIRTUAL_TAB'; tabId: number; title: string }
   | { type: 'CREATE_CHILD_TAB'; parentTabId: number; virtualEntry?: 'row' | 'menu' }
   | { type: 'DUPLICATE_TAB'; tabId: number }
@@ -458,7 +466,6 @@ export type RuntimeMessage = (
   | { type: 'SET_TREE_COLOR'; tabId: number; color: TreeColorChoice }
   | { type: 'SET_TAB_TAG'; tabId: number; tag: TagBadge | null }
   | { type: 'SET_TAB_EMOJI'; tabId: number; emoji: string | null }
-  | { type: 'SET_DOMAIN_TAG'; host: string; tag: TagBadge | null }
   | {
       type: 'MOVE_TAB_TO_NEW_WINDOW';
       tabId: number;

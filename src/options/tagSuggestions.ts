@@ -59,8 +59,9 @@ const branch = '(?:[/?#]|$)';
 // Only newly entered plain addresses are normalized. Existing expressions
 // retain the legacy full-URL search, including intentionally unanchored patterns.
 export function manualPattern(input: string) {
-  const url = parseAddress(input);
-  if (!url || !/^(?:https?:\/\/)?[a-z0-9.-]+(?::\d+)?(?:\/[\w.\/~%-]*)?$/i.test(input)) return input;
+  const address = input.endsWith('/*') ? input.slice(0, -1) : input;
+  const url = parseAddress(address);
+  if (!url || !/^(?:https?:\/\/)?[a-z0-9.-]+(?::\d+)?(?:\/[\w.\/~%-]*)?$/i.test(address)) return input;
   return compile([url.host], pathParts(url), true);
 }
 
@@ -105,6 +106,7 @@ export function validatePattern(pattern: string, examples?: Examples) {
 }
 
 export function sameConditions(a: TagRule, b: TagRule) {
+  if ((a.matchMode === 'host') !== (b.matchMode === 'host')) return false;
   return (['urlPattern', 'titlePattern', 'domSelector', 'domTextPattern'] as const).every(
     (k) => (a[k] || '') === (b[k] || ''),
   );
@@ -187,7 +189,7 @@ parts 仅包含路径片段，不含协议、主机、参数。固定片段原�
 
 export async function suggest(settings: Settings, examples: Examples, note: string, signal: AbortSignal) {
   const fallback = (reason: string) => ({ suggestions: candidates(examples, []), reason });
-  if (!settings.deepseekApiKey?.trim()) return fallback('未配置 DeepSeek，已使用本地建议');
+  if (!settings.deepseekApiKey?.trim()) return fallback('未配置 AI，已使用本地建议');
   if (![...examples.include, ...examples.exclude].every((u) => allowedPage(u.href, settings)))
     return fallback('包含已排除的网站，仅在本地处理');
   let reason = '网络连接失败';

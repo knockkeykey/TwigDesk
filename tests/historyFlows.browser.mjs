@@ -529,8 +529,10 @@ test('R11 合并入口的清理预览可取消，确认只关闭当前范围内�
     await click(root + ' .ws-organize-menu .popover-item:has(.ws-cleanup-icon)');
     await until(() => run(expected => {
       const dialog = document.querySelector('.ws-cleanup-dialog[open]');
-      return !document.querySelector('.ws-organize-menu') &&
-        dialog?.querySelector('.cleanup-row-title')?.textContent.includes(expected);
+      // The welcome and settings tabs may also be listed as duplicates before the fixture.
+      return !document.querySelector('.ws-organize-menu') && !!dialog &&
+        [...dialog.querySelectorAll('.cleanup-row.is-checked .cleanup-row-title')]
+          .some(row => row.textContent.trim() === 'Daily ' + expected);
     }, title), 'cleanup preview for ' + title);
     assert.deepEqual(ids((await check('preview only')).native), ids(baseline.native));
   }
@@ -1239,7 +1241,7 @@ test('R24 虚拟父页与真实子页的颜色、表情、固定、手动标签�
   });
 });
 
-test('R25 开关两种状态下，新建同级标签和副本都紧跟来源分支，撤销恢复原顺序', async t => {
+test('R25 子页开关两种状态下，新建同级标签和副本默认紧跟来源分支，撤销恢复原顺序', async t => {
   const { create, workspace, command, click, check } = await setup(t);
   const ws = await workspace('Siblings');
   const parent = await create('parent', ws);
@@ -1312,4 +1314,56 @@ test('R26 未分组虚拟标签的行内和菜单加号均在已有多层树前�
   await command('UPDATE_SETTINGS', { settings: { ...initial.settings, newChildFirst: false } });
   await add(plus, expected.length);
   await add('[role="menuitem"][aria-keyshortcuts="S"]', expected.length, true);
+});
+
+test('R27 关闭同级开关后，同级标签和副本追加到同级末尾，重新开启不重排已有页面', async t => {
+  const { browser, create, workspace, command, click, check } = await setup(t);
+  const ws = await workspace('Placement');
+  const parent = await create('parent', ws);
+  const tail = await create('tail', ws);
+  const b = await create('B', ws, parent);
+  const a = await create('A', ws, parent);
+  const leaf = await create('leaf', ws, b);
+  const options = await browser.page('options.html');
+  const toggle = '[role="switch"][aria-label="新同级标签页紧跟当前分支"]';
+  const checked = value => options.run((sel, v) =>
+    document.querySelector(sel)?.getAttribute('aria-checked') === String(v), toggle, value).catch(() => false);
+  await options.cdp('Page.bringToFront');
+  await until(() => checked(true), 'default enabled');
+  await clickElement(options, toggle);
+  await check('independent settings persisted', data => {
+    assert.deepEqual(data.native.filter(tab => data.tabs[tab.id].workspaceId === ws).map(tab => tab.id), [parent, a, b, leaf, tail]);
+    assert.equal(data.stored.settings.newSiblingAfterCurrent, false);
+    assert.equal(data.stored.settings.newChildFirst, true);
+    assert.deepEqual(rows(data, ws), [parent, a, b, leaf, tail]);
+  });
+  await options.cdp('Page.reload');
+  await until(() => checked(false), 'saved switch restored');
+  const added = [];
+  for (const key of ['S', 'D']) {
+    await click(`#tab-row-${a} [aria-label="更多操作"]`);
+    await click(`[role="menuitem"][aria-keyshortcuts="${key}"]`);
+    const after = await check('append ' + key, data => {
+      const id = rows(data, ws).at(-2);
+      assert.deepEqual(rows(data, ws), [parent, a, b, leaf, ...added, id, tail]);
+      assert.equal(data.tabs[id].parentTabId, parent);
+      if (key === 'S') assert.equal(data.tabs[id].createdFrom.tabId, a);
+      else assert.equal(data.tabs[id].url, data.tabs[a].url);
+      const native = data.native.map(tab => tab.id);
+      assert.ok(native.indexOf(id) > native.indexOf(added.at(-1) ?? leaf));
+      assert.ok(native.indexOf(id) < native.indexOf(tail));
+    });
+    added.push(rows(after, ws).at(-2));
+  }
+  await options.cdp('Page.bringToFront');
+  await clickElement(options, toggle);
+  const original = [parent, a, b, leaf, ...added, tail];
+  await check('re-enable without reordering', data => {
+    assert.equal(data.stored.settings.newSiblingAfterCurrent, true);
+    assert.deepEqual(rows(data, ws), original);
+  });
+  const { tabId } = await command('CREATE_SIBLING_TAB', { sourceTabId: a });
+  await check('insert beside source', data => assert.deepEqual(rows(data, ws), [parent, a, tabId, b, leaf, ...added, tail]));
+  await command('UNDO');
+  await check('undo', data => assert.deepEqual(rows(data, ws), original));
 });

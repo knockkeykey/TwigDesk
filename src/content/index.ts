@@ -1,5 +1,6 @@
 import { readTitleContext } from './titleContext';
 import { showTabDragPreview } from './tabDragPreview';
+import type { DomTagResult } from '../shared/tagEngine';
 
 interface DomRuleInput {
   id: string;
@@ -29,8 +30,9 @@ if (!window.__tabspaceContentLoaded) {
   let lastDomResult = '';
   let domTimer: number | null = null;
 
-  const evaluateDomRules = (rules: DomRuleInput[]) => {
+  const evaluateDomRules = (rules: DomRuleInput[]): DomTagResult => {
     const matchedIds: string[] = [];
+    const emptySelectorIds: string[] = [];
     let bodyTextCache: string | null = null;
 
     for (const rule of rules) {
@@ -41,6 +43,7 @@ if (!window.__tabspaceContentLoaded) {
           text = Array.from(els)
             .map((el) => el.textContent || '')
             .join(' ');
+          if (!text.trim()) emptySelectorIds.push(rule.id);
         } catch {
           text = '';
         }
@@ -56,7 +59,7 @@ if (!window.__tabspaceContentLoaded) {
       }
     }
 
-    return { matchedIds, url: location.href };
+    return { matchedIds, emptySelectorIds, url: location.href };
   };
 
   // SPA detail fields may mount after the background's bounded retries, or

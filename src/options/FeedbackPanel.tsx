@@ -1,8 +1,55 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Download, ImagePlus, RefreshCw, Send, Trash2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Bug,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  Download,
+  FileText,
+  ImagePlus,
+  Inbox,
+  Lightbulb,
+  Mail,
+  MessageCircle,
+  MessageSquarePlus,
+  Monitor,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { EmptyIllustration } from '../shared/EmptyIllustration';
 import { diagnostics, type LogRow } from '../shared/diagnostics';
-import { categories, encodePhoto, environmentInfo, forget, receipts, remember, requestFeedback, diagnosticExport, diagnosticText, logDetail, logStatus } from './feedback';
+import { CategoryHero, SettingRowLead } from './SettingsParts';
+import {
+  categories,
+  diagnosticExport,
+  diagnosticText,
+  encodePhoto,
+  environmentInfo,
+  forget,
+  logDetail,
+  logStatus,
+  receipts,
+  remember,
+  requestFeedback,
+} from './feedback';
 import './feedback.css';
+
+type FeedbackTab = '提交反馈' | '我的反馈' | '诊断日志';
+
+const categoryMeta: Record<string, typeof Bug> = {
+  问题反馈: Bug,
+  功能需求: Lightbulb,
+  改进建议: Sparkles,
+  其他: MessageCircle,
+};
 
 function exportRows(rows: LogRow[], enabled: boolean, filtered: boolean) {
   const report = diagnosticExport(rows, enabled, environmentInfo(), filtered);
@@ -14,10 +61,28 @@ function exportRows(rows: LogRow[], enabled: boolean, filtered: boolean) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function History() {
+function summarizeLogHeader(logs: string) {
+  const statsLine = logs.split('\n')[1] ?? '';
+  const match = statsLine.match(/(\d+)\s*条\s*·\s*失败\s*(\d+)\s*·\s*注意\s*(\d+)/);
+  if (!match) return '';
+  const [, total, failures, warnings] = match;
+  const parts = [`${total} 条`];
+  if (Number(failures) > 0) parts.push(`失败 ${failures}`);
+  if (Number(warnings) > 0) parts.push(`注意 ${warnings}`);
+  return parts.join(' · ');
+}
+
+function History({
+  onGoSubmit,
+  onCountChange,
+}: {
+  onGoSubmit: () => void;
+  onCountChange: (count: number) => void;
+}) {
   const [items, setItems] = useState(receipts);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+
   async function refresh() {
     setBusy(true);
     let failures = 0;
@@ -25,38 +90,109 @@ function History() {
     for (const item of list) {
       try {
         const result = await requestFeedback(item.key);
-        if (receipts().some(other => other.key === item.key)) remember({ ...item, ...result });
-      } catch { failures++; }
+        if (receipts().some((other) => other.key === item.key)) remember({ ...item, ...result });
+      } catch {
+        failures++;
+      }
     }
-    setItems(receipts());
+    const updated = receipts();
+    setItems(updated);
+    onCountChange(updated.length);
     setMessage(failures ? '部分状态暂时无法更新，已保留上次结果。' : '状态已更新');
     setBusy(false);
   }
+
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => { if (!cancelled && items.length) void refresh(); });
-    return () => { cancelled = true; };
+    queueMicrotask(() => {
+      if (!cancelled && items.length) void refresh();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
-  return <section className="fb-card">
-    <div className="fb-row">
-      <h2>我的反馈</h2>
-      <button className="btn-secondary" disabled={!items.length || busy} onClick={refresh}>
-        <RefreshCw size={14} />{busy ? '更新中…' : '刷新状态'}
-      </button>
+
+  return (
+    <div className="opt-cat-panel view-panel-enter">
+      <CategoryHero
+        art="history"
+        tint="teal"
+        title="我的反馈"
+        description="查询凭证只存在当前浏览器。删掉本机记录后就没法再查进度，但已经提交的反馈不受影响。"
+      />
+      <section className="opt-section">
+        <h2 className="opt-section-title-lg">
+          <Inbox size={16} aria-hidden="true" />
+          提交记录
+        </h2>
+        <div className="fb-card opt-card">
+          <div className="opt-row">
+            <SettingRowLead
+              icon={<Inbox size={17} />}
+              tint="teal"
+              title="本机反馈列表"
+              description={items.length ? `当前记录了 ${items.length} 条反馈，可随时刷新最新处理进度。` : '在这台设备上提交反馈后，会在这里保留查询凭证。'}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!items.length || busy}
+              onClick={refresh}
+            >
+              <RefreshCw size={14} className={busy ? 'fb-spin' : undefined} aria-hidden="true" />
+              {busy ? '更新中…' : '刷新状态'}
+            </button>
+          </div>
+
+          <p className="fb-status-strip" role="status">{message}</p>
+
+          {items.length === 0 ? (
+            <div className="fb-empty">
+              <EmptyIllustration variant="idle" size={104} />
+              <p>这台设备上还没有提交过反馈</p>
+              <button type="button" className="btn-primary" onClick={onGoSubmit}>
+                <MessageSquarePlus size={14} aria-hidden="true" />
+                去提交一条
+              </button>
+            </div>
+          ) : (
+            <div className="fb-record-list">
+              {items.map((item) => (
+                <div className="fb-record" key={item.key}>
+                  <div className="fb-record-main">
+                    <div className="fb-record-head">
+                      <span className="fb-issue-num">#{item.number}</span>
+                      <strong>{item.title}</strong>
+                    </div>
+                    <time>{new Date(item.time).toLocaleString('zh-CN', { hour12: false })}</time>
+                  </div>
+                  <div className="fb-record-actions">
+                    <span className="fb-badge" data-status={item.status}>{item.status}</span>
+                    <button
+                      type="button"
+                      className="btn-danger-icon"
+                      title="删除本机记录"
+                      aria-label={`删除反馈 #${item.number}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (!confirm('删除本机记录后无法再查询这条反馈，确定删除？')) return;
+                        forget(item.key);
+                        const next = receipts();
+                        setItems(next);
+                        onCountChange(next.length);
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
     </div>
-    <p>仅在当前浏览器保存查询凭证。删除本机记录后将无法继续查询，已提交的反馈会保留。</p>
-    {items.length === 0 && <div className="fb-empty">这台设备还没有反馈记录</div>}
-    {items.map(item => <div className="fb-record" key={item.key}>
-      <div><strong>#{item.number}　{item.title}</strong><p>{new Date(item.time).toLocaleString()}</p></div>
-      <span className="fb-badge">{item.status}</span>
-      <button className="btn-danger-icon" title="删除本机记录" disabled={busy} onClick={() => {
-        if (!confirm('删除本机记录后无法再查询这条反馈，确定删除？')) return;
-        forget(item.key);
-        setItems(receipts());
-      }}><Trash2 size={15} /></button>
-    </div>)}
-    <p role="status">{message}</p>
-  </section>;
+  );
 }
 
 function LogViewer({ clearPreview }: { clearPreview: () => void }) {
@@ -66,19 +202,37 @@ function LogViewer({ clearPreview }: { clearPreview: () => void }) {
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(100);
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
   async function copyContext(row?: LogRow) {
     try {
       const data = await diagnostics('read');
       setRows(data.rows);
       setEnabled(data.enabled);
-      const index = row ? data.rows.findIndex(item => (item.firstTime ?? item.time) === (row.firstTime ?? row.time) && item.run === row.run &&
-        item.trace === row.trace && item.action === row.action && item.phase === row.phase && item.detail === row.detail) : 0;
-      if (index < 0 || !data.rows.length) { setNotice('记录已过期或已清空，请重新选择。'); return; }
-      await navigator.clipboard.writeText(diagnosticText(data.rows, data.enabled, environmentInfo(), row ? index : undefined));
+      const index = row
+        ? data.rows.findIndex(
+            (item) =>
+              (item.firstTime ?? item.time) === (row.firstTime ?? row.time) &&
+              item.run === row.run &&
+              item.trace === row.trace &&
+              item.action === row.action &&
+              item.phase === row.phase &&
+              item.detail === row.detail,
+          )
+        : 0;
+      if (index < 0 || !data.rows.length) {
+        setNotice('记录已过期或已清空，请重新选择。');
+        return;
+      }
+      await navigator.clipboard.writeText(
+        diagnosticText(data.rows, data.enabled, environmentInfo(), row ? index : undefined),
+      );
       setNotice('已复制脱敏摘要，可连同操作步骤和实际现象一起发给开发者。');
-    } catch { setNotice('未能复制，请刷新后重试或导出日志。'); }
+    } catch {
+      setNotice('未能复制，请刷新后重试或导出日志。');
+    }
   }
-  const [error, setError] = useState('');
+
   async function load(command: 'enable' | 'disable' | 'clear' | 'read' = 'read') {
     try {
       setNotice('');
@@ -87,55 +241,246 @@ function LogViewer({ clearPreview }: { clearPreview: () => void }) {
       setRows(data.rows);
       setEnabled(data.enabled);
       setError('');
-    } catch { setError('无法访问本地日志，请检查浏览器存储空间。'); }
+    } catch {
+      setError('无法访问本地日志，请检查浏览器存储空间。');
+    }
   }
-  useEffect(() => { void load(); }, []);
+
+  useEffect(() => {
+    void load();
+  }, []);
+
   const search = query.trim().toLowerCase();
-  const results = rows.filter(row => (!onlyErrors || row.failed || row.warning) &&
-    (!search || (row.action + ' ' + logDetail(row)).toLowerCase().includes(search)));
-  return <section className="fb-card">
-    <div className="fb-row">
-      <h2>本地诊断日志</h2>
-      <label><input type="checkbox" checked={enabled} onChange={() => load(enabled ? 'disable' : 'enable')} /> 记录日志</label>
+  const failedCount = rows.filter((row) => row.failed).length;
+  const warningCount = rows.filter((row) => row.warning && !row.failed).length;
+  const results = rows.filter(
+    (row) =>
+      (!onlyErrors || row.failed || row.warning) &&
+      (!search || (row.action + ' ' + logDetail(row)).toLowerCase().includes(search)),
+  );
+  const hasFilter = Boolean(search || onlyErrors);
+
+  return (
+    <div className="opt-cat-panel view-panel-enter">
+      <CategoryHero
+        art="diagnostics"
+        tint="indigo"
+        title="本地诊断日志"
+        description="最多保留 7 天（10,000 条 / 5 MB），只在本地保存；复制和导出都不会自动发给任何人。"
+      />
+      <section className="opt-section">
+        <h2 className="opt-section-title-lg">
+          <FileText size={16} aria-hidden="true" />
+          日志管理与排查
+        </h2>
+        <div className="fb-card opt-card">
+          <div className="opt-row">
+            <SettingRowLead
+              icon={<FileText size={17} />}
+              tint="indigo"
+              title="记录本地诊断日志"
+              description="开启后会记录不含网址、标题和密钥的脱敏操作轨迹，便于定位异常。"
+              titleId="fb-diag-record-label"
+            />
+            <input
+              type="checkbox"
+              role="switch"
+              className="fb-switch"
+              aria-labelledby="fb-diag-record-label"
+              checked={enabled}
+              onChange={() => load(enabled ? 'disable' : 'enable')}
+            />
+          </div>
+
+          <div className="title-stats fb-log-stats">
+            <div>
+              <span>本地记录</span>
+              <strong>{rows.length} 条</strong>
+            </div>
+            <div className={failedCount > 0 ? 'is-danger' : undefined}>
+              <span>失败</span>
+              <strong>{failedCount} 条</strong>
+            </div>
+            <div className={warningCount > 0 ? 'is-warning' : undefined}>
+              <span>注意</span>
+              <strong>{warningCount} 条</strong>
+            </div>
+          </div>
+
+          <div className="opt-row opt-row-stack-mobile fb-row fb-diag-row">
+            <SettingRowLead
+              icon={<Copy size={17} />}
+              tint="blue"
+              title="排查摘要与导出"
+              description={
+                hasFilter
+                  ? '复制首条匹配记录附近的正常上下文，最多 80 条。'
+                  : '包含运行环境和最多 80 条日志，优先保留异常前后记录。'
+              }
+            />
+            <div className="fb-diag-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!results.length}
+                onClick={() => copyContext(hasFilter ? results[0] : undefined)}
+              >
+                <Copy size={14} aria-hidden="true" />
+                {hasFilter ? '复制首条匹配记录的上下文' : '复制排查摘要'}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!results.length}
+                onClick={() => exportRows(results, enabled, hasFilter)}
+              >
+                <Download size={14} aria-hidden="true" />
+                导出 {results.length} 条
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => load()}>
+                <RefreshCw size={14} aria-hidden="true" />
+                刷新
+              </button>
+              <button
+                type="button"
+                className="fb-link fb-clear-link"
+                disabled={!rows.length}
+                onClick={() => {
+                  if (confirm('清空本机所有诊断日志？此操作无法撤销。')) {
+                    clearPreview();
+                    void load('clear');
+                  }
+                }}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+                清空
+              </button>
+            </div>
+          </div>
+
+          {notice && (
+            <p className="fb-notice-bar" role="status">
+              <CheckCircle2 size={14} aria-hidden="true" />
+              <span>{notice}</span>
+            </p>
+          )}
+          {error && (
+            <div className="fb-alert-row" role="alert">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="opt-toolbar fb-log-filters">
+            <div className="fb-search-wrap">
+              <Search size={14} className="rule-search-icon" aria-hidden="true" />
+              <input
+                className="fb-input fb-search-input"
+                type="search"
+                placeholder="搜索操作、原因或编号"
+                aria-label="搜索日志"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="rule-search-clear"
+                  aria-label="清空搜索"
+                  onClick={() => setQuery('')}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            <div className="fb-filter-chips">
+              {['AI 标题', 'AI 整理', 'AI 清扫'].map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`sg-tag-chip fb-filter-chip ${query === name ? 'is-active' : ''}`}
+                  aria-pressed={query === name}
+                  onClick={() => setQuery(query === name ? '' : name)}
+                >
+                  {name}
+                </button>
+              ))}
+              <label className={`fb-error-toggle ${onlyErrors ? 'is-active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={onlyErrors}
+                  onChange={(e) => setOnlyErrors(e.target.checked)}
+                />
+                <span>仅异常</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="fb-log">
+            {results.slice(0, limit).map((row, i) => (
+              <div
+                key={i}
+                className="fb-log-row"
+                data-error={row.failed}
+                data-warning={row.warning && !row.failed}
+              >
+                <time>{new Date(row.time).toLocaleString('zh-CN', { hour12: false })}</time>
+                <strong className="fb-log-action">
+                  <span className="fb-log-dot" aria-hidden="true" />
+                  {logStatus(row)} · {row.action}
+                </strong>
+                <span className="fb-log-detail">{logDetail(row)}</span>
+                <button
+                  type="button"
+                  className="btn-ghost-sm fb-log-copy"
+                  title="复制此条上下文"
+                  aria-label="复制此条上下文"
+                  onClick={() => void copyContext(row)}
+                >
+                  <Copy size={13} />
+                </button>
+              </div>
+            ))}
+            {!results.length && (
+              <div className="fb-empty">
+                <EmptyIllustration variant={rows.length ? 'noResult' : 'noContent'} size={96} />
+                <p>{rows.length ? '没有找到匹配的日志' : '暂时还没有日志记录'}</p>
+                {rows.length > 0 && hasFilter && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setOnlyErrors(false);
+                    }}
+                  >
+                    清除筛选条件
+                  </button>
+                )}
+              </div>
+            )}
+            {results.length > limit && (
+              <div className="fb-log-more">
+                <button type="button" className="btn-secondary" onClick={() => setLimit(limit + 100)}>
+                  显示更多（还有 {results.length - limit} 条）
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
-    <p>最多保留 7 天、10,000 条和 5 MB。临时编号仅在同一批次内有效。复制和导出均不会自动提交。</p>
-    <div className="fb-row">
-      <button className="btn-secondary" disabled={!results.length} onClick={() => copyContext(onlyErrors || search ? results[0] : undefined)}>
-        <Copy size={14} />{onlyErrors || search ? '复制首条匹配记录的上下文' : '复制排查摘要'}
-      </button>
-      <small>{onlyErrors || search ? '包含附近的正常记录，最多 80 条' : '包含运行环境和最多 80 条日志，优先保留异常前后记录'}</small>
-    </div>
-    {notice && <p role="status">{notice}</p>}
-    <div className="fb-row">
-      <input className="fb-input" type="search" placeholder="搜索操作、原因或编号" aria-label="搜索日志" value={query} onChange={e => setQuery(e.target.value)} />
-      {['AI 标题', 'AI 整理', 'AI 清扫'].map(name =>
-        <button key={name} className="btn-secondary" aria-pressed={query === name}
-          onClick={() => setQuery(query === name ? '' : name)}>{name}</button>)}
-      <label><input type="checkbox" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} /> 仅异常</label>
-      <button className="btn-secondary" onClick={() => load()}><RefreshCw size={14} />刷新</button>
-      <button className="btn-secondary" disabled={!results.length} onClick={() => exportRows(results, enabled, !!search || onlyErrors)}><Download size={14} />导出 {results.length} 条</button>
-      <button className="fb-link" disabled={!rows.length} onClick={() => {
-        if (confirm('清空本机所有诊断日志？此操作无法撤销。')) { clearPreview(); void load('clear'); }
-      }}>清空</button>
-    </div>
-    {error && <div role="alert">{error}</div>}
-    <div className="fb-log">
-      {results.slice(0, limit).map((row, i) => <div key={i} className="fb-log-row" data-error={row.failed}>
-        <time>{new Date(row.time).toLocaleString('zh-CN', { hour12: false })}</time>
-        <strong>{logStatus(row)} · {row.action}</strong><span>{logDetail(row)}</span>
-      </div>)}
-      {!results.length && <div className="fb-empty">{rows.length ? '没有匹配的日志' : '暂无日志'}</div>}
-      {results.length > limit && <button className="fb-link" onClick={() => setLimit(limit + 100)}>显示更多</button>}
-    </div>
-  </section>;
+  );
 }
 
 export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
-  const [tab, setTab] = useState('提交反馈');
+  const [tab, setTab] = useState<FeedbackTab>('提交反馈');
+  const [receiptCount, setReceiptCount] = useState(() => receipts().length);
   const [kind, setKind] = useState(categories[0]);
   const [text, setText] = useState('');
   const [contact, setContact] = useState('');
   const [images, setImages] = useState<string[]>([]);
+  const [previewImage, setPreviewImage] = useState<{ src: string; index: number } | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [includeLogs, setIncludeLogs] = useState(true);
   const [snapshot, setSnapshot] = useState<string | null>(null);
@@ -144,22 +489,56 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [copied, setCopied] = useState(false);
+  const [envCopied, setEnvCopied] = useState(false);
   const key = useRef('');
   const lastBody = useRef('');
+  const previewDialog = useRef<HTMLDialogElement>(null);
   const environment = environmentInfo();
+
+  useEffect(() => {
+    if (previewImage) previewDialog.current?.showModal();
+    return () => previewDialog.current?.close();
+  }, [previewImage]);
+
+  const addImagesRef = useRef<(files: File[]) => Promise<void>>(async () => {});
 
   async function addImages(files: File[]) {
     if (busy || !files.length) return;
-    if (files.length + images.length > 3) { setError('最多添加 3 张截图'); return; }
+    if (files.length + images.length > 3) {
+      setError('最多添加 3 张截图');
+      return;
+    }
     setBusy('正在处理截图…');
     setError('');
     try {
       const next = [];
       for (const file of files) next.push(await encodePhoto(file));
       setImages([...images, ...next]);
-    } catch { setError('无法处理截图，请使用单张不超过 10 MB 的 PNG、JPEG 或 WebP 图片。'); }
-    finally { setBusy(''); }
+    } catch {
+      setError('无法处理截图，请使用单张不超过 10 MB 的 PNG、JPEG 或 WebP 图片。');
+    } finally {
+      setBusy('');
+    }
   }
+  addImagesRef.current = addImages;
+
+  const canPasteImages = tab === '提交反馈' && !success && !previewImage;
+  useEffect(() => {
+    if (!canPasteImages) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const items = event.clipboardData?.items;
+      if (!items?.length) return;
+      const files = Array.from(items)
+        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => Boolean(file));
+      if (!files.length) return;
+      event.preventDefault();
+      void addImagesRef.current(files);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [canPasteImages]);
 
   function attachLogs(checked: boolean) {
     setIncludeLogs(checked);
@@ -172,14 +551,18 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
   useEffect(() => {
     if (!canReadLogs || !loadingLogs) return;
     let cancelled = false;
-    diagnostics('read').then(data => {
-      if (!cancelled) setSnapshot(diagnosticText(data.rows, data.enabled, environment));
-    }).catch(() => {
-      if (cancelled) return;
-      setIncludeLogs(false);
-      setError('本地日志暂时无法读取，可以直接提交。');
-    });
-    return () => { cancelled = true; };
+    diagnostics('read')
+      .then((data) => {
+        if (!cancelled) setSnapshot(diagnosticText(data.rows, data.enabled, environment));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setIncludeLogs(false);
+        setError('本地日志暂时无法读取，可以直接提交。');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [canReadLogs, loadingLogs, environment]);
 
   async function submit(event: React.FormEvent) {
@@ -197,81 +580,402 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
       const result = await requestFeedback(key.current, report);
       let message = '已收到你的反馈，编号 #' + result.number;
       try {
-        remember({ ...result, key: key.current, title: '[' + kind + '] ' + text.trim().slice(0, 72), time: Date.now() });
-      } catch { message += '。本机未能保存查询凭证，请记下编号。'; }
+        remember({
+          ...result,
+          key: key.current,
+          title: '[' + kind + '] ' + text.trim().slice(0, 72),
+          time: Date.now(),
+        });
+        setReceiptCount(receipts().length);
+      } catch {
+        message += '。本机未能保存查询凭证，请记下编号。';
+      }
       setSuccess(message);
-      setImages([]); setText(''); setContact(''); attachLogs(true); key.current = ''; lastBody.current = '';
+      setImages([]);
+      setText('');
+      setContact('');
+      attachLogs(true);
+      key.current = '';
+      lastBody.current = '';
     } catch (reason) {
       const detail = reason instanceof Error && reason.constructor === Error ? reason.message : '请检查网络后重试';
       setError('尚未确认提交结果，' + detail + '。已保留当前内容。');
-    } finally { setBusy(''); }
+    } finally {
+      setBusy('');
+    }
   }
 
-  return <div className="fb-panel">
-    <div className="fb-nav" aria-label="反馈与诊断">
-      {['提交反馈', '我的反馈', '诊断日志'].map(name => <button key={name} type="button" disabled={!!busy}
-        aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
+  const navItems: Array<{ id: FeedbackTab; label: string; Icon: typeof MessageSquarePlus; hint: string }> = [
+    { id: '提交反馈', label: '提交反馈', Icon: MessageSquarePlus, hint: '报错、需求或改进建议' },
+    {
+      id: '我的反馈',
+      label: '我的反馈',
+      Icon: Inbox,
+      hint: receiptCount > 0 ? `已记录 ${receiptCount} 条进度` : '查看本机提交进度',
+    },
+    { id: '诊断日志', label: '诊断日志', Icon: FileText, hint: '排查异常、查看本地记录' },
+  ];
+
+  const logMeta = logs ? summarizeLogHeader(logs) : '';
+
+  return (
+    <div className="fb-panel opt-layout">
+      <aside className="opt-sidebar" aria-label="反馈与诊断导航">
+        <div className="opt-nav-list fb-nav" aria-label="反馈与诊断">
+          {navItems.map(({ id, label, Icon, hint }) => {
+            const selected = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={!!busy}
+                aria-pressed={selected}
+                className={`opt-nav-item ${selected ? 'active' : ''}`}
+                onClick={() => {
+                  setTab(id);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
+                <span className="opt-nav-copy">
+                  <span className="opt-nav-label">{label}</span>
+                  <span className="opt-nav-hint">{hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+
+      <main className="opt-content">
+        {tab === '我的反馈' ? (
+          <History onGoSubmit={() => setTab('提交反馈')} onCountChange={setReceiptCount} />
+        ) : tab === '诊断日志' ? (
+          <LogViewer clearPreview={() => attachLogs(false)} />
+        ) : (
+          <div className="opt-cat-panel view-panel-enter">
+            <CategoryHero
+              art="feedback"
+              tint="blue"
+              title="反馈与建议"
+              description="遇到异常、有功能想法或改进建议都可以直接发给我们，必要时可附带截图和脱敏日志。"
+            >
+              <button
+                type="button"
+                className="fb-env-pill"
+                title="点击复制运行环境信息"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(environment);
+                    setEnvCopied(true);
+                    setTimeout(() => setEnvCopied(false), 1800);
+                  } catch {
+                    /* Clipboard may be unavailable in restricted contexts. */
+                  }
+                }}
+              >
+                <Monitor size={12} aria-hidden="true" />
+                <span>{environment}</span>
+                {envCopied ? <Check size={12} className="fb-env-copied" aria-hidden="true" /> : <Copy size={11} className="fb-env-copy-icon" aria-hidden="true" />}
+              </button>
+            </CategoryHero>
+
+            {success ? (
+              <section className="fb-card opt-card fb-success" role="status">
+                <EmptyIllustration variant="success" size={116} />
+                <h2>{success}</h2>
+                <p>查询凭证已保存在当前浏览器，可随时查看最新处理状态。</p>
+                <div className="fb-success-actions">
+                  <button type="button" className="btn-primary" onClick={() => setTab('我的反馈')}>
+                    查看进度
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setSuccess('')}>
+                    再写一条
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section className="opt-section">
+                <h2 className="opt-section-title-lg">
+                  <MessageSquarePlus size={16} aria-hidden="true" />
+                  填写反馈
+                </h2>
+                <form
+                  className="fb-card opt-card"
+                  onSubmit={submit}
+                  data-dragging={draggingFiles}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes('Files')) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+                    setDraggingFiles(!busy);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingFiles(false);
+                  }}
+                  onDrop={(e) => {
+                    setDraggingFiles(false);
+                    if (!e.dataTransfer.types.includes('Files')) return;
+                    e.preventDefault();
+                    void addImages(Array.from(e.dataTransfer.files));
+                  }}
+                >
+                  <fieldset disabled={!!busy}>
+                    <div className="opt-row fb-row-block">
+                      <div className="fb-block-head">
+                        <span className="opt-row-title">反馈类型</span>
+                      </div>
+                      <div className="fb-types" role="group" aria-label="反馈类型">
+                        {categories.map((name) => {
+                          const TypeIcon = categoryMeta[name] ?? MessageCircle;
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              aria-pressed={kind === name}
+                              onClick={() => setKind(name)}
+                            >
+                              <TypeIcon size={14} aria-hidden="true" />
+                              <span>{name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="opt-row fb-row-block">
+                      <label className="fb-field">
+                        <span className="fb-field-head">
+                          <span className="opt-row-title">
+                            {kind === categories[0] ? '问题描述' : '详细描述'}
+                          </span>
+                          <small className={`fb-char-count ${text.length >= 2700 ? 'is-near-limit' : ''}`}>
+                            {text.length} / 3000
+                          </small>
+                        </span>
+                        <textarea
+                          className="fb-input"
+                          value={text}
+                          required
+                          maxLength={3000}
+                          rows={5}
+                          onKeyDown={(e) => {
+                            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              e.currentTarget.form?.requestSubmit();
+                            }
+                          }}
+                          onChange={(e) => {
+                            setText(e.target.value);
+                            setCopied(false);
+                          }}
+                          placeholder={
+                            kind === categories[0]
+                              ? '大约几点发生？你做了什么？实际结果和预期有什么不同？'
+                              : '说说你的想法和使用场景…'
+                          }
+                        />
+                      </label>
+
+                      <div className="fb-attachments">
+                        <label
+                          className={`fb-upload ${images.length === 3 ? 'is-disabled' : ''} ${images.length > 0 ? 'is-compact' : ''}`}
+                        >
+                          <span className="fb-upload-icon opt-tint-blue" aria-hidden="true">
+                            <ImagePlus size={18} />
+                          </span>
+                          <span className="fb-upload-copy">
+                            <span className="fb-upload-title">
+                              <span>
+                                {images.length === 3
+                                  ? '已达 3 张截图上限'
+                                  : draggingFiles
+                                    ? '松开即可添加截图'
+                                    : '点击选择截图，或将截图拖入此处'}
+                              </span>
+                              <span className="fb-upload-count">{images.length} / 3</span>
+                            </span>
+                            <small className="fb-drop-hint">
+                              {images.length === 3
+                                ? '移除下方已有截图后可继续添加'
+                                : '也可在本页或输入框内按 Command+V（Mac）/ Ctrl+V（Windows）粘贴截图，支持 PNG、JPEG、WebP'}
+                            </small>
+                          </span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/png,image/jpeg,image/webp"
+                            disabled={images.length === 3}
+                            onChange={(e) => {
+                              void addImages(Array.from(e.target.files ?? []));
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {images.length > 0 && (
+                        <div className="fb-images">
+                          {images.map((image, i) => (
+                            <div className="fb-image-tile" key={i}>
+                              <button
+                                type="button"
+                                className="fb-image-preview-btn"
+                                title="查看大图"
+                                aria-label={`查看大图 截图 ${i + 1}`}
+                                onClick={() => setPreviewImage({ src: image, index: i })}
+                              >
+                                <img src={image} draggable={false} alt={'截图 ' + (i + 1)} />
+                                <span className="fb-image-zoom" aria-hidden="true">
+                                  <ZoomIn size={14} />
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="fb-image-remove"
+                                aria-label={'移除截图 ' + (i + 1)}
+                                onClick={() => setImages(images.filter((_, n) => i !== n))}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="opt-row opt-row-stack-mobile">
+                      <SettingRowLead
+                        icon={<Mail size={17} />}
+                        tint="teal"
+                        title="联系方式（选填）"
+                        description="如需回复，可留下邮箱或其他联系方式。"
+                        titleId="fb-contact-label"
+                      />
+                      <input
+                        className="fb-input fb-contact-input"
+                        aria-labelledby="fb-contact-label"
+                        maxLength={120}
+                        value={contact}
+                        onChange={(e) => setContact(e.target.value)}
+                        placeholder="邮箱或其他联系方式"
+                      />
+                    </div>
+
+                    <div className="opt-row fb-log-row-toggle">
+                      <SettingRowLead
+                        icon={<ShieldCheck size={17} />}
+                        tint="indigo"
+                        title="附带脱敏日志（选填）"
+                        description="优先包含异常前后记录，最多 80 条；不含网址、标题或密钥。"
+                        titleId="fb-attach-logs-label"
+                        descId="fb-attach-logs-desc"
+                      />
+                      <div className="opt-inline-control">
+                        <button
+                          type="button"
+                          className="btn-link-subtle fb-link"
+                          onClick={() => setTab('诊断日志')}
+                        >
+                          查看本地日志
+                        </button>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          className="fb-switch"
+                          aria-labelledby="fb-attach-logs-label"
+                          aria-describedby="fb-attach-logs-desc"
+                          checked={includeLogs}
+                          onChange={(e) => attachLogs(e.target.checked)}
+                        />
+                      </div>
+                    </div>
+
+                    {logs && (
+                      <details className="opt-info-disclosure fb-log-disclosure">
+                        <summary>
+                          <ChevronDown size={14} className="opt-info-chevron" aria-hidden="true" />
+                          <span>即将提交的日志摘要</span>
+                          {logMeta && <span className="fb-summary-pill">{logMeta}</span>}
+                        </summary>
+                        <div className="fb-pre-wrap">
+                          <pre>{logs}</pre>
+                        </div>
+                      </details>
+                    )}
+
+                    {error && (
+                      <div className="fb-alert-row" role="alert">
+                        <AlertCircle size={15} aria-hidden="true" />
+                        <span>{error}</span>
+                      </div>
+                    )}
+
+                    <div className="opt-toolbar fb-row fb-submit">
+                      {error ? (
+                        <button
+                          type="button"
+                          className="fb-link"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText([kind, text, environment, logs].join('\n'));
+                              setCopied(true);
+                            } catch {
+                              setError('复制失败，请手动复制描述。');
+                            }
+                          }}
+                        >
+                          <Copy size={14} aria-hidden="true" />
+                          {copied ? '已复制' : '复制反馈内容'}
+                        </button>
+                      ) : (
+                        <span className="fb-shortcut-hint">
+                          在输入框按 <kbd>Command</kbd>+<kbd>Enter</kbd> / <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 快速提交
+                        </span>
+                      )}
+                      <button
+                        className="btn-primary"
+                        type="submit"
+                        disabled={!text.trim() || !!busy || loadingLogs}
+                      >
+                        <Send size={14} aria-hidden="true" />
+                        {busy || (loadingLogs ? '正在读取日志…' : '提交反馈')}
+                      </button>
+                    </div>
+                  </fieldset>
+                </form>
+              </section>
+            )}
+          </div>
+        )}
+      </main>
+
+      {previewImage && (
+        <dialog
+          ref={previewDialog}
+          className="snapshot-dialog fb-lightbox"
+          aria-label={`截图 ${previewImage.index + 1} 预览`}
+          onClick={(e) => {
+            if (e.target === previewDialog.current) setPreviewImage(null);
+          }}
+          onCancel={() => setPreviewImage(null)}
+        >
+          <header className="snapshot-dialog-head">
+            <h2>截图 {previewImage.index + 1}</h2>
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              aria-label="关闭预览"
+              onClick={() => setPreviewImage(null)}
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div className="fb-lightbox-body">
+            <img src={previewImage.src} alt={`截图 ${previewImage.index + 1}`} />
+          </div>
+        </dialog>
+      )}
     </div>
-    {tab === '我的反馈' ? <History /> : tab === '诊断日志' ? <LogViewer clearPreview={() => attachLogs(false)} /> :
-      success ? <section className="fb-card fb-success" role="status">
-        <CheckCircle2 size={36} /><h2>{success}</h2>
-        <button className="btn-primary" onClick={() => setTab('我的反馈')}>查看进度</button>
-        <button className="fb-link" onClick={() => setSuccess('')}>再写一条</button>
-      </section> :
-      <form className="fb-card" onSubmit={submit} data-dragging={draggingFiles}
-        onDragOver={e => {
-          if (!e.dataTransfer.types.includes('Files')) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = busy ? 'none' : 'copy';
-          setDraggingFiles(!busy);
-        }}
-        onDragLeave={e => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingFiles(false);
-        }}
-        onDrop={e => {
-          setDraggingFiles(false);
-          if (!e.dataTransfer.types.includes('Files')) return;
-          e.preventDefault();
-          void addImages(Array.from(e.dataTransfer.files));
-        }}>
-        <fieldset disabled={!!busy}>
-          <div className="fb-row"><h2>反馈与建议</h2><small>{environment}</small></div>
-          <div className="fb-types">{categories.map(name => <button key={name} type="button" aria-pressed={kind === name}
-            onClick={() => setKind(name)}>{name}</button>)}</div>
-          <label className="fb-field">{kind === categories[0] ? '问题描述' : '详细描述'}
-            <textarea className="fb-input" value={text} required maxLength={3000} rows={5}
-              onChange={e => { setText(e.target.value); setCopied(false); }}
-              placeholder={kind === categories[0] ? '大约几点发生？你做了什么？实际结果和预期有什么不同？' : '说说你的想法和使用场景…'} />
-          </label>
-          <div className="fb-row">
-            <label className="btn-secondary fb-upload"><ImagePlus size={15} />添加截图 · {images.length}/3
-              <input type="file" multiple accept="image/png,image/jpeg,image/webp" disabled={images.length === 3}
-                onChange={e => { void addImages(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-            </label>
-            <small className="fb-drop-hint">{images.length === 3 ? '已达上限' : draggingFiles ? '松开添加截图' : '或将截图拖入表单'}</small>
-            <small>{text.length} / 3000</small>
-          </div>
-          {images.length > 0 && <div className="fb-images">{images.map((image, i) => <div key={i}>
-            <img src={image} draggable={false} alt={'截图 ' + (i + 1)} />
-            <button type="button" aria-label={'移除截图 ' + (i + 1)} onClick={() => setImages(images.filter((_, n) => i !== n))}><X size={15} /></button>
-          </div>)}</div>}
-          <label className="fb-field">联系方式（选填）
-            <input className="fb-input" maxLength={120} value={contact} onChange={e => setContact(e.target.value)} placeholder="如需回复，可留下邮箱或其他联系方式" />
-          </label>
-          <div className="fb-row">
-            <label><input type="checkbox" checked={includeLogs} onChange={e => attachLogs(e.target.checked)} /> 附带脱敏日志，优先包含异常前后记录，最多 80 条（选填）</label>
-            <button type="button" className="fb-link" onClick={() => setTab('诊断日志')}>查看本地日志</button>
-          </div>
-          {logs && <details open><summary>即将提交的日志摘要</summary><pre>{logs}</pre></details>}
-          {error && <div role="alert">{error}</div>}
-          <div className="fb-row fb-submit">
-            {error && <button type="button" className="fb-link" onClick={async () => {
-              try { await navigator.clipboard.writeText([kind, text, environment, logs].join('\n')); setCopied(true); }
-              catch { setError('复制失败，请手动复制描述。'); }
-            }}><Copy size={14} />{copied ? '已复制' : '复制反馈内容'}</button>}
-            <button className="btn-primary" type="submit" disabled={!text.trim() || !!busy || loadingLogs}><Send size={15} />{busy || (loadingLogs ? '正在读取日志…' : '提交反馈')}</button>
-          </div>
-        </fieldset>
-      </form>}
-  </div>;
+  );
 }

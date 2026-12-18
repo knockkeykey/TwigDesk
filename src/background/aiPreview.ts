@@ -30,7 +30,7 @@ export async function previewAi(state: AppState, msg: Preview, trace: ReturnType
   trace.phase = '校验';
   const settings = state.settings;
   const key = settings.deepseekApiKey?.trim();
-  if (!key) return { ok: false, needsApiKey: true, error: '请先配置 DeepSeek API Key' };
+  if (!key) return { ok: false, needsApiKey: true, error: '请先配置 AI API Key' };
   const ws = state.workspaces.find(w => w.id === msg.workspaceId);
   const windowId = msg.workspaceId === null ? msg.windowId : ws?.windowId;
   const cleaning = msg.type === 'PREVIEW_AI_CLEANUP';

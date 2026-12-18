@@ -32,7 +32,7 @@ export function AiPlanning({ state, settings, toast, children }: {
     if (!state?.settings.deepseekApiKey?.trim()) {
       logEvent(next.cleanup ? 'AI 清扫预览' : 'AI 整理预览', next.target.workspaceId === null ? '未分组' : '工作区',
         true, { source: '侧栏', phase: '校验', reason: '未配置密钥' });
-      toast('请先在设置中配置 DeepSeek API Key');
+      toast('请先在设置中配置 AI API Key');
       settings();
       return;
     }
@@ -120,7 +120,7 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
     <div className="smart-dialog-body ai-preview-body">
       {consent ? <div className="ai-consent">
         <strong>{consent === 'deep' ? '深度模式' : '标准模式'}</strong>
-        <p>手动使用 AI 整理或清扫时，将向 DeepSeek 发送标题、精简网址、标签、页面来源关系、工作区信息、待办和近 7 天访问统计。开启「移入已有或新建工作区」后，还会参考同窗口的工作区名称和部分页面标题。</p>
+        <p>手动使用 AI 整理或清扫时，将向 AI 发送标题、精简网址、标签、页面来源关系、工作区信息、待办和近 7 天访问统计。开启「移入已有或新建工作区」后，还会参考同窗口的工作区名称和部分页面标题。</p>
         {consent === 'deep' && <p>深度模式会在本机提取并缓存正文片段，按需发送每页最多 280 字，可能包含私人信息。</p>}
         <p>同意后，开启 AI 时在本机统计访问次数与前台停留时间。可在设置中切换模式、排除网站和清除摘要。</p>
         <button className="ws-dialog-btn-secondary" onClick={() => { close(); settings(); }}>查看设置</button>

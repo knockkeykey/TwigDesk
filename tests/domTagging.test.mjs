@@ -11,7 +11,7 @@ const [{ outputFiles: background }, { outputFiles: content }] = await Promise.al
   build({
     stdin: {
       contents: backgroundSource + `\nglobalThis.harness = {
-        initial: createInitialState, tag: runDomTagging,
+        initial: createInitialState, tag: runDomTagging, restore: tabFromChrome, apply: applySettings,
         setState(next) { state = next; initPromise = Promise.resolve(); },
       };`,
       resolveDir: fileURLToPath(new URL('../src/background/', import.meta.url)), loader: 'ts',
@@ -59,6 +59,64 @@ test('late ONES type upgrades the site fallback after all retries have expired',
   app.respond({ matchedIds: ['rule-ones-req'], url: issueUrl });
   await app.changed();
   assert.equal(app.state.tabs[1].autoTag.label, 'ones-需求');
+});
+
+test('restored ONES detail keeps its last type only while the same issue field is unreadable', async () => {
+  const app = setupBackground();
+  const saved = app.state.tabs[1];
+  saved.autoTag = { label: 'ones-缺陷', ruleId: 'rule-ones-bug', tone: 'deep' };
+  const native = { id: 1, windowId: 1, url: issueUrl, title: saved.title };
+  const node = app.state.tabs[1] = app.h.restore(native, saved);
+  const content = setupContent();
+  const read = async text => {
+    content.mutate(text);
+    app.respond(content.eval([bugRule]));
+    await app.h.tag(1, 4);
+  };
+  await read('');
+  assert.equal(node.autoTag.label, 'ones-缺陷');
+  await read('   ');
+  assert.equal(node.autoTag.label, 'ones-缺陷');
+  assert.equal(app.h.restore({ ...native, url: issueUrl + '?isHideDialog=1' }, node).autoTag.label, 'ONES');
+  assert.equal(app.h.restore({ ...native, url: issueUrl.replace('18833', '18834') }, node).autoTag.label, 'ONES');
+  await read('里程碑');
+  assert.equal(node.autoTag.label, 'ONES');
+  await read('缺陷');
+  assert.equal(node.autoTag.label, 'ones-缺陷');
+  node.discarded = true;
+  app.h.apply({ ...app.state.settings, tagRules: app.state.settings.tagRules.filter(r => r.id !== bugRule.id) });
+  assert.equal(node.autoTag.label, 'ONES');
+});
+
+test('an older response for the same URL cannot overwrite a newer type', async () => {
+  const app = setupBackground();
+  let finish;
+  app.respond(new Promise(resolve => { finish = resolve; }));
+  const first = app.h.tag(1);
+  app.respond({ matchedIds: ['rule-ones-req'], url: issueUrl });
+  await app.h.tag(1);
+  finish({ matchedIds: ['rule-ones-bug'], url: issueUrl });
+  await first;
+  assert.equal(app.state.tabs[1].autoTag.label, 'ones-需求');
+});
+
+test('a saved ONES subtask survives an empty field and still follows the configured priority', async () => {
+  const app = setupBackground();
+  const subtask = { ...app.state.settings.tagRules[0], id: 'rule-ones-subtask', name: 'ones-子任务',
+    domTextPattern: '(子任务|Sub-?task)' };
+  app.state.settings.tagRules.splice(1, 0, subtask);
+  const content = setupContent();
+  const read = async text => {
+    content.mutate(text);
+    app.respond(content.eval(app.state.settings.tagRules.filter(rule => rule.domTextPattern)));
+    await app.h.tag(1, 4);
+    return app.state.tabs[1].autoTag.label;
+  };
+  assert.equal(await read('子任务'), 'ones-子任务');
+  assert.equal(await read(''), 'ones-子任务');
+  assert.equal(await read('需求'), 'ones-需求');
+  assert.equal(await read(''), 'ones-需求');
+  assert.equal(await read('缺陷'), 'ones-缺陷');
 });
 
 test('DOM notifications respect manual labels, disabled rules, and rule order', async () => {
@@ -124,6 +182,14 @@ function setupContent() {
 }
 
 const bugRule = { id: 'rule-ones-bug', domSelector: '.base-task-detail-form a[href*="issueTypeUUID="]', domTextPattern: '(缺陷|Bug|BUG)' };
+
+test('a previously blank ONES field becoming a non-match also triggers reevaluation', () => {
+  const app = setupContent();
+  app.eval([bugRule]);
+  app.mutate('里程碑');
+  app.flush();
+  assert.equal(app.messages.length, 1);
+});
 
 test('content detects late type DOM, coalesces mutations, and ignores unrelated changes', () => {
   const app = setupContent();

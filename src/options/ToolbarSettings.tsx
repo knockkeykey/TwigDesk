@@ -1,13 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowLeftToLine, ChevronsDownUp, Inbox, LocateFixed, Minus, Plus, Redo2,
-  RotateCcw, Search, Settings, Undo2, Volume2,
+  ArrowLeftToLine, ChevronsDownUp, Inbox, LocateFixed, Minus, PanelTop, Plus, Redo2,
+  RotateCcw, Search, Undo2, Volume2,
 } from 'lucide-react';
 import { useFlipList } from '../shared/motion';
-import { DEFAULT_TOOLBAR, toolbarOrder, type ToolbarAction } from '../shared/toolbar';
+import { DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR, toolbarItems, toolbarLayout, type ToolbarAction, type ToolbarItem } from '../shared/toolbar';
 import './toolbar.css';
 
-const buttons = {
+export const toolbarButtons = {
+  search: { label: '搜索', Icon: Search },
   undo: { label: '撤回', Icon: Undo2 },
   redo: { label: '重做', Icon: Redo2 },
   collapse: { label: '折叠', Icon: ChevronsDownUp },
@@ -19,7 +20,7 @@ const buttons = {
 
 // Keep tiles still while dragging. Find the closest insertion edge, even on wrapped rows.
 function insertionIndex(event: React.DragEvent<HTMLDivElement>) {
-  const tiles = event.currentTarget.querySelectorAll<HTMLElement>('[data-flip-key]');
+  const tiles = event.currentTarget.querySelectorAll<HTMLElement>('.toolbar-items [data-flip-key]');
   let nearest = Infinity;
   let slot = 0;
   tiles.forEach((tile, i) => {
@@ -36,30 +37,40 @@ function insertionIndex(event: React.DragEvent<HTMLDivElement>) {
   return slot;
 }
 
-export function ToolbarSettings({ value, onChange }: {
+export function ToolbarSettings({ value, searchWidth = DEFAULT_SEARCH_WIDTH, searchIndex, searchHidden = false, onChange }: {
   value?: ToolbarAction[];
-  onChange: (next: ToolbarAction[]) => void;
+  searchWidth?: number;
+  searchIndex?: number;
+  searchHidden?: boolean;
+  onChange: (patch: { toolbarOrder?: ToolbarAction[]; toolbarSearchWidth?: number; toolbarSearchIndex?: number; toolbarSearchHidden?: boolean }) => void;
 }) {
-  const active = toolbarOrder(value);
-  const stash = DEFAULT_TOOLBAR.filter(key => !active.includes(key));
+  const active = toolbarItems(value, searchIndex, searchHidden);
+  const stash: ToolbarItem[] = DEFAULT_TOOLBAR.filter(key => !active.includes(key));
+  if (searchHidden) stash.unshift('search');
   const editor = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<ToolbarAction | null>(null);
+  const [drag, setDrag] = useState<ToolbarItem | null>(null);
   const [target, setTarget] = useState<number | 'stash' | null>(null);
-  useFlipList(editor, active.join(','), { resetOnResize: true });
+  useFlipList(editor, `${active.join(',')}:${searchWidth}`, { resetOnResize: true });
 
   function finish() {
     setDrag(null);
     setTarget(null);
   }
 
-  function move(key: ToolbarAction, slot: number | 'stash') {
+  function move(key: ToolbarItem, slot: number | 'stash') {
+    finish();
     const next = active.filter(item => item !== key);
     if (slot !== 'stash') {
       const from = active.indexOf(key);
       next.splice(from >= 0 && from < slot ? slot - 1 : slot, 0, key);
     }
-    finish();
-    if (next.join() !== active.join()) onChange(next);
+    if (next.join() === active.join()) return;
+    const index = next.indexOf('search');
+    onChange({
+      toolbarOrder: next.filter(item => item !== 'search'),
+      toolbarSearchIndex: index < 0 ? searchIndex : index,
+      toolbarSearchHidden: index < 0,
+    });
   }
 
   function dropZone(isStash: boolean) {
@@ -74,22 +85,23 @@ export function ToolbarSettings({ value, onChange }: {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(null);
       },
       onDrop(event: React.DragEvent<HTMLDivElement>) {
-        if (!drag) return;
+        if (!drag || (isStash && stash.includes(drag))) return;
         event.preventDefault();
         move(drag, isStash ? 'stash' : insertionIndex(event));
       },
     };
   }
 
-  function tile(key: ToolbarAction, index: number) {
-    const { Icon, label } = buttons[key];
+  function tile(key: ToolbarItem, index: number) {
+    const { Icon, label } = toolbarButtons[key];
     const parked = stash.includes(key);
     const Tool = parked ? 'button' : 'span';
     const hint = parked ? `添加「${label}」到工具栏` : `将「${label}」移到暂存区`;
+    const search = key === 'search' && !parked;
     const marker = parked ? undefined : target === index ? 'before'
       : target === active.length && index === active.length - 1 ? 'after' : undefined;
     return (
-      <div key={key} data-flip-key={key} className="toolbar-tile" data-marker={marker}
+      <div key={key} data-flip-key={key} className={search ? 'toolbar-tile toolbar-search' : 'toolbar-tile'} data-marker={marker}
         data-dragging={drag === key || undefined}>
         <Tool className="toolbar-tool" draggable tabIndex={0}
           role={parked ? undefined : 'group'}
@@ -110,8 +122,8 @@ export function ToolbarSettings({ value, onChange }: {
             else return;
             event.preventDefault();
           }}>
-          <Icon size={18} />
-          {label}
+          <Icon size={search ? 15 : 18} />
+          {search ? '搜索…' : label}
           {parked && <span className="toolbar-badge"><Plus size={12} strokeWidth={3} /></span>}
         </Tool>
         {!parked && (
@@ -127,20 +139,33 @@ export function ToolbarSettings({ value, onChange }: {
   return (
     <section className="opt-section" id="toolbar">
       <div className="opt-section-head">
-        <h2 className="opt-section-title-lg">侧边栏顶部工具栏</h2>
-        <button type="button" className="toolbar-reset" disabled={active.join() === DEFAULT_TOOLBAR.join()}
-          onClick={() => onChange([...DEFAULT_TOOLBAR])}>
+        <h2 className="opt-section-title-lg">
+          <PanelTop size={16} aria-hidden="true" />
+          侧边栏顶部工具栏
+        </h2>
+        <button type="button" className="toolbar-reset"
+          disabled={active.join() === toolbarItems(DEFAULT_TOOLBAR).join() && searchWidth === DEFAULT_SEARCH_WIDTH}
+          onClick={() => onChange({ toolbarOrder: [...DEFAULT_TOOLBAR], toolbarSearchWidth: DEFAULT_SEARCH_WIDTH, toolbarSearchHidden: false, toolbarSearchIndex: 0 })}>
           <RotateCcw size={13} />恢复默认
         </button>
       </div>
       <div className="opt-card toolbar-editor" ref={editor}>
-        <p className="opt-row-desc">拖动按钮调整顺序，点右上角的减号移到暂存区。静音按钮仅在有声音或可恢复声音时显示。</p>
+        <label className="toolbar-width">
+          <span className="opt-row-title">搜索框宽度</span>
+          <span className="opt-slider-control">
+            窄
+            <input className="opt-range" type="range" min="0" max="100" value={searchWidth}
+              aria-label="搜索框宽度" disabled={searchHidden}
+              onChange={e => onChange({ toolbarSearchWidth: e.currentTarget.valueAsNumber })} />
+            宽
+          </span>
+        </label>
+        <p className="opt-row-desc">拖一拖就能排顺序；不常用的按钮拖进暂存区或点「−」藏起来。静音按钮只在有网页出声时显示。</p>
         <div className="toolbar-strip" role="group" aria-label="顶部工具栏"
           data-over={typeof target === 'number' || undefined} {...dropZone(false)}>
-          <span className="toolbar-search" title="搜索始终显示"><Search size={15} />搜索…</span>
-          {active.map(tile)}
-          {!active.length && <span className="toolbar-empty">拖到这里添加</span>}
-          <Settings className="toolbar-fixed" size={18} aria-label="设置始终显示" />
+          <div className="toolbar-items" style={toolbarLayout(active, searchWidth)}>
+            {active.map(tile)}
+          </div>
         </div>
         <div className="toolbar-stash" role="group" aria-label="暂存区"
           data-over={target === 'stash' || undefined} {...dropZone(true)}>

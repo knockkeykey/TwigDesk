@@ -77,13 +77,51 @@ test('toolbar migration preserves explicit empty layouts and filters stale or du
   assert.deepEqual(layout(['add', 'settings', 'unknown', 'undo', 'add', null]), ['add', 'undo']);
 });
 
-test('new children default to first for fresh and upgraded settings and respect an explicit opt-out', () => {
+test('toolbar search width preserves endpoints and normalizes malformed backups', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const width = toolbarSearchWidth => context.storage.migrateSettings({ toolbarSearchWidth }).toolbarSearchWidth;
+  assert.equal(context.storage.createDefaultSettings().toolbarSearchWidth, 100);
+  for (const value of [undefined, null, '42', NaN, Infinity, 105]) assert.equal(width(value), 100);
+  for (const value of [0, 42, 100]) assert.equal(width(value), value);
+  assert.equal(width(-1), 0);
+  for (const index of [undefined, -1, 1.25, '3', 2]) {
+    assert.equal(context.storage.migrateSettings({ toolbarSearchIndex: index }).toolbarSearchIndex, index === 2 ? 2 : 0);
+  }
+  for (const value of [undefined, null, 'true', 1, false, true]) {
+    const settings = context.storage.migrateSettings({ toolbarSearchHidden: value, toolbarSearchWidth: 42 });
+    assert.equal(settings.toolbarSearchHidden, value === true);
+    assert.equal(settings.toolbarSearchWidth, 42);
+  }
+});
+
+test('visit trail and origin rail default on and preserve independent preferences', () => {
+  const context = vm.createContext({ URL });
+  vm.runInContext(outputFiles[0].text, context);
+  const { createDefaultSettings, migrateSettings } = context.storage;
+  for (const settings of [createDefaultSettings(), migrateSettings({})]) {
+    assert.equal(settings.recentVisitRipples, true);
+    assert.equal(settings.originRailEnabled, true);
+  }
+  const upgraded = migrateSettings({ recentVisitRipples: false, originRailOpacity: 57 });
+  assert.equal(upgraded.recentVisitRipples, false);
+  assert.equal(upgraded.originRailEnabled, true);
+  assert.equal(upgraded.originRailOpacity, 57);
+  assert.equal(migrateSettings({ originRailEnabled: false }).originRailEnabled, false);
+});
+
+test('child and sibling placement default on and can be disabled independently across upgrades', () => {
   const context = vm.createContext({ URL });
   vm.runInContext(outputFiles[0].text, context);
   const { createDefaultSettings, migrateSettings } = context.storage;
   assert.equal(createDefaultSettings().newChildFirst, true);
   assert.equal(migrateSettings({}).newChildFirst, true);
   assert.equal(migrateSettings({ newChildFirst: false }).newChildFirst, false);
+  assert.equal(createDefaultSettings().newSiblingAfterCurrent, true);
+  assert.equal(migrateSettings({ newChildFirst: false }).newSiblingAfterCurrent, true);
+  const saved = migrateSettings({ newSiblingAfterCurrent: false });
+  assert.equal(saved.newSiblingAfterCurrent, false);
+  assert.equal(saved.newChildFirst, true);
 });
 
 test('workspace expansion settings default to three and only accept positive integers', () => {

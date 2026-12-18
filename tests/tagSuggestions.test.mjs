@@ -108,19 +108,24 @@ test('invalid, excessive or inaccurate expressions cannot be adopted', () => {
 
 test('preview distinguishes matching and effective pages, before and after promotion', () => {
   const draft = { id: 'new', urlPattern: 'github\\.com/.+/issues/\\d+', enabled: true, name: 'Issue' };
-  const tabs = [{}, { manualTag: {} }, { domainTag: {} }].map((t, tabId) => ({
+  const tabs = [{}, { manualTag: {} }, { autoTag: { ruleId: 'host' } }].map((t, tabId) => ({
     ...t,
     tabId,
     url: examples.include[0].href,
     title: '',
   }));
+  const domain = { id: 'host', name: '网站', enabled: true, matchMode: 'host', urlPattern: 'github.com' };
+  const blocked = api.previewRule([domain], draft, tabs, examples.include, false);
+  assert.equal(blocked.rows[2].reason, '优先匹配「网站」');
+  const promoted = api.previewRule([domain], draft, tabs, examples.include, true);
+  assert.equal(promoted.rows[2].reason, '');
   const before = api.previewRule(settings.tagRules, draft, tabs, examples.include, false);
   assert.equal(before.conflict.id, 'rule-gitlab');
   assert.equal(before.rows.filter((r) => !r.reason).length, 0);
   const after = api.previewRule(settings.tagRules, draft, tabs, examples.include, true);
   assert.deepEqual(
     after.rows.map((r) => r.reason),
-    ['', '手动标签', '域名标签'],
+    ['', '手动标签', ''],
   );
   const order = api.putRule(settings.tagRules, draft, after.before);
   assert.deepEqual(
@@ -176,6 +181,10 @@ test('one-time format conversion backs up rule data only, preserves legacy condi
 });
 
 test('manual domain input is literal and constrained to the intended host', () => {
+  const section = new RegExp(api.manualPattern('figma.com/design/*'), 'i');
+  assert.ok(section.test('https://figma.com/design/123'));
+  assert.ok(!section.test('https://figma.com/designers/123'));
+  assert.ok(!section.test('https://other.test/?ref=figma.com/design/123'));
   const pattern = new RegExp(api.manualPattern('github.com/vuejs'), 'i');
   assert.ok(pattern.test('https://github.com/vuejs/core'));
   assert.ok(!pattern.test('https://githubXcom/vuejs/core'));

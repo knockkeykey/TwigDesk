@@ -1,6 +1,7 @@
 import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
-import { toolbarOrder, DEFAULT_TOOLBAR } from './toolbar';
+import { toolbarOrder, DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR } from './toolbar';
 import {
+  evaluateTagRules,
   TAG_RULE_CATALOG_VERSION,
   DEFAULT_SMART_GROUP_RULES,
   DEFAULT_TAG_RULES,
@@ -12,7 +13,7 @@ import {
 import type { AppState, PanelWidget, Settings, TagRule, Workspace } from './types';
 import { workspaceTodoView } from './workspaceTodos';
 import { normalizePanelOrder, sanitizeWidget } from './widgets';
-import { sanitizeDomainTagging } from './domainTagging';
+import { mergeDomainRules, sanitizeDomainTagging } from './domainTagging';
 import { isValidTagEmojiId, MAX_RECENT_TAG_EMOJIS } from './tagEmojis';
 import {
   clampPercent,
@@ -61,11 +62,16 @@ export function createDefaultSettings(): Settings {
   return {
     theme: 'system',
     toolbarOrder: [...DEFAULT_TOOLBAR],
+    toolbarSearchWidth: DEFAULT_SEARCH_WIDTH,
+    toolbarSearchHidden: false,
+    toolbarSearchIndex: 0,
     ungroupedAppearance: {},
     recentVisitRipples: true,
+    originRailEnabled: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
     newChildFirst: true,
+    newSiblingAfterCurrent: true,
     limitExpandedWorkspaces: true,
     maxExpandedWorkspaces: DEFAULT_EXPANDED_WORKSPACES,
     autoHideSidePanelOnFullscreen: true,
@@ -99,7 +105,6 @@ export function createInitialState(): AppState {
     tabs: {},
     windows: [],
     settings: createDefaultSettings(),
-    domainTagging: sanitizeDomainTagging(undefined),
     recentTagEmojis: [],
   };
 }
@@ -152,9 +157,14 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
     ...defaults,
     ...current,
     newChildFirst: saved.newChildFirst !== false,
+    newSiblingAfterCurrent: saved.newSiblingAfterCurrent !== false,
     limitExpandedWorkspaces: saved.limitExpandedWorkspaces !== false,
     maxExpandedWorkspaces: workspaceLimit(saved.maxExpandedWorkspaces),
     toolbarOrder: toolbarOrder(saved.toolbarOrder),
+    toolbarSearchWidth: clampPercent(saved.toolbarSearchWidth, DEFAULT_SEARCH_WIDTH),
+    toolbarSearchHidden: saved.toolbarSearchHidden === true,
+    toolbarSearchIndex: Number.isSafeInteger(saved.toolbarSearchIndex) && saved.toolbarSearchIndex! >= 0
+      ? saved.toolbarSearchIndex : 0,
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
     cleanupNormalizeUrl:
@@ -209,6 +219,9 @@ async function loadSettings(saved: Partial<Settings>) {
   }
 }
 
+// Commit the old labels and the upgraded state together. A failed write can retry both.
+const domainBackups = new WeakMap<AppState, object>();
+
 export async function loadAppState(): Promise<AppState> {
   const res = await chrome.storage.local.get(STORAGE_KEY);
   if (res[STORAGE_KEY] === undefined) return createInitialState();
@@ -240,7 +253,9 @@ export async function loadAppState(): Promise<AppState> {
 
   const panelOrder = normalizePanelOrder(saved.panelOrder, workspaces, widgets);
 
-  return {
+  const settings = await loadSettings(saved.settings ?? {});
+  const upgraded = mergeDomainRules(settings, saved.domainTagging);
+  const state: AppState = {
     version: 1,
     workspaces,
     expansionWindowIds: Array.isArray(saved.expansionWindowIds) ? saved.expansionWindowIds.filter(Number.isInteger) : [],
@@ -252,12 +267,24 @@ export async function loadAppState(): Promise<AppState> {
     windows: [],
     ...(Array.isArray(saved.archives) && saved.archives.length ? { archives: saved.archives } : {}),
     snapshotRestores: saved.snapshotRestores && typeof saved.snapshotRestores === 'object' && !Array.isArray(saved.snapshotRestores) ? saved.snapshotRestores : undefined,
-    settings: await loadSettings(saved.settings ?? {}),
-    domainTagging: sanitizeDomainTagging(saved.domainTagging),
+    settings: upgraded,
     recentTagEmojis: Array.isArray(saved.recentTagEmojis)
       ? saved.recentTagEmojis.filter(isValidTagEmojiId).slice(0, MAX_RECENT_TAG_EMOJIS)
       : [],
   };
+  if (upgraded !== settings) {
+    const legacy = sanitizeDomainTagging(saved.domainTagging);
+    domainBackups.set(state, {
+      createdAt: Date.now(), domainTagging: legacy,
+      tagRules: settings.tagRules, smartGroupRules: settings.smartGroupRules,
+    });
+    const migrated = upgraded.tagRules.slice(0, Object.keys(legacy.hosts).length);
+    for (const tab of Object.values(state.tabs)) {
+      if (tab) tab.autoTag = evaluateTagRules(tab.url, tab.title, migrated) ?? tab.autoTag;
+    }
+  }
+  for (const tab of Object.values(state.tabs)) if (tab?.domainTag !== undefined) delete tab.domainTag;
+  return state;
 }
 
 let pendingSave: Promise<void> = Promise.resolve();
@@ -269,7 +296,10 @@ export function saveAppState(state: AppState, onWrite?: () => void): Promise<voi
   delete snapshot.snapshotError;
   const write = pendingSave.then(() => {
     onWrite?.();
-    return chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
+    const backup = domainBackups.get(state);
+    if (!backup) return chrome.storage.local.set({ [STORAGE_KEY]: snapshot });
+    return chrome.storage.local.set({ [STORAGE_KEY]: snapshot, tabspace_tags_before_domain_merge: backup })
+      .then(() => { domainBackups.delete(state); });
   });
   pendingSave = write.catch(() => {});
   return write;

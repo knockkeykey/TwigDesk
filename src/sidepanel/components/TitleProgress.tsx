@@ -26,7 +26,7 @@ export function TitleProgress({ view, run, hasKey, settings, error }: {
   </div>;
   if (!view || !p) return null;
   if (hasKey && !view.decided) return <div className="sp-title-progress">
-    <span>用 DeepSeek Flash 精简网页标题</span>
+    <span>用 AI 精简网页标题</span>
     <button onClick={settings}>查看设置</button>
     <button onClick={() => void run({ kind: 'decline' })}>暂不</button>
   </div>;

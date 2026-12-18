@@ -170,11 +170,11 @@ export function failureCode(error: unknown) {
   if (/not found|不存在|未找到|no (tab|window|group)|已关闭|暂无可返回/i.test(message)) return '对象不存在';
   if (/超时|timeout|timed out/i.test(message)) return '请求超时';
   if (/failed to fetch|网络请求失败/i.test(message)) return '网络请求失败';
-  if (/尚未配置|请先输入 DeepSeek|请先配置 DeepSeek|^请先配置密钥$/.test(message)) return '未配置密钥';
+  if (/尚未配置|请先(?:输入|配置) (?:AI|DeepSeek)|^请先配置密钥$/.test(message)) return '未配置密钥';
   if (/API Key 无效/.test(message)) return '密钥无效';
   if (/余额不足/.test(message)) return '余额不足';
   if (/过于频繁|HTTP 429/.test(message)) return '请求限流';
-  if (/^DeepSeek 接口返回|^连接失败（HTTP/.test(message)) return 'AI 接口异常';
+  if (/^(?:AI|DeepSeek) 接口返回|^连接失败（HTTP/.test(message)) return 'AI 接口异常';
   if (/AI 未返回有效分组/.test(message)) return '分组结构无效';
   if (/AI 未返回有效清扫建议/.test(message)) return '清扫建议结构无效';
   if (/AI 返回格式/.test(message)) return 'AI 响应格式无效';

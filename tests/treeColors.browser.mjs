@@ -117,7 +117,7 @@ try {
   await screenshot('tree-menu');
   assert.deepEqual(await panel.run(() => [...document.querySelectorAll('.tab-popover [role=menuitem]')]
     .map(el => el.getAttribute('aria-keyshortcuts') ?? el.textContent)), [
-      'S', 'C', '在上方插入虚拟父标签页',
+      'S', 'C', '在上方插入虚拟父标签页', '替换为虚拟标签页',
       'D', 'L', 'T', 'E', 'G', 'P', 'X', 'Shift+X',
     ]);
   await press('g');
@@ -193,7 +193,7 @@ try {
   await command('SET_TREE_COLOR', { tabId: d, color: 'auto' });
   await expectColor(e, 'purple');
   console.log('PASS nesting and promoting, remove and restore');
-  const options = await browser.page('options.html');
+  const options = await browser.page('options.html#tree-colors');
   const setting = selector => clickElement(options, '#tree-colors ' + selector);
   await until(() => options.run(() => !!document.querySelector('#tree-colors')), 'color settings');
   assert.equal(await options.run(() => !!document.querySelector('#tree-colors [aria-label="显示左侧彩色竖线"]')), false);

@@ -1,4 +1,5 @@
-import { createVirtualTab } from '../shared/virtualTabs';
+import { completeQuest, earnedQuest, questPage } from '../shared/quests';
+import { createVirtualTab, replaceTreeSlot, replaceWithVirtualTab } from '../shared/virtualTabs';
 import { TITLE_CHANNEL, TITLE_REFRESH } from '../shared/tabTitles';
 import { TitleService } from './titles/service';
 import { repairGroups } from './repairGroups';
@@ -36,10 +37,13 @@ import { updateWorkspace, workspaceTodoView } from '../shared/workspaceTodos';
 import { setAllWorkspacesCollapsed, setUngroupedCollapsed, syncWorkspaceExpansion, ungroupedKey } from '../shared/workspaceExpansion';
 import { createInitialState, loadAppState, migrateSettings, migrateWorkspace, saveAppState } from '../shared/storage';
 import { isStateBackup } from '../shared/stateBackup';
-import { getDomainTag, refreshDomainTags, sanitizeDomainTagging, setDomainTag } from '../shared/domainTagging';
+import { mergeDomainRules } from '../shared/domainTagging';
 import {
   evaluateTagRules,
   getCandidateDomRules,
+  ONES_ISSUE_TYPE_DOM_SELECTOR,
+  ruleNeedsDomCheck,
+  type DomTagResult,
 } from '../shared/tagEngine';
 import {
   isValidTagEmojiId,
@@ -861,7 +865,6 @@ function publishState(immediate = false, trigger: SaveTrigger = '立即保存'):
       void scheduleStartupRecovery().catch(error => console.error(error));
     }
   }
-  refreshDomainTags(state);
   updateHistoryStatus();
   state.recentReturnTabs = externalTabReturn.recentTargets(state.tabs);
   const returnSnapshot = externalTabReturn.snapshot();
@@ -1088,6 +1091,38 @@ function removeTabFromRootOrder(ws: Workspace | undefined, tabId: number): void 
   ws.rootOrder = ws.rootOrder.filter((e) => !(e.kind === 'tab' && e.tabId === tabId));
 }
 
+// Nested siblings end with their parent's branch. Roots end with their workspace in this window.
+function lastSiblingIndex(source: TabNode, tabs: chrome.tabs.Tab[], excludeId?: number): number | undefined {
+  const branch = source.parentTabId === null ? null : new Set(collectSubtreeIds(state.tabs, source.parentTabId));
+  let last: number | undefined;
+  for (const tab of tabs) {
+    if (tab.id === undefined || tab.id === excludeId) continue;
+    const node = state.tabs[tab.id];
+    if (node?.workspaceId !== source.workspaceId || node.windowId !== source.windowId) continue;
+    if (!branch || branch.has(tab.id)) last = Math.max(last ?? -1, tab.index);
+  }
+  return last;
+}
+
+// Chrome duplicates beside the original. Move only the copy after grouping.
+async function appendNativeCopy(node: TabNode, trace: ReturnType<typeof traceAction>): Promise<void> {
+  const { tabId, windowId } = node;
+  try {
+    const tabs = await chrome.tabs.query({ windowId });
+    const current = tabs.find(tab => tab.id === tabId);
+    const last = lastSiblingIndex(node, tabs, tabId);
+    if (!current || last === undefined || current.index === last + 1) return;
+    const finish = beginInternalTabMove([tabId]);
+    try {
+      await chrome.tabs.move(tabId, { index: current.index < last ? last : last + 1 });
+    } finally {
+      finish();
+    }
+  } catch (error) {
+    trace.warn('浏览器同级标签排序失败 · ' + failureCode(error));
+  }
+}
+
 function appendTabToRootOrder(ws: Workspace | undefined, tabId: number): void {
   if (!ws) return;
   if (!ws.rootOrder.some((e) => e.kind === 'tab' && e.tabId === tabId)) {
@@ -1192,18 +1227,11 @@ function tabFromChrome(
   const workspaceId =
     workspaceIdOverride !== undefined ? workspaceIdOverride : wsFromGroup ?? prev?.workspaceId ?? null;
 
+  const previousTag = prev?.url === url ? prev.autoTag : null;
   const autoTag = isTrackableUrl(url)
-    ? evaluateTagRules(url, title, state.settings.tagRules)
+    ? evaluateTagRules(url, title, state.settings.tagRules,
+        previousTag?.ruleId ? new Set([previousTag.ruleId]) : undefined)
     : null;
-
-  const preservePrevDomTag =
-    Boolean(prev?.autoTag) &&
-    prev!.url === url &&
-    (prev!.autoTag!.ruleId
-      ? getCandidateDomRules(url, title, state.settings.tagRules).some(
-          (r) => r.id === prev!.autoTag!.ruleId
-        )
-      : !autoTag);
 
   return {
     tabId: tab.id!,
@@ -1230,9 +1258,8 @@ function tabFromChrome(
     autoTreeColor: prev?.autoTreeColor,
     positionPinned: prev?.positionPinned === true,
     ungroupedDividers: prev?.ungroupedDividers,
-    autoTag: preservePrevDomTag ? prev!.autoTag : autoTag,
+    autoTag: autoTag ?? (previousTag?.ruleId ? null : previousTag),
     manualTag: prev?.manualTag ?? null,
-    domainTag: getDomainTag(state, url),
     tagEmoji: prev?.tagEmoji ?? null,
     openedExternally:
       openedExternallyOverride !== undefined
@@ -1407,8 +1434,10 @@ async function ungroupChromeTab(tabId: number): Promise<void> {
 }
 
 const domTagRetryTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const domTagRequests = new Map<number, symbol>();
 
-function clearDomTagRetry(tabId: number): void {
+function cancelDomTagging(tabId: number): void {
+  domTagRequests.delete(tabId);
   const timer = domTagRetryTimers.get(tabId);
   if (timer) {
     clearTimeout(timer);
@@ -1419,22 +1448,32 @@ function clearDomTagRetry(tabId: number): void {
 const DOM_TAG_RETRY_DELAYS = [800, 1500, 2500, 4000];
 
 function applySettings(settings: Settings): void {
+  // Preserve confirmed content matches while reordering rules or toggling protection,
+  // even when Chrome has discarded the page and cannot check it again yet.
+  const previous = new Map(state.settings.tagRules.filter(ruleNeedsDomCheck).map(rule => [rule.id, rule]));
+  const unchanged = new Set(settings.tagRules.filter(rule => {
+    const old = previous.get(rule.id);
+    return old && old.domSelector === rule.domSelector && old.domTextPattern === rule.domTextPattern;
+  }).map(rule => rule.id));
   state.settings = settings;
   for (const node of Object.values(state.tabs)) {
     if (node.manualTag || !isTrackableUrl(node.url)) continue;
-    node.autoTag = evaluateTagRules(node.url, node.title, settings.tagRules);
+    const id = node.autoTag?.ruleId;
+    node.autoTag = evaluateTagRules(node.url, node.title, settings.tagRules,
+      id && unchanged.has(id) ? new Set([id]) : undefined);
     if (!node.discarded) void runDomTagging(node.tabId).catch(() => {});
   }
 }
 
-async function runDomTagging(tabId: number, retryAttempt = 0): Promise<void> {
-  clearDomTagRetry(tabId);
+async function runDomTagging(tabId: number, retryAttempt = 0, candidatesOnly = false): Promise<void> {
+  cancelDomTagging(tabId);
   const node = state.tabs[tabId];
   if (!node || !isTrackableUrl(node.url) || node.discarded) return;
   if (node.manualTag) return;
 
   const candidates = getCandidateDomRules(node.url, node.title, state.settings.tagRules);
   if (candidates.length === 0) {
+    if (candidatesOnly) return;
     // Stop an existing DOM watch when navigating away or disabling its rules.
     chrome.tabs.sendMessage(tabId, { type: 'EVAL_DOM_RULES', rules: [] }).catch(() => {});
     duplicatedInheritedTags.delete(tabId);
@@ -1451,8 +1490,12 @@ async function runDomTagging(tabId: number, retryAttempt = 0): Promise<void> {
   }
 
   const expectedUrl = node.url;
+  // Activation, navigation and DOM notifications can overlap even at the same URL.
+  const request = Symbol();
+  domTagRequests.set(tabId, request);
+  const current = () => domTagRequests.get(tabId) === request && state.tabs[tabId]?.url === expectedUrl;
   const scheduleRetry = () => {
-    if (retryAttempt >= DOM_TAG_RETRY_DELAYS.length) return;
+    if (!current() || retryAttempt >= DOM_TAG_RETRY_DELAYS.length) return;
     const delay = DOM_TAG_RETRY_DELAYS[retryAttempt];
     const timer = setTimeout(() => {
       domTagRetryTimers.delete(tabId);
@@ -1464,36 +1507,42 @@ async function runDomTagging(tabId: number, retryAttempt = 0): Promise<void> {
   };
 
   try {
-    let resp: { matchedIds?: string[]; url?: string } | undefined;
+    const read = (): Promise<DomTagResult | undefined> =>
+      chrome.tabs.sendMessage(tabId, { type: 'EVAL_DOM_RULES', rules: candidates });
+    let resp: DomTagResult | undefined;
     try {
-      resp = (await chrome.tabs.sendMessage(tabId, {
-        type: 'EVAL_DOM_RULES',
-        rules: candidates,
-      })) as { matchedIds?: string[]; url?: string } | undefined;
+      resp = await read();
     } catch {
+      if (!current()) return;
       // Content script may not be injected into tabs that were already open before reload
       await chrome.scripting.executeScript({
         target: { tabId },
         files: ['content.js'],
       });
-      resp = (await chrome.tabs.sendMessage(tabId, {
-        type: 'EVAL_DOM_RULES',
-        rules: candidates,
-      })) as { matchedIds?: string[]; url?: string } | undefined;
+      if (!current()) return;
+      resp = await read();
     }
 
-    if (!resp || !Array.isArray(resp.matchedIds)) return;
+    if (!current() || !resp || !Array.isArray(resp.matchedIds)) return;
     if (resp.url !== undefined && resp.url !== expectedUrl) {
       scheduleRetry();
       return;
     }
     const latest = state.tabs[tabId];
-    if (!latest || latest.manualTag || latest.url !== expectedUrl) return;
+    if (latest.manualTag || latest.discarded) return;
 
     const matchedSet = new Set(resp.matchedIds);
+    // tabFromChrome retains a confirmed tag only for the same URL. An unmounted
+    // ONES type field is inconclusive even after retries, unlike a populated field.
+    const previousType = resp.emptySelectorIds && candidates.find(c =>
+      c.id === latest.autoTag?.ruleId && c.domSelector?.trim() === ONES_ISSUE_TYPE_DOM_SELECTOR);
+    if (previousType && resp.emptySelectorIds?.includes(previousType.id)) {
+      matchedSet.add(previousType.id);
+      scheduleRetry();
+    }
     const evaluated = evaluateTagRules(latest.url, latest.title, state.settings.tagRules, matchedSet);
 
-    if (resp.matchedIds.length > 0) {
+    if (matchedSet.size || previousType) {
       duplicatedInheritedTags.delete(tabId);
       if (
         latest.autoTag?.label !== evaluated?.label ||
@@ -1558,6 +1607,8 @@ async function runDomTagging(tabId: number, retryAttempt = 0): Promise<void> {
   } catch {
     // Content script may not be injected on restricted pages or still loading
     scheduleRetry();
+  } finally {
+    if (domTagRequests.get(tabId) === request) domTagRequests.delete(tabId);
   }
 }
 
@@ -2055,11 +2106,7 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
 
   // Re-evaluate DOM-based tags for already-open tabs after startup / extension reload
   for (const node of Object.values(nextTabs)) {
-    if (!node.manualTag && !node.discarded && isTrackableUrl(node.url)) {
-      if (getCandidateDomRules(node.url, node.title, state.settings.tagRules).length > 0) {
-        runDomTagging(node.tabId).catch(() => {});
-      }
-    }
+    void runDomTagging(node.tabId, 0, true).catch(() => {});
   }
 }
 
@@ -2463,7 +2510,7 @@ async function restoreSnapshotCopy(snapshot: Snapshot, msg: Extract<RuntimeMessa
   syncWorkspaceArrayOrderFromPanelOrder();
   if (msg.restoreSettings) {
     if (snapshot.data.settings) state.settings = migrateSettings({ ...snapshot.data.settings, deepseekApiKey: state.settings.deepseekApiKey });
-    if (snapshot.data.domainTagging) state.domainTagging = sanitizeDomainTagging(snapshot.data.domainTagging);
+    state.settings = mergeDomainRules(state.settings, snapshot.data.domainTagging);
     if (snapshot.data.recentTagEmojis) state.recentTagEmojis = snapshot.data.recentTagEmojis.filter(isValidTagEmojiId).slice(0, MAX_RECENT_TAG_EMOJIS);
   }
   if (msg.requestId) {
@@ -2646,8 +2693,20 @@ async function injectContentScriptIntoOpenTabs(): Promise<void> {
   );
 }
 
+async function openFirstInstallQuests() {
+  // An unpacked extension can receive "install" again on a later browser launch.
+  const key = 'twigdesk_welcome_opened';
+  if ((await chrome.storage.local.get(key))[key]) return;
+  await chrome.tabs.create({ url: chrome.runtime.getURL(questPage), active: true });
+  await chrome.storage.local.set({ [key]: true });
+}
+
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   logEvent(reason === 'install' ? '安装扩展' : '更新扩展', chrome.runtime.getManifest().version);
+  if (reason === 'install') {
+    void openFirstInstallQuests()
+      .catch(error => logEvent('打开新手任务', '', true, { source: '后台', reason: failureCode(error) }));
+  }
   ensureInitialized()
     .then(() => injectContentScriptIntoOpenTabs())
     .catch(() => {});
@@ -2865,7 +2924,7 @@ function replaceTabId(oldId: number, newId: number): void {
   remapTabEverywhere(oldId, newId);
   tabCloseFocus.replaced(oldId, newId);
   externalTabReturn.replaced(oldId, newId);
-  clearDomTagRetry(oldId);
+  cancelDomTagging(oldId);
   duplicatedInheritedTags.delete(oldId);
 }
 
@@ -3021,7 +3080,7 @@ chrome.tabs.onRemoved.addListener(async (tabId, removeInfo) => {
     }
   }
   externalTabReturn.removed(tabId);
-  clearDomTagRetry(tabId);
+  cancelDomTagging(tabId);
   duplicatedInheritedTags.delete(tabId);
   const removed = state.tabs[tabId];
   if (!removed) {
@@ -3058,6 +3117,8 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
     const changedWorkspace = lastActiveWorkspaceByWindow.get(windowId) !== state.tabs[tabId].workspaceId;
     logEvent(changedWorkspace ? '切换工作区' : '窗口内激活', locationOf(state, tabId));
     lastActiveWorkspaceByWindow.set(windowId, state.tabs[tabId].workspaceId);
+    // Restored background pages can mount their detail view only when shown.
+    void runDomTagging(tabId, 0, true).catch(() => {});
   }
   persistAndBroadcast();
 });
@@ -4020,14 +4081,17 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return createWorkspaceTab(ws, trace, { windowId: targetWindowId, index: targetIndex });
     }
 
+    case 'REPLACE_WITH_NEW_TAB':
     case 'CREATE_SIBLING_TAB':
     case 'CREATE_CHILD_TAB': {
-      const source = state.tabs[msg.type === 'CREATE_SIBLING_TAB' ? msg.sourceTabId : msg.parentTabId];
-      if (!source) return trace.reject('源标签不存在');
+      const replace = msg.type === 'REPLACE_WITH_NEW_TAB';
       const sibling = msg.type === 'CREATE_SIBLING_TAB';
-      const parentTabId = sibling ? source.parentTabId : source.tabId;
-      const first = !sibling && state.settings.newChildFirst !== false;
-      if (source.virtual) {
+      const source = state.tabs[replace ? msg.tabId : sibling ? msg.sourceTabId : msg.parentTabId];
+      if (!source) return trace.reject('源标签不存在');
+      if (replace && !source.virtual) return trace.reject('仅可替换虚拟标签页');
+      const parentTabId = sibling || replace ? source.parentTabId : source.tabId;
+      const first = replace || (!sibling && state.settings.newChildFirst !== false);
+      if (source.virtual && !replace) {
         const entry = msg.type === 'CREATE_CHILD_TAB' && msg.virtualEntry;
         trace.detail = sibling ? '虚拟标签同级' :
           [entry === 'row' ? '虚拟行加号' : entry === 'menu' ? '虚拟菜单加号' : '虚拟子页', first ? '首位' : '末尾'].join(' · ');
@@ -4035,7 +4099,10 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       try {
         const browserTabs = await chrome.tabs.query({ windowId: source.windowId });
         let index: number | undefined;
-        if (first && !source.virtual) {
+        if (sibling && state.settings.newSiblingAfterCurrent === false) {
+          const last = lastSiblingIndex(source, browserTabs);
+          if (last !== undefined) index = last + 1;
+        } else if (first && !source.virtual) {
           const parent = browserTabs.find(tab => tab.id === source.tabId);
           if (parent) index = parent.index + 1;
         } else {
@@ -4046,11 +4113,12 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         }
         const created = await chrome.tabs.create({ windowId: source.windowId, index, active: true });
         if (created.id === undefined) return trace.reject('未返回新标签');
-        const node = tabFromChrome(created, state.tabs[created.id], source.workspaceId, parentTabId, false);
+        const fresh = tabFromChrome(created, state.tabs[created.id], source.workspaceId, parentTabId, false);
+        const node = replace ? replaceTreeSlot(state, source, fresh) : fresh;
         node.createdFrom = sibling ? { tabId: source.tabId, title: source.title || source.url || '新标签页' } : undefined;
         state.tabs[created.id] = node;
         if (sibling) placeNewSibling(state, node, source.tabId);
-        else {
+        else if (!replace) {
           node.order = newSiblingOrder(state.tabs, node, first);
           if (state.tabs[source.tabId]) state.tabs[source.tabId].collapsed = false;
         }
@@ -4116,6 +4184,7 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         } else {
           await ungroupChromeTab(duplicated.id);
         }
+        if (state.settings.newSiblingAfterCurrent === false) await appendNativeCopy(node, trace);
 
         persistAndBroadcast(true);
         return { ok: true, tabId: duplicated.id };
@@ -4124,10 +4193,19 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       }
     }
 
+    case 'REPLACE_WITH_VIRTUAL_TAB':
     case 'CLOSE_TAB': {
-      if (!state.tabs[msg.tabId]) return trace.reject('标签不存在');
-      const ids = msg.includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
-      const windowId = state.tabs[msg.tabId].windowId;
+      const source = state.tabs[msg.tabId];
+      if (!source) return trace.reject('标签不存在');
+      const { windowId } = source;
+      if (msg.type === 'REPLACE_WITH_VIRTUAL_TAB') {
+        if (source.virtual || typeof msg.title !== 'string') return trace.reject('替换目标或标题无效');
+        const live = await chrome.tabs.query({ windowId });
+        if (!live.some(tab => tab.id === msg.tabId)) return trace.reject('标签已关闭或移出窗口');
+        if (live.length === 1) return { ok: false, error: '替换会关闭整个窗口，请先在此窗口新建一个标签页。' };
+      }
+      const includeSubtree = msg.type === 'CLOSE_TAB' && msg.includeSubtree;
+      const ids = includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
       const nativeIds = ids.filter(id => !state.tabs[id]?.virtual);
       const displacedId = nativeIds.length ? await tabCloseFocus.activatePreviousBeforeRemoval(windowId, nativeIds) : undefined;
       const closedIds = await closeBrowserTabs(ids);
@@ -4135,11 +4213,17 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       if (partial && displacedId !== undefined && !closedIds.includes(displacedId)) {
         await chrome.tabs.update(displacedId, { active: true }).catch(() => {});
       }
+      if (msg.type === 'REPLACE_WITH_VIRTUAL_TAB') {
+        if (partial) return { ok: false, error: '浏览器未关闭原网页，已保留原标签页。' };
+        const node = replaceWithVirtualTab(state, state.tabs[msg.tabId] ?? source, msg.title);
+        persistAndBroadcast(true);
+        return { ok: true, tabId: node.tabId };
+      }
       for (const id of closedIds) {
         const removed = state.tabs[id];
         if (!removed) continue;
         const beforeClose = removed.virtual ? undefined : clone(state);
-        removeTabFromTree(state.tabs, id, findWorkspaceById(removed.workspaceId), !msg.includeSubtree || partial);
+        removeTabFromTree(state.tabs, id, findWorkspaceById(removed.workspaceId), !includeSubtree || partial);
         if (beforeClose) await rememberClosedLayout(beforeClose, id);
       }
       persistAndBroadcast(true);
@@ -4173,6 +4257,10 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       if (!node) return trace.reject('标签不存在');
       duplicatedInheritedTags.delete(msg.tabId);
       node.manualTag = msg.tag;
+      if (!node.manualTag && isTrackableUrl(node.url)) {
+        node.autoTag = evaluateTagRules(node.url, node.title, state.settings.tagRules);
+        if (!node.discarded) void runDomTagging(node.tabId).catch(() => {});
+      }
       persistAndBroadcast(true);
       return { ok: true };
     }
@@ -4657,13 +4745,13 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         if (reason === 'AI 响应格式无效' || reason === 'AI 响应为空') trace.phase = '解析响应';
         if (msg.type === 'PREVIEW_AI_CLEANUP') {
           if (reason === '网络请求失败') {
-            return { ...trace.reject(reason), error: '无法连接 DeepSeek，请检查网络连接后重新预览。' };
+            return { ...trace.reject(reason), error: '无法连接 AI，请检查网络连接后重新预览。' };
           }
           if (error instanceof AiHttpError && error.status === 403) {
-            return { ...trace.reject(reason), error: 'DeepSeek 拒绝了请求（403），请检查 API Key 的访问权限。' };
+            return { ...trace.reject(reason), error: 'AI 拒绝了请求（403），请检查 API Key 的访问权限。' };
           }
           if (error instanceof AiHttpError && error.status >= 500) {
-            return { ...trace.reject(reason), error: `DeepSeek 服务暂时不可用（${error.status}），请稍后重新预览。` };
+            return { ...trace.reject(reason), error: `AI 服务暂时不可用（${error.status}），请稍后重新预览。` };
           }
         }
         return { ...trace.reject(reason), error: error instanceof Error ? error.message : 'AI 分析失败' };
@@ -4767,12 +4855,6 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return { ok: true, tabId: node.tabId, workspaceId: node.workspaceId };
     }
 
-    case 'SET_DOMAIN_TAG': {
-      if (!setDomainTag(state, msg.host, msg.tag)) return { ok: false, error: '请输入有效域名和 1–80 字的标签名称' };
-      persistAndBroadcast(true);
-      return { ok: true };
-    }
-
     case 'UPDATE_SETTINGS': {
       if (state.settings.aiReading !== msg.settings.aiReading || state.settings.aiExcludedSites !== msg.settings.aiExcludedSites ||
           state.settings.aiReadPageHeading !== msg.settings.aiReadPageHeading) await clearContext();
@@ -4788,20 +4870,19 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       const incoming = msg.payload as Partial<AppState>;
       // Verify originals before introducing any references from the imported metadata.
       await commitImageBlobs([...collectStashedImages(incoming).values()]);
-      if (incoming.domainTagging) state.domainTagging = sanitizeDomainTagging(incoming.domainTagging);
       if (Array.isArray(incoming.recentTagEmojis)) {
         state.recentTagEmojis = incoming.recentTagEmojis
           .filter(isValidTagEmojiId)
           .slice(0, MAX_RECENT_TAG_EMOJIS);
       }
-      if (incoming.settings) {
+      if (incoming.settings || incoming.domainTagging) {
         const merged = { ...state.settings, ...incoming.settings };
-        if (Array.isArray(incoming.settings.tagRules)) {
+        if (Array.isArray(incoming.settings?.tagRules)) {
           merged.tagRuleCatalogVersion = incoming.settings.tagRuleCatalogVersion;
           merged.tagRuleFormat = incoming.settings.tagRuleFormat;
           merged.smartGroupRules = incoming.settings.smartGroupRules!;
         }
-        applySettings(migrateSettings(merged));
+        applySettings(mergeDomainRules(migrateSettings(merged), incoming.domainTagging));
       }
       if (Array.isArray(incoming.workspaces)) {
         // Merge workspaces' todos & metadata without breaking active Chrome groups
@@ -4879,6 +4960,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
     const restoreSource = msg.type === 'RESTORE_SNAPSHOT' ? await snapshotStore.get(msg.snapshotId) : undefined;
     const protectedActions: Partial<Record<RuntimeMessage['type'], string>> = {
       CREATE_VIRTUAL_TAB: '创建虚拟标签页前',
+      REPLACE_WITH_VIRTUAL_TAB: '替换为虚拟标签页前', REPLACE_WITH_NEW_TAB: '替换为新标签页前',
       CLOSE_TAB: '关闭标签前', DELETE_WORKSPACE: '解散工作区前',
       APPLY_AI_UNGROUPED: 'AI 整理未分组前', QUICK_ORGANIZE_WORKSPACE: '整理工作区前', APPLY_AI_ORGANIZE_WORKSPACE: 'AI 整理前',
       SMART_ORGANIZE_UNGROUPED: '智能整理前', EXECUTE_WORKSPACE_CLEANUP: '清理标签前',
@@ -4902,13 +4984,15 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
     trace.phase = '执行';
     const label = HISTORY_LABELS[msg.type];
     const before = label ? clone(state) : null;
-    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
+    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'REPLACE_WITH_VIRTUAL_TAB' ||
+      msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
     const closedBefore = willClose ? await recentlyClosedTabs() : [];
     historyBusy = Boolean(label || msg.type === 'UNDO' || msg.type === 'REDO');
     if (historyBusy) publishState();
     const createsFirstTab = msg.type === 'CREATE_WORKSPACE' && msg.withNewTab;
-    const createsTabs = createsFirstTab || ['CREATE_WORKSPACE_TAB', 'CREATE_SIBLING_TAB', 'CREATE_CHILD_TAB',
-      'DUPLICATE_TAB', 'RECOVER_WORKSPACE_TABS', 'RECOVER_UNGROUPED_TABS', 'RESTORE_SNAPSHOT', 'OPEN_QUICK_LINK'].includes(msg.type);
+    const createsSingleTab = ['CREATE_WORKSPACE_TAB', 'CREATE_CHILD_TAB', 'CREATE_SIBLING_TAB', 'DUPLICATE_TAB',
+      'REPLACE_WITH_NEW_TAB'].includes(msg.type);
+    const createsTabs = createsFirstTab || createsSingleTab || ['RECOVER_WORKSPACE_TABS', 'RECOVER_UNGROUPED_TABS', 'RESTORE_SNAPSHOT', 'OPEN_QUICK_LINK'].includes(msg.type);
     if (createsTabs) tabCreationDepth++;
     let result: unknown;
     try {
@@ -4930,12 +5014,13 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
           entry.tabs = entry.tabs.filter(change => Number(change.id) === created?.tabId);
           entry.workspaces = entry.workspaces.filter(change => change.id === created?.workspace?.id || autoCollapsed(change));
           if (!entry.workspaces.length) entry = null;
-        } else if (entry && ['CREATE_WORKSPACE_TAB', 'CREATE_CHILD_TAB', 'CREATE_SIBLING_TAB', 'DUPLICATE_TAB'].includes(msg.type)) {
+        } else if (entry && createsSingleTab) {
           const createdId = (result as { tabId?: number } | undefined)?.tabId;
           const owner = createdId === undefined ? undefined : state.tabs[createdId]?.workspaceId;
           // Creation can overlap native events from unrelated tabs. Undo must
           // retain only the created tab, its workspace tree and the auto-collapse.
           entry.tabs = entry.tabs.filter(change => Number(change.id) === createdId ||
+            (msg.type === 'REPLACE_WITH_NEW_TAB' && createdId !== undefined && Number(change.id) === msg.tabId) ||
             (before.tabs[Number(change.id)] && before.tabs[Number(change.id)].workspaceId === owner &&
               state.tabs[Number(change.id)]?.workspaceId === owner));
           entry.workspaces = entry.workspaces.filter(change => change.id === owner || autoCollapsed(change));
@@ -4985,6 +5070,11 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
   const run = async () => {
     try {
       const response = await execute();
+      if ((response as { ok?: boolean })?.ok) {
+        const quest = earnedQuest(msg, state.settings.deepseekApiKey);
+        // A progress write must never turn a successful action into a failed one.
+        if (quest) await completeQuest(quest).catch(() => console.warn('未能保存新手任务进度'));
+      }
       trace.finish(response);
       return response;
     } catch (error) {

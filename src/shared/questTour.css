@@ -1,0 +1,60 @@
+.driver-popover.quest-popover {
+  --driver-instruction-indicator-color: var(--accent-system);
+  --driver-instruction-background: transparent;
+  --driver-instruction-color: var(--text-primary);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-family: inherit;
+  border-radius: 13px;
+  box-shadow: 0 6px 26px #071b3833, 0 1px 4px #071b381f;
+  min-width: min(206px, calc(100vw - 28px));
+  max-width: min(264px, calc(100vw - 28px));
+  padding: 12px 14px;
+}
+.quest-popover .driver-popover-title {
+  padding-right: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent-system) 75%, var(--text-primary));
+  font-variant-numeric: tabular-nums;
+}
+.quest-popover .driver-popover-instruction {
+  font-size: 14px;
+  font-weight: 600;
+  gap: 7px;
+  padding: 0;
+  margin-top: 5px;
+}
+/* Single highlights are advanced by the app, so opt into Driver's own pulse. */
+.quest-popover .driver-popover-instruction-indicator { display: block; }
+.quest-popover .driver-popover-close-btn {
+  top: 6px;
+  right: 4px;
+  color: var(--text-secondary);
+}
+.quest-popover .driver-popover-close-btn:is(:hover,:focus-visible) { color: var(--accent-system); }
+.quest-popover .driver-popover-arrow-side-top { border-top-color: var(--bg-surface); }
+.quest-popover .driver-popover-arrow-side-bottom { border-bottom-color: var(--bg-surface); }
+.quest-popover .driver-popover-arrow-side-left { border-left-color: var(--bg-surface); }
+.quest-popover .driver-popover-arrow-side-right { border-right-color: var(--bg-surface); }
+
+body.driver-active .driver-active-element {
+  outline: 2px solid var(--accent-system);
+  outline-offset: 1px;
+  scroll-margin-block: 48px 8px;
+}
+body.driver-active .driver-active-element:is(.tab-row,.popover-item,.ws-seg-btn) { outline-offset: -2px; }
+body.driver-active :is(.icon-btn, .popover-item).driver-active-element {
+  color: var(--accent-system);
+  background-color: color-mix(in srgb, var(--accent-system) 12%, var(--bg-surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .driver-fade .driver-popover.quest-popover {
+    transform-origin: top center;
+    animation: quest-appear var(--motion-normal) var(--ease-out);
+  }
+  .driver-fade .quest-popover:has(.driver-popover-arrow-side-top) { transform-origin: bottom center; }
+  .driver-fade .quest-popover:has(.driver-popover-arrow-side-right) { transform-origin: left center; }
+  .driver-fade .quest-popover:has(.driver-popover-arrow-side-left) { transform-origin: right center; }
+  @keyframes quest-appear { from { opacity: 0; transform: scale(.94); } }
+}

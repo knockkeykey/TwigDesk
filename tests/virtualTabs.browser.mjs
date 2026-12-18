@@ -123,6 +123,26 @@ try {
   const before = await live();
   await right(plus);
   const loose = await created(null);
+  const menuVisible = () => run(() => !!document.querySelector('.tab-popover[role="menu"]'));
+  const more = row(loose) + ' [aria-label="更多操作"]';
+  for (const [action, dismiss] of [
+    ['outside search input', () => click('.sp-search-input')],
+    ['same row', () => click(row(loose) + ' .tab-title')],
+    ['same More button', () => click(more)],
+    ['Escape', () => key('Escape')],
+    ['panel blur', () => run(() => window.dispatchEvent(new Event('blur')))],
+  ]) {
+    await right(row(loose));
+    await until(menuVisible, 'context menu');
+    await dismiss();
+    await until(async () => !await menuVisible(), 'dismiss via ' + action, 1000);
+  }
+  await click(more);
+  await until(menuVisible, 'More button opens menu');
+  await click(more);
+  await until(async () => !await menuVisible(), 'More button toggles menu closed');
+  assert.deepEqual(await live(), before);
+  console.log('Context menu dismissal and More button toggle passed');
   await right(row(loose));
   await menu('树颜色');
   await click('[aria-label="天空蓝"]');
@@ -161,7 +181,11 @@ try {
     await until(async () => (await state()).tabs[tabId]?.title === 'Daily ' + slug, slug);
     return tabId;
   };
-  const a = await addPage(root, 'alpha'), b = await addPage(root, 'beta');
+  await right(row(root));
+  await until(menuVisible, 'menu before row action');
+  const a = await addPage(root, 'alpha');
+  assert.equal(await menuVisible(), false, 'the + button creates a child and dismisses the menu');
+  const b = await addPage(root, 'beta');
   const c = await addPage(loose, 'gamma');
   const openedTabs = await live();
   await delay(350);
@@ -169,6 +193,19 @@ try {
   assert.equal(await run(async id => (await chrome.tabs.get(id)).groupId, c), -1);
   assert.equal(await run(() => document.querySelector('.is-virtual .virtual-count')), null);
   assert.equal(await run(sel => document.querySelector(sel).innerText.trim(), row(loose)), '');
+  await right(row(loose));
+  await menu('替换为新标签页');
+  const newRoot = await until(async () => {
+    const { tabs } = await state();
+    return !tabs[loose] && tabs[tabs[c]?.parentTabId];
+  }, 'new ungrouped parent');
+  assert.ok(!newRoot.virtual && newRoot.active);
+  assert.equal(newRoot.workspaceId, null);
+  assert.equal(newRoot.treeColor, 'blue');
+  assert.equal(await run(async id => (await chrome.tabs.get(id)).groupId, newRoot.tabId), -1);
+  await ok('UNDO');
+  assert.equal((await state()).tabs[c].parentTabId, loose);
+  assert.ok(!(await live()).some(([id]) => id === newRoot.tabId));
   await right(row(loose));
   const outer = await insert([loose]);
   assert.equal((await state()).tabs[loose].parentTabId, outer);
@@ -283,6 +320,80 @@ try {
   await ok('CLOSE_TAB', { tabId: nestedCopy.tabId, includeSubtree: true });
   assert.equal((await live()).length, openedTabs.length);
   console.log('Promotion, cycle prevention, snapshot copy and subtree close passed');
+  const { tabId: original } = await ok('CREATE_WORKSPACE_TAB', { workspaceId });
+  await run((id, url) => chrome.tabs.update(id, { url }), original, pages.url('replace-parent'));
+  await until(async () => (await state()).tabs[original]?.title === 'Daily replace-parent', 'replacement root');
+  const { tabId: child } = await ok('CREATE_CHILD_TAB', { parentTabId: original });
+  await run((id, url) => chrome.tabs.update(id, { url }), child, pages.url('replace-child'));
+  await until(async () => (await state()).tabs[child]?.title === 'Daily replace-child', 'replacement child');
+  const groupOf = id => run(async id => (await chrome.tabs.get(id)).groupId, id);
+  const nativeGroup = await groupOf(child);
+  assert.equal(nativeGroup, (await state()).workspaces.find(w => w.id === workspaceId).chromeGroupId);
+  await ok('TOGGLE_TAB_COLLAPSE', { tabId: original });
+  const rootIds = async () => (await state()).workspaces.find(w => w.id === workspaceId).rootOrder.map(ref => ref.tabId);
+  const beforeIds = await rootIds();
+  assert.ok(beforeIds.includes(original));
+  await right(row(original));
+  await menu('替换为虚拟标签页');
+  const replacement = await until(async () => {
+    const { tabs } = await state();
+    const node = tabs[tabs[child]?.parentTabId];
+    return !tabs[original] && node?.virtual && node;
+  }, 'replace parent in place');
+  assert.equal(replacement.title, 'Daily replace-parent');
+  assert.equal(replacement.parentTabId, null);
+  assert.deepEqual(await rootIds(), beforeIds.map(id => id === original ? replacement.tabId : id));
+  assert.equal(replacement.collapsed, true);
+  assert.equal(await groupOf(child), nativeGroup);
+  assert.ok(!(await live()).some(([id]) => id === original));
+  await ok('UNDO');
+  const undone = (await state()).tabs;
+  assert.equal(undone[replacement.tabId], undefined);
+  const reopened = undone[child].parentTabId;
+  assert.equal(undone[reopened].url, pages.url('replace-parent'));
+  assert.deepEqual(await rootIds(), beforeIds.map(id => id === original ? reopened : id));
+  assert.equal(await groupOf(reopened), nativeGroup);
+  await ok('REDO');
+  assert.equal((await state()).tabs[child].parentTabId, replacement.tabId);
+  assert.ok(!(await live()).some(([id]) => id === reopened));
+  await click(row(replacement.tabId) + ' .tab-chevron');
+  await click(row(child) + ' [aria-label="更多操作"]');
+  await menu('替换为虚拟标签页');
+  const leaf = await until(async () => Object.values((await state()).tabs)
+    .find(t => t.virtual && t.parentTabId === replacement.tabId), 'replace leaf from more menu');
+  assert.equal(leaf.title, 'Daily replace-child');
+  assert.equal((await live()).length, openedTabs.length);
+  await until(() => run(async id => (await chrome.storage.local.get('tabspace_state_v1')).tabspace_state_v1.tabs[id]?.virtual,
+    leaf.tabId), 'replacement persisted');
+  console.log('Right-click parent replacement, undo, redo and More menu leaf replacement passed');
+  await ok('TOGGLE_TAB_COLLAPSE', { tabId: replacement.tabId });
+  await click(row(replacement.tabId) + ' [aria-label="更多操作"]');
+  await menu('替换为新标签页');
+  const replacedParent = async () => {
+    const { tabs } = await state();
+    return !tabs[replacement.tabId] && tabs[tabs[leaf.tabId]?.parentTabId];
+  };
+  const newParent = await until(replacedParent, 'new workspace parent');
+  assert.ok(!newParent.virtual && newParent.collapsed && newParent.active);
+  assert.equal(newParent.workspaceId, workspaceId);
+  assert.equal(await groupOf(newParent.tabId), nativeGroup);
+  assert.deepEqual(await rootIds(), beforeIds.map(id => id === original ? newParent.tabId : id));
+  assert.equal((await live()).length, openedTabs.length + 1);
+  await until(() => run(async (id, child) => {
+    const { tabs } = (await chrome.storage.local.get('tabspace_state_v1')).tabspace_state_v1;
+    return tabs[id]?.collapsed && tabs[child]?.parentTabId === id;
+  }, newParent.tabId, leaf.tabId), 'new parent persisted');
+  await ok('UNDO');
+  assert.equal((await state()).tabs[replacement.tabId].title, replacement.title);
+  assert.equal((await state()).tabs[leaf.tabId].parentTabId, replacement.tabId);
+  assert.equal((await live()).length, openedTabs.length);
+  await ok('REDO');
+  const redone = await replacedParent();
+  assert.ok(redone?.collapsed && !redone.virtual);
+  assert.equal(await groupOf(redone.tabId), nativeGroup);
+  await ok('UNDO');
+  assert.equal((await state()).tabs[leaf.tabId].parentTabId, replacement.tabId);
+  console.log('Virtual to new tab via both menus, placement, persistence, undo and redo passed');
   await until(() => run(async id => (await chrome.storage.local.get('tabspace_state_v1')).tabspace_state_v1.tabs[id]?.collapsed, inner), 'disk flush');
   await browser.close();
   if (extensionRecovery) await rm(join(profile, 'Default', 'Sessions'), { recursive: true, force: true });
@@ -300,6 +411,7 @@ try {
       Object.values(tabs).filter(t => t.parentTabId === inner && t.url.startsWith(pages.origin)).length === 3;
   }, 'restart restores virtual and real IDs', extensionRecovery ? 100000 : 30000);
   assert.equal(Object.values((await state()).tabs).filter(t => t.url.startsWith(pages.origin)).length, 3);
+  assert.equal((await state()).tabs[leaf.tabId]?.parentTabId, replacement.tabId);
   console.log('Chrome restart with nested, collapsed and empty virtual nodes passed');
 } finally {
   await browser?.close();

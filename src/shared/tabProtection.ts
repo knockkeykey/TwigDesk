@@ -22,6 +22,8 @@ export function tabProtectionError(state: AppState, msg: RuntimeMessage): string
   let blocked = false;
   switch (msg.type) {
     case 'CLOSE_TAB':
+    case 'REPLACE_WITH_VIRTUAL_TAB':
+    case 'REPLACE_WITH_NEW_TAB':
     case 'MOVE_TAB':
     case 'MOVE_TAB_TO_NEW_WINDOW':
     case 'CREATE_WORKSPACE_WITH_TAB':
