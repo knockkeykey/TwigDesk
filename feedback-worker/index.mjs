@@ -13,7 +13,7 @@ const safeText = text => text.replace(/(^|\s)@/g, '$1@\u200b').replaceAll('\r', 
 async function github(env, path, data) {
   const response = await fetch(repo + path, {
     method: data ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(9000),
-    headers: { Authorization: 'Bearer ' + env.GH_ISSUES_TOKEN, 'User-Agent': 'TabSpace-Feedback',
+    headers: { Authorization: 'Bearer ' + env.GH_ISSUES_TOKEN, 'User-Agent': 'TwigDesk-Feedback',
       Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
     body: data ? JSON.stringify(data) : undefined
   });

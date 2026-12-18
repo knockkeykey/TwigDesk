@@ -98,7 +98,7 @@ test('copying an older failure includes neighboring successes and respects the g
     phase:'执行', version:'1.0.5', reason:i===120?'对象不存在':undefined, durationMs:2000, queueMs:1500 }));
   assert.equal(contextRows(rows,120).length,80);
   assert.equal(contextRows(rows,199).at(-1), rows[199]);
-  const logs = diagnosticText(rows,false,'TabSpace 1.0.5',120);
+  const logs = diagnosticText(rows,false,'TwigDesk 1.0.5',120);
   assert.ok(validReport({...data, logs}));
   assert.match(logs,/已停用记录/);
   assert.match(logs,/失败 1/);

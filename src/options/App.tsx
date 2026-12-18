@@ -253,7 +253,7 @@ export const App: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `tabspace-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `twigdesk-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       showBackupStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
@@ -347,7 +347,7 @@ export const App: React.FC = () => {
     <div className="opt-shell">
       <div className="opt-container">
         <StorageNotice />
-        <h1 className="opt-title">TabSpace 设置</h1>
+        <h1 className="opt-title">TwigDesk 设置</h1>
 
         <nav className="opt-tabs" role="tablist" aria-label="设置与反馈"
           onKeyDown={event => {
@@ -561,7 +561,7 @@ export const App: React.FC = () => {
                         <div>
                           <div className="opt-row-title">全屏时自动隐藏侧边栏</div>
                           <div className="opt-row-desc">
-                            观看视频或网页全屏演示时自动收起 TabSpace
+                            观看视频或网页全屏演示时自动收起 TwigDesk
                           </div>
                         </div>
                         <button

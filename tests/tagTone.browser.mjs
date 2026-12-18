@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-tone-'));
-const server = createServer((req, res) => res.end('<title>TabSpace sample</title>'));
+const server = createServer((req, res) => res.end('<title>TwigDesk sample</title>'));
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 let browser, page;

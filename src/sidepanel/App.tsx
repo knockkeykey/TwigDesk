@@ -1221,7 +1221,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           <ShieldAlert size={28} />
           <div className="sp-incognito-title">无痕窗口已隔离</div>
           <div className="sp-incognito-desc">
-            为保护隐私，TabSpace 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入本地记录。
+            为保护隐私，TwigDesk 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入本地记录。
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 // With Vite on 5186: ego-browser nodejs < tests/tabRemoval.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 删除与树节点移动动效');
+const task = await taskSpace('TwigDesk 删除与树节点移动动效');
 const page = (await task.pages())[0];
 await page.goto('http://127.0.0.1:5186/tests/fixtures/tabRemoval.html');
 await page.waitForSelector('#tab-row-1');
@@ -56,7 +56,7 @@ await page.evaluate(() => Promise.allSettled(document.getAnimations()
   .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished)));
 const before = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-tree-motion]')]
   .map(row => [row.dataset.treeMotion, { x: row.getBoundingClientRect().x, y: row.getBoundingClientRect().y }])));
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-removal-before.png',
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/tab-removal-before.png',
   clip: { x: 0, y: 0, width: 320, height: 440 } }));
 await close(1);
 const motion = await page.evaluate(() => ({
@@ -85,13 +85,13 @@ const duringGhost = await page.evaluate(() => {
 });
 assert(duringGhost.x > before['tab:1'].x + 20, 'Exit slides out to the right');
 assert(duringGhost.opacity < 0.5, 'Exit fades out while sliding right');
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-removal-during.png',
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/tab-removal-during.png',
   clip: { x: 0, y: 0, width: 320, height: 440 } }));
 await settle();
 assert.deepEqual(await ids(), [10, 2, 4, 3, 20]);
 assert(await page.evaluate(() => document.querySelector('#tab-row-2').getBoundingClientRect().left ===
   document.querySelector('#tab-row-10').getBoundingClientRect().left));
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-removal-after.png',
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/tab-removal-after.png',
   clip: { x: 0, y: 0, width: 320, height: 440 } }));
 checks.push('root: exit + continuous x/y moves for children, descendants, divider and following rows; stable final order');
 

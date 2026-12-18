@@ -37,7 +37,7 @@ try {
     ctx.fillRect(0,0,300,150);
     ctx.fillStyle='white';
     ctx.font='bold 28px sans-serif';
-    ctx.fillText('TabSpace TEST',30,80);
+    ctx.fillText('TwigDesk TEST',30,80);
     const image = await new Promise(resolve => canvas.toBlob(resolve));
     const data = new DataTransfer();
     data.items.add(new File([image], 'SENSITIVE-123.png', {type:image.type}));
@@ -135,7 +135,7 @@ try {
     const report = await page.run(async()=> JSON.parse(await window.downloadedLog.text()));
     assert.equal(report.format,'tabspace-diagnostics');
     assert.equal(report.filtered,false);
-    assert.ok(report.environment.includes('TabSpace'));
+    assert.ok(report.environment.includes('TwigDesk'));
     assert.doesNotMatch(JSON.stringify(report),/SENSITIVE|SECRET|synthetic|https?:|chrome-extension:/);
     assert.ok(report.rows.every(row=>Buffer.byteLength(JSON.stringify(row)) <= 500));
     for (const [action,phase,reason] of [['关闭标签页','校验','固定标签保护'],['关闭标签页','安全快照','存储空间不足'],['重新保存','保存','保存失败']]) {

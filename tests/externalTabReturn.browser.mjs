@@ -1,6 +1,6 @@
 // With Vite on 5191: ego-browser nodejs < tests/externalTabReturn.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 返回最近标签页验证');
+const task = await taskSpace('TwigDesk 返回最近标签页验证');
 const page = task.page('p1');
 await page.goto('http://127.0.0.1:5191/tests/fixtures/externalTabReturn.html');
 await page.waitForSelector('.sp-return-button');

@@ -1,4 +1,4 @@
-# TabSpace illustrations
+# TwigDesk illustrations
 
 Artwork by [Katerina Limpitsouni / unDraw](https://undraw.co/illustrations), used under the [unDraw license](https://undraw.co/license).
 

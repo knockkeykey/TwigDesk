@@ -486,7 +486,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
   // Auto-measured DOM anchor tips in 1400x560 canvas coordinates
   const [autoTips, setAutoTips] = useState<Record<string, [number, number]>>({});
   const [autoSecondaryTips, setAutoSecondaryTips] = useState<Record<string, [number, number]>>({});
-  // Scene 2 direct color-coded bridges from top Chrome tab groups -> right TabSpace workspaces
+  // Scene 2 direct color-coded bridges from top Chrome tab groups -> right TwigDesk workspaces
   const [syncBridges, setSyncBridges] = useState<
     Array<{ id: string; color: string; label: string; from: [number, number]; to: [number, number] }>
   >([]);
@@ -557,12 +557,12 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     state.tabs = Object.fromEntries(Object.entries(state.tabs).filter(([, tab]) => tab.workspaceId === workspace.id));
     state.tabs[1006] = {
       ...state.tabs[1005], tabId: 1006, order: 5,
-      title: 'v2.0 发布计划 · Notion', url: 'https://www.notion.so/tabspace-release',
+      title: 'v2.0 发布计划 · Notion', url: 'https://www.notion.so/twigdesk-release',
       favIconUrl: DEMO_ICONS.notion, autoTag: { label: '计划', tone: 'soft' },
     };
     state.tabs[1007] = {
       ...state.tabs[1006], tabId: 1007, parentTabId: 1006, order: 6,
-      title: '上线验收清单 · GitHub', url: 'https://github.com/tabspace/extension/issues/152',
+      title: '上线验收清单 · GitHub', url: 'https://github.com/knockkeykey/TwigDesk/issues/152',
       favIconUrl: DEMO_ICONS.github, autoTag: { label: '清单', tone: 'medium' },
     };
     state.tabs[1008] = {
@@ -768,7 +768,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     await new Promise((r) => window.setTimeout(r, 40));
     try {
       await captureCurrentCanvas(
-        `tabspace-${scene.order}-${scene.id}-${canvasW}x${canvasH}${exportSuffix}.png`
+        `twigdesk-${scene.order}-${scene.id}-${canvasW}x${canvasH}${exportSuffix}.png`
       );
       setStatusMsg(`已导出 ${exportDimensions} PNG`);
       window.setTimeout(() => setStatusMsg(''), 2800);
@@ -794,7 +794,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
         setBgStyle(item.defaultBg);
         await new Promise((r) => window.setTimeout(r, 320));
         await captureCurrentCanvas(
-          `tabspace-${item.order}-${item.id}-${canvasW}x${canvasH}${exportSuffix}.png`
+          `twigdesk-${item.order}-${item.id}-${canvasW}x${canvasH}${exportSuffix}.png`
         );
         await new Promise((r) => window.setTimeout(r, 180));
       }
@@ -1000,7 +1000,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
             <div className="promo-bg-pattern" />
             {compact && (
               <div className="promo-compact-copy">
-                <div className="promo-compact-brand"><img src="/icons/icon-48.png" alt="" />TabSpace</div>
+                <div className="promo-compact-brand"><img src="/icons/icon-48.png" alt="" />TwigDesk</div>
                 <h1>{COMPACT_HEADLINES[sceneId].map((line) => <span key={line}>{line}</span>)}</h1>
                 <p>浏览器工作区助手</p>
                 <span className="promo-compact-feature">{scene.label.slice(3)}</span>
@@ -1046,7 +1046,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                 <div className="mock-chrome-omnibox">
                   <div className="mock-url-pill">
                     <Lock size={11} />
-                    <span>github.com/tabspace/extension/pull/148</span>
+                    <span>github.com/knockkeykey/TwigDesk/pull/148</span>
                   </div>
                 </div>
 
@@ -1075,7 +1075,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TabSpace · 浅色</span>
+                    <span className="promo-device-title">TwigDesk · 浅色</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp embedded demoMode staticState={todosLightState} />
@@ -1093,7 +1093,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TabSpace · 深色</span>
+                    <span className="promo-device-title">TwigDesk · 深色</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp embedded demoMode staticState={todosDarkState} />
@@ -1113,7 +1113,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TabSpace 侧边栏</span>
+                    <span className="promo-device-title">TwigDesk 侧边栏</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp
@@ -1136,7 +1136,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
               <div className="promo-drag-preview" aria-label="拖动中的标签页示意">
                 <GripHorizontal size={14} />
                 <img src={DEMO_ICONS.figma} alt="" />
-                <span>TabSpace 2.0 组件设计规范</span>
+                <span>TwigDesk 2.0 组件设计规范</span>
                 <MousePointer2 className="promo-drag-cursor" size={30} fill="currentColor" />
               </div>
             )}

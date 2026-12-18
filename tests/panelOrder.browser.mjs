@@ -1,6 +1,6 @@
 // With Vite on 5191: ego-browser nodejs < tests/panelOrder.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 工作区与未分组排序验收');
+const task = await taskSpace('TwigDesk 工作区与未分组排序验收');
 const page = task.page('p1');
 console.log({ taskSpaceId: task.spaceId });
 await page.cdp('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
@@ -53,5 +53,5 @@ await page.fill('.sp-search-input', '');
 console.log('PASS: search filters the ungrouped card without allowing order changes');
 await page.waitForFunction(() => document.querySelectorAll('.sp-content > section').length === 4 &&
   document.getAnimations().every(animation => animation.playState !== 'running'));
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/panel-order.png' }));
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/panel-order.png' }));
 console.log(await page.snapshot());

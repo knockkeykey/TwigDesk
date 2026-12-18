@@ -11,7 +11,7 @@ function openDatabase(): Promise<IDBDatabase> {
       const request = indexedDB.open(DATABASE, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
       request.onerror = () => reject(request.error ?? new Error('无法打开图片存储'));
-      request.onblocked = () => reject(new Error('图片存储正在升级，请关闭其他 TabSpace 页面后重试'));
+      request.onblocked = () => reject(new Error('图片存储正在升级，请关闭其他 TwigDesk 页面后重试'));
       request.onsuccess = () => {
         const db = request.result;
         db.onversionchange = () => { db.close(); database = undefined; };

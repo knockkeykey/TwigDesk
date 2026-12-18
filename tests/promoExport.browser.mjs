@@ -1,9 +1,9 @@
 // Run after promoLayout.browser.mjs, with the dev server on port 5186.
-const entry = (await listTaskSpaces()).find((space) => space.name === 'TabSpace 清晰度选项验收');
+const entry = (await listTaskSpaces()).find((space) => space.name === 'TwigDesk 清晰度选项验收');
 const task = await taskSpace(entry.id);
 const page = (await task.pages())[0];
 const fs = await import('node:fs/promises');
-const root = '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs';
+const root = process.cwd() + '/outputs';
 await page.reload();
 for (const scale of [1, 2]) {
   await page.click(`loc=role:button[name="${scale}x"]`);

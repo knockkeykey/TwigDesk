@@ -1,16 +1,16 @@
-# TabSpace 隐私政策 / Privacy Policy
+# TwigDesk 隐私政策 / Privacy Policy
 
 最后更新 / Last updated: 2026-12-18
 
 ## 1. 用途 / Purpose
 
-TabSpace 的用途是：**在侧边栏整理浏览工作区**。树形标签、标签分组、快捷链接、待办和休息提醒用于支持该工作区体验。
+TwigDesk 的用途是：**在侧边栏整理浏览工作区**。树形标签、标签分组、快捷链接、待办和休息提醒用于支持该工作区体验。
 
-TabSpace helps you **organize browsing workspaces in the side panel**. Tab trees, tab groups, quick links, to-do lists, and break reminders support this workspace experience.
+TwigDesk helps you **organize browsing workspaces in the side panel**. Tab trees, tab groups, quick links, to-do lists, and break reminders support this workspace experience.
 
 ## 2. 在本机处理的数据 / Data processed on your device
 
-TabSpace 会通过 Chrome 扩展 API 在本机读取、使用或保存以下数据：
+TwigDesk 会通过 Chrome 扩展 API 在本机读取、使用或保存以下数据：
 
 - 标签页的网址、标题、图标信息、窗口与分组关系，用于展示标签树、识别标签、去重和恢复标签页。
 - 工作区、快照、标签规则、快捷链接、待办内容、提醒设置和界面偏好，用于保存你的配置。
@@ -19,7 +19,7 @@ TabSpace 会通过 Chrome 扩展 API 在本机读取、使用或保存以下数�
 - 页面路由和全屏状态，用于更新标签信息，以及在启用相应设置时自动收起侧边栏。
 - 常用网站标签提醒开启后，仅在本机记录域名、最近 7 天用于判断访问频率的时间和你的标签、暂停或不再提醒选择；不读取已有浏览历史，此提醒功能不向 AI 或服务器发送记录。关闭提醒后停止新增统计，已命名或不再提醒的域名也停止统计。
 
-TabSpace locally reads, uses, or stores tab URLs, titles, favicon information, window/group relationships, workspaces, snapshots, tagging rules, quick links, to-do content, reminder settings, and preferences. These support tab display, tagging, deduplication, session restoration, and your workspace configuration.
+TwigDesk locally reads, uses, or stores tab URLs, titles, favicon information, window/group relationships, workspaces, snapshots, tagging rules, quick links, to-do content, reminder settings, and preferences. These support tab display, tagging, deduplication, session restoration, and your workspace configuration.
 
 Original images you explicitly paste, drop, or select, together with their names, formats, and sizes, are stored locally for image staging, preview, copying, and downloading. Clipboard content is received when you paste; the extension does not read the clipboard in the background. Staged images are not included in AI organization requests.
 
@@ -29,11 +29,11 @@ When frequent-site tagging reminders are enabled, domain names, visit times need
 
 ## 3. 存储、传输与分享 / Storage, transmission, and sharing
 
-扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TabSpace 不含统计追踪或广告 SDK，不出售数据，也不用于广告定向。除你主动提交的反馈和可选的 DeepSeek 功能外，工作区数据和网页文字仅在本机处理。
+扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TwigDesk 不含统计追踪或广告 SDK，不出售数据，也不用于广告定向。除你主动提交的反馈和可选的 DeepSeek 功能外，工作区数据和网页文字仅在本机处理。
 
 点击链接、打开或恢复标签页时，Chrome 会按你的操作访问对应网站；网站自身的数据处理受其隐私政策约束。显示站点图标使用 Chrome 提供的 favicon 接口。
 
-Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TabSpace does not use analytics tracking or advertising SDKs, sell data or use it for ad targeting. Workspace data and inspected page text are processed locally except for feedback you submit and the optional DeepSeek features described below.
+Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TwigDesk does not use analytics tracking or advertising SDKs, sell data or use it for ad targeting. Workspace data and inspected page text are processed locally except for feedback you submit and the optional DeepSeek features described below.
 
 Opening links or restoring tabs causes Chrome to visit the corresponding websites at your direction. Those websites have their own privacy practices. Site icons use Chrome's favicon API.
 
@@ -81,7 +81,7 @@ Your API key is stored locally and authenticates requests directly to DeepSeek. 
 
 标题设置、页面指纹、短标题、锁定状态、处理队列和使用统计保存在独立的本机 IndexedDB。闲置 AI 缓存最多保留 5,000 条，超过 90 天自动清理。清空缓存保留手动标题与锁定。本机另存最近 5 份标题快照，含标题、页面指纹、偏好、排除名单及锁定状态。清理或清空缓存不会删除这些副本，可在「标题快照」中删除全部快照。完整备份包含当前标题记录及偏好，不包含历史标题快照、队列、调用授权或 API Key。
 
-After you confirm activation, TabSpace sends requests directly to DeepSeek using your API key. Usage charges may apply. Processing covers existing and new pages automatically by default, with a manual mode available. You can exclude domains or switch off any of ten default sources: original title, domain and partial path, search terms, headings, metadata, site-specific details, text excerpts, workspace name, parent title and labels. These may include email, chat or internal document content. Each page contributes up to 600 characters, plus shared instructions and naming preferences. Full pages, incognito windows and internal browser pages are excluded.
+After you confirm activation, TwigDesk sends requests directly to DeepSeek using your API key. Usage charges may apply. Processing covers existing and new pages automatically by default, with a manual mode available. You can exclude domains or switch off any of ten default sources: original title, domain and partial path, search terms, headings, metadata, site-specific details, text excerpts, workspace name, parent title and labels. These may include email, chat or internal document content. Each page contributes up to 600 characters, plus shared instructions and naming preferences. Full pages, incognito windows and internal browser pages are excluded.
 
 A separate local IndexedDB holds preferences, page fingerprints, titles, locks, queued jobs and usage counts. Automatic cleanup retains up to 5,000 idle AI records for up to 90 days. Clearing the cache preserves manual titles and locks. The five most recent local title snapshots retain titles, page fingerprints, preferences, exclusions and locks. Clearing the cache leaves these copies intact. You can delete them in Title snapshots. Full backups include current title records and preferences, excluding title snapshot history, jobs, authorization and API keys.
 
@@ -110,9 +110,9 @@ Backups you explicitly export are unencrypted JSON files that may contain URLs, 
 
 ## 6. 有限使用承诺 / Limited Use
 
-TabSpace 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能，不用于广告、出售或与用途无关的分析；开发者仅可查看你主动提交的反馈内容。
+TwigDesk 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能，不用于广告、出售或与用途无关的分析；开发者仅可查看你主动提交的反馈内容。
 
-TabSpace's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features described above, not for advertising, sale, or unrelated analysis. The developer can review only what you submit through feedback.
+TwigDesk's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features described above, not for advertising, sale, or unrelated analysis. The developer can review only what you submit through feedback.
 
 ## 7. 联系方式 / Contact
 
@@ -120,4 +120,4 @@ TabSpace's use of information received through Chrome extension APIs adheres to 
 
 For privacy questions, use in-extension feedback privately or open a GitHub issue. Issues are public; do not include private URLs, tasks, page content, or backups containing personal information.
 
-https://github.com/knockkeykey/tab-workspace-extension/issues
+https://github.com/knockkeykey/TwigDesk/issues

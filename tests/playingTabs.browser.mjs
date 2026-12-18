@@ -1,6 +1,6 @@
 // With Vite on 5186: ego-browser nodejs < tests/playingTabs.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 一键静音验收');
+const task = await taskSpace('TwigDesk 一键静音验收');
 console.log({ taskSpaceId: task.spaceId });
 const page = task.page('p1');
 await page.goto('http://127.0.0.1:5186/tests/fixtures/playingTabs.html');

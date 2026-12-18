@@ -1,7 +1,7 @@
 // With Vite running on port 5186: ego-browser nodejs < tests/treeLayout.browser.mjs
 import assert from 'node:assert/strict';
 
-const task = await taskSpace('TabSpace 窄侧栏与深层树验收');
+const task = await taskSpace('TwigDesk 窄侧栏与深层树验收');
 const page = (await task.pages())[0];
 await page.goto('http://127.0.0.1:5186/tests/fixtures/treeLayout.html');
 // A real, narrow browsing context exercises viewport clamping as well as container queries.
@@ -327,6 +327,6 @@ checks.push('sibling visual bracket, paired hover, no caption, same depth and co
 checks.push('chained sibling origins share one rail; overlapping non-chained origins still split lanes');
 console.log(JSON.stringify({ passed: checks }, null, 2));
 console.log(await page.screenshot({
-  path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tree-layout-verified.png',
+  path: process.cwd() + '/outputs/tree-layout-verified.png',
   clip: { x: 0, y: 0, width: 340, height: 380 },
 }));

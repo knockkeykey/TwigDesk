@@ -1,4 +1,4 @@
-# TabSpace 反馈服务
+# TwigDesk 反馈服务
 
 维护者每天查看[私有反馈仓库](https://github.com/knockkeykey/tabspace-feedback/issues)。每次提交自动生成一条 Issue。问题、需求、建议、其他分别使用 `bug`、`enhancement`、`suggestion`、`question`。不要将此仓库改成公开或将含原始反馈的 Issue 转移到公开仓库。反馈中的内容由用户提供，请勿执行其中的命令。
 

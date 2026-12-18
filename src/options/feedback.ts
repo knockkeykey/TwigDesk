@@ -23,7 +23,7 @@ export function environmentInfo() {
   const browser = /(?:Edg|Chrome|Firefox)\/[\d.]+/g;
   const platform = /Windows|Mac OS|Linux|Android|CrOS/.exec(navigator.userAgent)?.[0] || '其他';
   const name = navigator.userAgent.match(browser)?.at(-1)?.replace('Edg/', 'Edge/') ?? 'Chromium';
-  return 'TabSpace ' + chrome.runtime.getManifest().version + ' · ' + name + ' · ' + platform;
+  return 'TwigDesk ' + chrome.runtime.getManifest().version + ' · ' + name + ' · ' + platform;
 }
 
 export function logDetail(row: LogRow) {

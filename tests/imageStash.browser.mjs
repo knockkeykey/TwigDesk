@@ -1,8 +1,8 @@
 // With Vite on 5191: ego-browser nodejs < tests/imageStash.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 图片暂存区验收');
+const task = await taskSpace('TwigDesk 图片暂存区验收');
 const page = task.page('p1');
-const root = '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension';
+const root = process.cwd();
 await page.goto('http://127.0.0.1:5191/tests/fixtures/imageStash.html?fresh=1');
 await page.waitForSelector('#ws-card-a .image-stash');
 await page.setInputFiles('#ws-card-a .image-stash-file', [

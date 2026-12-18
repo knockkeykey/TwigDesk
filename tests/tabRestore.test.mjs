@@ -1036,7 +1036,7 @@ function looseFixture() {
   return saved;
 }
 
-test('startup drops stale TabSpace UI recovery records while preserving real pages and OneTab', async () => {
+test('startup drops stale TwigDesk UI recovery records while preserving real pages and OneTab', async () => {
   const saved = looseFixture();
   saved.ungroupedRecoveryTabs = ['sidepanel.html', 'options.html', 'archive.html'].map((page, index) =>
     ({ ...copy(saved.tabs[1]), tabId: -index - 1, url: `chrome-extension://test-extension/${page}` }));

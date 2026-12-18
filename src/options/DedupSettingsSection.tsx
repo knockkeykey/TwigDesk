@@ -11,7 +11,7 @@ interface DedupSettingsSectionProps {
 }
 
 type DemoScene = 'locate' | 'cleanup';
-// Locate:  0 approach (open hand) -> 1 grab (closed fist lifts card) -> 2 drag into TabSpace -> 3 drop & trim/compare URL -> 4 vanish & jump / keep 2
+// Locate:  0 approach (open hand) -> 1 grab (closed fist lifts card) -> 2 drag into TwigDesk -> 3 drop & trim/compare URL -> 4 vanish & jump / keep 2
 // Cleanup: 0 idle (arrow) -> 1 move to eraser -> 2 click eraser -> 3 trim/compare & check -> 4 sweep-vanish / keep 2
 type DemoPhase = 0 | 1 | 2 | 3 | 4;
 
@@ -342,12 +342,12 @@ export const DedupSettingsSection: React.FC<DedupSettingsSectionProps> = ({
                 </div>
               </div>
 
-              {/* Right: Mini TabSpace Sidebar */}
+              {/* Right: Mini TwigDesk Sidebar */}
               <div className={`dedup-sidebar-pane ${locateDraggingOver ? 'is-drop-zone' : ''}`}>
                 <div className="dedup-mini-ws-head">
                   <span className="dedup-mini-ws-title">
                     <span className="dedup-mini-ws-dot" />
-                    TabSpace
+                    TwigDesk
                   </span>
                   <span
                     className={`dedup-mini-eraser ${eraserHover ? 'is-hover' : ''} ${

@@ -1,6 +1,6 @@
 // With Vite on 5191: ego-browser nodejs < tests/tabCreation.browser.mjs
 import assert from 'node:assert/strict';
-const task = await taskSpace('TabSpace 新建标签与自动滚动验收');
+const task = await taskSpace('TwigDesk 新建标签与自动滚动验收');
 console.log({ taskSpaceId: task.spaceId });
 const page = task.page('p1');
 await page.cdp('Emulation.setDeviceMetricsOverride', { width: 420, height: 600, deviceScaleFactor: 1, mobile: false });
@@ -58,7 +58,7 @@ await createFromToolbar();
 await assertLocated(1);
 assert.equal(await page.evaluate(() => document.querySelector('.sp-search-input').value), '');
 console.log('PASS: toolbar creation clears search so the new tab can be seen');
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-creation-ungrouped.png' }));
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/tab-creation-ungrouped.png' }));
 
 const workspacePlus = '#ws-card-ws-7 button[title="在工作区中新建标签页"]';
 await page.fill('.sp-search-input', '已有标签 8');

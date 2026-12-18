@@ -24,7 +24,7 @@ if (ego) suites.push(['ego 休眠换号与扩展重载', 'test:browser:daily', '
 const evidence = [];
 const reportPath = join(dir, 'report.md');
 const results = [];
-const header = ['# TabSpace 主流程回归', '',
+const header = ['# TwigDesk 主流程回归', '',
   `${started.toISOString()} · v${version} · ${revision}${changes ? '（含工作区改动）' : ''} · ${process.platform} · Node ${process.version}`,
   '', '| 项目 | 结果 | 耗时 | 日志 |', '| --- | --- | --- | --- |'];
 async function report() {

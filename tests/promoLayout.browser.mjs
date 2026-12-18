@@ -1,5 +1,5 @@
 // Run with the dev server on port 5186: ego-browser nodejs < tests/promoLayout.browser.mjs
-const spaceName = 'TabSpace 清晰度选项验收';
+const spaceName = 'TwigDesk 清晰度选项验收';
 const entry = (await listTaskSpaces()).find((space) => space.name === spaceName);
 const task = !entry ? await taskSpace(spaceName) : entry.ownership === 'user' ? await claimTaskSpace(entry.id) : await taskSpace(entry.id);
 const page = (await task.pages())[0] ?? await task.adopt((await task.tabs())[0].page);

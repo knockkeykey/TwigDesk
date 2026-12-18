@@ -1281,7 +1281,7 @@
   background: rgba(245, 158, 11, 0.18);
 }
 
-/* Single-stage Browser + TabSpace Theater */
+/* Single-stage Browser + TwigDesk Theater */
 .dedup-theater {
   position: relative;
   display: grid;
@@ -1547,7 +1547,7 @@
   animation: dedupClickRipple 460ms var(--ease-out) forwards;
 }
 
-/* Miniature TabSpace Sidebar */
+/* Miniature TwigDesk Sidebar */
 .dedup-mini-ws-head {
   display: flex;
   align-items: center;

@@ -112,13 +112,13 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
         try {
           const candidate = await attach(target.targetId);
           const name = await candidate.run(() => globalThis.chrome?.runtime?.getManifest().name);
-          if (name === 'TabSpace') return target;
+          if (name === 'TwigDesk' || (extension !== defaultExtension && name === 'TabSpace')) return target;
           if (name) checkedWorkers.add(target.targetId);
         } catch {
           // The service worker target can be advertised before its context exists.
         }
       }
-    }, 'TabSpace worker').catch(error => {
+    }, 'TwigDesk worker').catch(error => {
       throw new Error(`${error.message}\n${stderr}`);
     });
     const origin = worker.url.slice(0, worker.url.lastIndexOf('/'));

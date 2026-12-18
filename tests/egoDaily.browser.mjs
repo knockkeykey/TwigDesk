@@ -17,7 +17,7 @@ async function smoke(config) {
   const { dirname } = await import('node:path');
   const { dailyPages } = await import(config.fixtureModule);
   const { until } = await import(config.helperModule);
-  const task = await taskSpace(config.spaceId ?? 'TabSpace 日常标签回归');
+  const task = await taskSpace(config.spaceId ?? 'TwigDesk 日常标签回归');
   const report = { startedAt: new Date().toISOString(), spaceId: task.spaceId, cases: [],
     environment: 'Ego live installed extension; agent-owned task window; no Chrome API mocks',
     activationEvidence: 'Ego page reads activate the observer tab. E05 records the target native onActivated event before reading again.',

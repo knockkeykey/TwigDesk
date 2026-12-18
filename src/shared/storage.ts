@@ -213,7 +213,7 @@ export async function loadAppState(): Promise<AppState> {
   const res = await chrome.storage.local.get(STORAGE_KEY);
   if (res[STORAGE_KEY] === undefined) return createInitialState();
   if (!res[STORAGE_KEY] || typeof res[STORAGE_KEY] !== 'object' || Array.isArray(res[STORAGE_KEY])) {
-    throw new Error('无法读取已保存的 TabSpace 数据，原数据未改动。');
+    throw new Error('无法读取已保存的 TwigDesk 数据，原数据未改动。');
   }
   const saved = res[STORAGE_KEY] as Partial<AppState>;
 

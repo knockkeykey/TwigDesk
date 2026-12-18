@@ -173,7 +173,7 @@ npm run test:browser:native
 
 这个命令启动独立的有界面 Chrome for Testing，只控制该测试进程，使用后台输入，不抢占前台。没有权限或遇到只能前台执行的动作时，应记录失败／待验，不自动改用前台输入。已覆盖中文和英文的新建标签、前进和后退控件名称，其他系统语言需调整匹配。
 
-ego 已加载 TabSpace 时，可运行真实扩展兼容性检查：
+ego 已加载 TwigDesk 时，可运行真实扩展兼容性检查：
 
 ```bash
 ego-browser skill
@@ -309,7 +309,7 @@ npm run test:browser:ego-restart -- "/absolute/path/to/ego lite"
 
 使用临时配置和独立命名服务启动真正的 ego 可执行文件；不重启日常 ego。两轮分别请求恢复会话、清除临时配置中的原生会话记录后重开，验证父子树、分隔线、固定／手动标签、图片等元数据以及重复恢复不多开。报告位于 `outputs/native-followup/ego-restart.json`。
 
-如果 ego 测试进程没有按 `--restore-last-session` 还原原生页面，第一轮会验证 TabSpace 自动补回工作区和未分组标签。报告通过 `nativeSessionFallback` 标记实际走过的恢复路径。
+如果 ego 测试进程没有按 `--restore-last-session` 还原原生页面，第一轮会验证 TwigDesk 自动补回工作区和未分组标签。报告通过 `nativeSessionFallback` 标记实际走过的恢复路径。
 
 该测试在退出时先请求关闭测试浏览器，必要时向其独立子进程发送 SIGTERM；确认旧进程退出后才重开。测试配置在完成后清理。启动参数依据 [ego 维护者的命名服务说明](https://github.com/citrolabs/ego-lite/issues/150)。
 

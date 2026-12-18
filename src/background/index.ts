@@ -230,7 +230,7 @@ async function saveHistory(trace?: number): Promise<void> {
       else if (closedLayouts.length > 1) closedLayouts.shift();
       else {
         logEvent('保存撤销历史', '移除旧记录 ' + (before - size()), true, { trace, reason });
-        console.warn('TabSpace: unable to persist undo history', error);
+        console.warn('TwigDesk: unable to persist undo history', error);
         return;
       }
     }
@@ -840,7 +840,7 @@ async function persistState(trace?: number, trigger: SaveTrigger = '恢复标签
   } catch (error) {
     state.persistenceError = '本地保存失败，最近的修改尚未保存。请重试保存或导出备份。';
     broadcast({ type: 'STATE_UPDATED', state });
-    console.error('TabSpace: state save failed', error);
+    console.error('TwigDesk: state save failed', error);
     throw new Error(state.persistenceError);
   }
 }
@@ -2211,7 +2211,7 @@ function recoverStartupTabs(): Promise<void> {
       startupRecovery.signature = startupRecoverySignature();
       if (!startupRecovery.workspaceIds.length) startupRecovery = null;
     } catch (error) {
-      console.warn('TabSpace: startup recovery will retry', error);
+      console.warn('TwigDesk: startup recovery will retry', error);
       logEvent('启动恢复', (startupRecovery?.failures ?? 0) >= 2 ? '达到重试上限' : '计划重试',
         true, { reason: failureCode(error) });
       if (startupRecovery) {
@@ -4960,7 +4960,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
           await writeState('清理前保存', trace.id);
           const savedSnapshots = await chrome.storage.local.get(SNAPSHOT_STORAGE_KEY);
           await pruneImageBlobs(state, history, savedSnapshots[SNAPSHOT_STORAGE_KEY]);
-        } catch (error) { console.warn('TabSpace: image storage cleanup deferred', error); }
+        } catch (error) { console.warn('TwigDesk: image storage cleanup deferred', error); }
       }
     }
     // A success response for a mutation means its latest state is durable.

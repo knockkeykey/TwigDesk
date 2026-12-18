@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "TabSpace",
-  "version": "1.0.6",
+  "name": "TwigDesk",
+  "version": "1.0.7",
   "description": "极简风格的浏览器工作区、树形标签、智能分组、待办清单与久坐提醒管理扩展。",
   "permissions": [
     "tabs",
@@ -25,7 +25,7 @@
   },
   "options_page": "options.html",
   "action": {
-    "default_title": "打开 TabSpace 工作区"
+    "default_title": "打开 TwigDesk 工作区"
   },
   "content_scripts": [
     {

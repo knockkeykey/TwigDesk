@@ -1,7 +1,7 @@
 // With Vite on 5186: ego-browser nodejs < tests/tabMenu.browser.mjs
 import assert from 'node:assert/strict';
 
-const spaceName = 'TabSpace 菜单点击与快捷键验收';
+const spaceName = 'TwigDesk 菜单点击与快捷键验收';
 const existing = (await listTaskSpaces()).find(space => space.name === spaceName);
 const task = await taskSpace(existing?.id ?? spaceName);
 const page = (await task.pages())[0];
@@ -148,5 +148,5 @@ for (const width of [220, 320, 420]) {
 }
 console.log('PASS: outside click, click trigger and 220/320/420px layout');
 await openMenu();
-console.log(await page.screenshot({ path: '/Users/keyknock/Downloads/SpreadFun/辅助/tab-workspace-extension/outputs/tab-menu-click-shortcuts.png' }));
+console.log(await page.screenshot({ path: process.cwd() + '/outputs/tab-menu-click-shortcuts.png' }));
 console.log(await page.snapshot());

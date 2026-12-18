@@ -24,7 +24,8 @@ const extension = upgrade ? join(temp, 'extension') : undefined;
 const entries = ['manifest.json', 'background.js', 'content.js', 'sidepanel.html', 'options.html'];
 async function installBuild(directory) {
   const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.name, 'TabSpace');
+  if (directory === 'dist') assert.equal(manifest.name, 'TwigDesk');
+  else assert.ok(['TabSpace', 'TwigDesk'].includes(manifest.name));
   const hash = createHash('sha256');
   for (const file of entries) hash.update(await readFile(join(directory, file)));
   const digest = hash.digest('hex');
@@ -308,7 +309,7 @@ try {
     });
     return nodeAt(current, url('child')).length === 1 && nodeAt(current, url('loose')).length === 2;
   },
-    extensionRecovery ? 'automatic TabSpace recovery' : 'native Chrome session restore',
+    extensionRecovery ? 'automatic TwigDesk recovery' : 'native Chrome session restore',
     Number(process.env.TABSPACE_RESTORE_TIMEOUT || (extensionRecovery ? 100_000 : 10_000))).catch(async error => {
       console.error(await panel.run(async () => ({
         alarms: await chrome.alarms.getAll(),
@@ -364,12 +365,12 @@ try {
       [tab.manualTag.label, Boolean(tab.positionPinned), tab.workspaceId]).sort(),
     [['Other window tag', false, null], ['Ungrouped', true, null]]);
     assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0);
-    console.log('PASS relaunch without native session restore: TabSpace automatically reconstructs workspaces and ungrouped tabs');
+    console.log('PASS relaunch without native session restore: TwigDesk automatically reconstructs workspaces and ungrouped tabs');
   } else {
     const usedRecoveryFallback = !nativeSessionRestored && process.env.TABSPACE_ALLOW_RECOVERY_FALLBACK === '1';
     if (usedRecoveryFallback) {
       assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0, 'repeat recovery opens no duplicates');
-      console.log('RESTORE_FALLBACK: browser did not restore its session; TabSpace automatically restored workspaces and ungrouped tabs');
+      console.log('RESTORE_FALLBACK: browser did not restore its session; TwigDesk automatically restored workspaces and ungrouped tabs');
     }
     const looseAfter = nodeAt(await disk(), url('loose'));
     assert.equal(looseAfter.length, 2);
