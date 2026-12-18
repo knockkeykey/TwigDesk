@@ -46,7 +46,8 @@ export interface DemoRuntimeController {
   destroy: () => void;
 }
 
-export function createDemoRuntime(initialState: AppState): DemoRuntimeController {
+export function createDemoRuntime(initialState: AppState,
+  fallback?: (state: AppState, message: RuntimeMessage, publish: () => void) => unknown): DemoRuntimeController {
   let state = cloneState(initialState);
   const demoWindows = () => state.windows?.length ? state.windows.map(w => w.windowId) : [1];
   syncWorkspaceExpansion(state, undefined, demoWindows());
@@ -702,6 +703,7 @@ export function createDemoRuntime(initialState: AppState): DemoRuntimeController
         return { ok: true } as T;
 
       default:
+        if (fallback) return fallback(state, msg, emitState) as T;
         return { ok: true } as T;
     }
   };

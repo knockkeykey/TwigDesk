@@ -1,0 +1,61 @@
+name: TwigDesk preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/icons/**'
+      - 'public/emojis/**'
+      - 'vite.preview.config.ts'
+      - 'package*.json'
+      - '.github/workflows/preview.yml'
+  workflow_dispatch:
+    inputs:
+      prebuilt:
+        description: Publish the local preview-build branch instead of rebuilding main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: twigdesk-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.prebuilt && 'preview-build' || github.sha }}
+          persist-credentials: false
+      - if: ${{ !inputs.prebuilt }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: ${{ !inputs.prebuilt }}
+        run: |
+          npm ci --registry=https://registry.npmjs.org --replace-registry-host=always
+          npm run typecheck
+          ./node_modules/.bin/vite build --config vite.preview.config.ts
+      - run: |
+          test -f dist-preview/index.html
+          test ! -e dist-preview/manifest.json
+          test ! -e dist-preview/background.js
+          test ! -e dist-preview/content.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-preview
+  deploy:
+    needs: prepare
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

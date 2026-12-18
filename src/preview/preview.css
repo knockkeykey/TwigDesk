@@ -1,0 +1,104 @@
+html { -webkit-text-size-adjust: 100%; }
+.preview {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg-canvas);
+  color-scheme: light dark;
+}
+:root[data-theme=light] .preview { color-scheme: light; }
+:root[data-theme=dark] .preview { color-scheme: dark; }
+.preview-bar {
+  flex: none;
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 6px 6px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.preview-brand { display: flex; gap: 8px; align-items: center; margin-right: auto; }
+.preview-brand strong { display: block; font-size: 14px; letter-spacing: -.25px; }
+.preview-brand small { display: block; font-size: 10px; color: var(--text-secondary); white-space: nowrap; }
+.preview-bar button, .preview-scene, .preview-return {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  height: 40px;
+  width: 40px;
+  padding: 0;
+  border-radius: 10px;
+}
+.preview-bar button svg { width: 17px; height: 17px; }
+.preview-bar button:active { background: var(--bg-segmented); }
+.preview-scene {
+  width: 90px;
+  min-width: 0;
+  max-width: 115px;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  margin-inline: 5px;
+  padding-inline: 10px 7px;
+  position: relative;
+  height: 32px;
+  background: var(--bg-canvas);
+}
+.preview-scene span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-scene select { position: absolute; inset: 0; height: 100%; width: 100%; cursor: pointer; opacity: 0; font-size: 16px; }
+.preview-scene:focus-within { outline: 2px solid var(--accent-system); }
+.preview-panel, .preview-options { min-height: 0; flex: 1; width: 100%; }
+.preview-panel { max-width: 430px; margin: 0 auto; box-shadow: var(--shadow-sm); }
+.preview-options { overflow: auto; }
+.preview-return { margin: 6px auto 0; color: var(--accent-system); width: auto; font-weight: 500; }
+.preview-options .opt-shell { min-height: auto; padding-top: 4px; }
+.preview-options .opt-nav-list { flex-wrap: wrap; }
+
+.preview-options .opt-tabs { flex-wrap: wrap; gap: 14px; }
+@media (max-width: 760px) {
+  .preview-options .opt-nav-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .preview-options .opt-nav-item { font-size: 12px; padding: 9px 4px; justify-content: center; gap: 4px; }
+  .preview-options .opt-nav-label { flex: none; }
+  .preview-options .opt-nav-badge { display: none; }
+}
+@media (max-width: 374px) {
+  .preview-options .opt-nav-list { grid-template-columns: 1fr 1fr; }
+  .preview-options .opt-tabs { gap: 10px; }
+  .preview-options .opt-tabs button { font-size: 12px; gap: 4px; }
+}
+.preview-options .opt-demo-link, .preview-options #backup { display: none; }
+.preview-options .ai-key-controls, .preview-options .opt-row:has(.ai-key-controls) .opt-row-desc { display: none; }
+.preview-options .opt-row:has(.ai-key-controls)::after { content: "本地模拟，无需密钥"; color: var(--text-secondary); }
+.preview-notice {
+  position: fixed;
+  z-index: 2000;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  border-radius: 20px;
+  padding: 9px 15px;
+  width: max-content;
+  max-width: 92%;
+  pointer-events: none;
+}
+@media (max-width: 365px) {
+  .preview-brand img { display: none; }
+  .preview-bar button { width: 36px; }
+}
+@media (pointer: coarse) {
+  .preview .tab-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .preview .tab-row:focus .tab-hover-actions { visibility: visible; pointer-events: auto; opacity: 1; }
+  .preview .tab-row:focus .tab-title { mask-image: linear-gradient(to left, transparent var(--actions-width,45px), black calc(var(--actions-width,45px) + 14px)); }
+  .preview input:focus, .preview textarea:focus { font-size: 16px; }
+}

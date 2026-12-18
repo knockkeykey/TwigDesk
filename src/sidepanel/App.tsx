@@ -97,6 +97,8 @@ function matchesTabQuery(node: TabNode, q: string, view?: TitleView): boolean {
 export interface SidePanelAppProps {
   embedded?: boolean;
   demoMode?: boolean;
+  previewWindowId?: number;
+  onOpenPage?: (path: string) => void;
   staticState?: AppState;
   initialSearchQuery?: string;
   forceOpenMenuWorkspaceId?: string;
@@ -108,6 +110,8 @@ export interface SidePanelAppProps {
 export const App: React.FC<SidePanelAppProps> = ({
   embedded = false,
   demoMode = false,
+  previewWindowId,
+  onOpenPage,
   staticState,
   initialSearchQuery = '',
   forceOpenMenuWorkspaceId,
@@ -119,7 +123,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const [loadAttempt, retryLoad] = useState(0);
   const [state, setState] = useState<AppState | null>(staticState ?? null);
   const positionLocks = positionLockedTabIds(state?.tabs ?? {});
-  const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
+  const [currentWindowId, setCurrentWindowId] = useState<number | null>(previewWindowId ?? null);
   const [isIncognitoWindow, setIsIncognitoWindow] = useState(false);
   const [viewScope, setViewScope] = useState<'current' | number>('current');
   const [dragOverWindowId, setDragOverWindowId] = useState<number | null>(null);
@@ -911,6 +915,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   };
 
   const openExtensionPage = (path: string) => {
+    if (onOpenPage) return onOpenPage(path);
     if (demoMode) {
       showToast('演示模式：设置页入口');
       return;
