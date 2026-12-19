@@ -6,23 +6,9 @@ import { saveUngroupedLayout, ungroupedLayout } from '../shared/ungroupedDivider
 import { createVirtualTab } from '../shared/virtualTabs';
 import { organizeWorkspaceRoots } from '../shared/workspaceOrganize';
 import { planWorkspaceCleanup } from '../shared/workspaceCleanup';
-import { createDefaultQuickLinksConfig } from '../shared/widgets';
-import type { AppState, RuntimeMessage, TabNode, Workspace, QuickLinksWidget } from '../shared/types';
+import type { AppState, RuntimeMessage, Workspace } from '../shared/types';
 
 const id = () => crypto.randomUUID();
-
-function saveLink(state: AppState, tab: TabNode, name: string) {
-  let widget = state.widgets.find((w): w is QuickLinksWidget => w.type === 'quickLinks' && w.name === name);
-  if (!widget) {
-    widget = { id: id(), type: 'quickLinks', name, color: 'indigo', createdAt: Date.now(),
-      updatedAt: Date.now(), config: createDefaultQuickLinksConfig(), links: [] };
-    state.widgets.push(widget);
-    state.panelOrder.push({ kind: 'widget', id: widget.id });
-  }
-  if (!widget.links.some(link => link.url === tab.url)) widget.links.push({
-    id: id(), title: tab.title, url: tab.url, favIconUrl: tab.favIconUrl, createdAt: Date.now(),
-  });
-}
 
 // Called inside the demo runtime so that edits share its ordinary undo/redo history.
 export function previewCommands() {
@@ -106,16 +92,12 @@ export function previewCommands() {
         const tabs = scoped(msg.workspaceId);
         const plan = planWorkspaceCleanup(msg.workspaceId, tabs, state.settings);
         if (msg.type === 'PREVIEW_WORKSPACE_CLEANUP') return { ok: true, plan };
-        const suggestions = plan.candidates.map(({ tabId, category, reason }) => ({
-          tabId, action: category === 'stale' ? 'later' : 'close', reason,
-        }));
+        const suggestions = plan.candidates.map(({ tabId, reason }) => ({ tabId, action: 'close', reason }));
         return { ok: true, tabs, suggestions, protectedCount: plan.protectedCount };
       }
       case 'EXECUTE_WORKSPACE_CLEANUP': {
         const ws = state.workspaces.find(w => w.id === msg.workspaceId);
         for (const tabId of msg.tabIds) {
-          const action = msg.aiActions?.[tabId];
-          if (action && action !== 'close') saveLink(state, state.tabs[tabId], action === 'archive' ? '归档' : '稍后阅读');
           removeTabFromTree(state.tabs, tabId, ws, true);
         }
         publish();

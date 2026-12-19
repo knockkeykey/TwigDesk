@@ -1,3 +1,6 @@
+import { AiSetup, useAiSetup } from '../shared/aiSetup';
+import { completeQuest } from '../shared/quests';
+import { DeepSeekKeyLink, focusAiKey } from '../shared/AiKeyDialog';
 import { SidePanelSettings } from './SidePanelSettings';
 import { QuestPanel, QuestReturn } from './QuestPanel';
 import { ToolbarSettings } from './ToolbarSettings';
@@ -107,6 +110,8 @@ export const App: React.FC = () => {
     () => categoryFromHash(window.location.hash) ?? 'general'
   );
   const [settings, setSettings] = useState<Settings | null>(null);
+  const setup = useAiSetup(locationHash);
+  const apiKey = setup.pending ? setup.draft : settings?.deepseekApiKey ?? '';
   const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState('');
   const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
@@ -176,7 +181,8 @@ export const App: React.FC = () => {
     if (mapped) setActiveCategory(mapped);
     if (!id) return;
     const frame = requestAnimationFrame(() => {
-      document.getElementById(id)?.scrollIntoView({ block: 'start' });
+      if (id === 'ai-organize') focusAiKey();
+      else document.getElementById(id)?.scrollIntoView({ block: 'start' });
     });
     setHighlightAiSection(id === 'ai-organize');
     const timer = setTimeout(() => setHighlightAiSection(false), 2200);
@@ -184,23 +190,44 @@ export const App: React.FC = () => {
   }, [Boolean(settings), locationHash, activeTab]);
 
   const handleTestDeepSeek = async () => {
-    if (!settings) return;
+    if (!settings || !editor.current || deepseekTesting) return;
+    const entry = setup.pending;
+    const valid = () => setup.isCurrent(entry) && (entry
+      ? location.hash === '#ai-organize'
+      : editor.current?.current.deepseekApiKey === settings.deepseekApiKey);
     setDeepseekTesting(true);
     setDeepseekTestResult(null);
     try {
-      await editor.current?.flush();
-      if (editor.current?.current.deepseekApiKey !== settings.deepseekApiKey) return;
-      const res = await sendMessage<{ ok: boolean; error?: string }>({
-        type: 'TEST_DEEPSEEK_CONNECTION',
-        apiKey: settings.deepseekApiKey ?? '',
-      });
+      await editor.current.flush();
+      if (!valid()) return;
+      const res = await sendMessage<{ ok: boolean; error?: string }>({ type: 'TEST_DEEPSEEK_CONNECTION', apiKey });
+      if (!valid()) return;
       if (res?.ok) {
+        if (entry) {
+          // Do not let a partial or failed key wake an enabled title queue.
+          const latest = (await fetchAppState()).settings;
+          if (!valid()) return;
+          if (latest.deepseekApiKey?.trim() && latest.deepseekApiKey !== settings.deepseekApiKey) {
+            setDeepseekTestResult({ ok: false, text: '其他页面已修改密钥，请刷新后重试' });
+            return;
+          }
+          editor.current.update({ ...latest, deepseekApiKey: apiKey.trim() });
+          await editor.current.flush();
+          if (!valid()) return;
+          if (editor.current.current.deepseekApiKey !== apiKey.trim()) {
+            setDeepseekTestResult({ ok: false, text: '连接成功，但密钥未保存，请重试' });
+            return;
+          }
+          void completeQuest('deepseek').catch(() => {});
+          setShowDeepSeekKey(false);
+          setup.end(true);
+        }
         setDeepseekTestResult({ ok: true, text: '连接成功，AI API 可用' });
       } else {
         setDeepseekTestResult({ ok: false, text: res?.error || '连接失败，请检查 API Key' });
       }
     } catch {
-      setDeepseekTestResult({ ok: false, text: '测试请求失败，请检查网络' });
+      if (valid()) setDeepseekTestResult({ ok: false, text: '测试请求失败，请检查网络' });
     } finally {
       setDeepseekTesting(false);
     }
@@ -677,6 +704,7 @@ export const App: React.FC = () => {
                     onChange={treeColors => changeSettings({ ...settings, treeColors })} />
                 </div>
 
+                <AiSetup.Provider value={setup.begin}>
                 {/* Auto Tags & Domain Tags */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'tags'}>
                   <AutoTagRulesSection settings={settings} active={activeCategory === 'tags'}
@@ -786,20 +814,24 @@ export const App: React.FC = () => {
                           tint="indigo"
                           title="AI API Key"
                           description="密钥保存在本机，导出备份时不会包含密钥。"
+                          extra={<DeepSeekKeyLink />}
                         />
                         <div className="ai-key-controls">
                           <div className="ai-key-input-wrap">
                             <input
+                              id="deepseek-key"
                               className="ai-key-input"
                               type={showDeepSeekKey ? 'text' : 'password'}
                               placeholder="sk-..."
                               autoComplete="off"
                               spellCheck={false}
                               aria-label="AI API Key"
-                              value={settings.deepseekApiKey ?? ''}
+                              value={apiKey}
+                              disabled={!!setup.pending && deepseekTesting}
                               onChange={(e) => {
                                 setDeepseekTestResult(null);
-                                changeSettings({ ...settings, deepseekApiKey: e.target.value });
+                                if (setup.pending) setup.setDraft(e.target.value);
+                                else changeSettings({ ...settings, deepseekApiKey: e.target.value });
                               }}
                             />
                             <button
@@ -815,7 +847,7 @@ export const App: React.FC = () => {
                           <button
                             type="button"
                             className="btn-secondary"
-                            disabled={deepseekTesting || !(settings.deepseekApiKey ?? '').trim()}
+                            disabled={deepseekTesting || !apiKey.trim()}
                             onClick={handleTestDeepSeek}
                           >
                             {deepseekTesting ? '测试中…' : '测试连接'}
@@ -823,6 +855,16 @@ export const App: React.FC = () => {
                         </div>
                       </div>
 
+                      {setup.pending && (
+                        <div className="opt-row ai-setup-return">
+                          <span>测试成功后保存密钥，{setup.pending.label}。</span>
+                          <button className="btn-secondary" onClick={() => {
+                            setup.end();
+                            setDeepseekTestResult(null);
+                            setShowDeepSeekKey(false);
+                          }}>取消续接</button>
+                        </div>
+                      )}
                       {deepseekTestResult && (
                         <div className="opt-row ai-test-row">
                           <div
@@ -913,6 +955,7 @@ export const App: React.FC = () => {
                     flush={async () => { await editor.current?.flush(); }} />
                 </div>
 
+                </AiSetup.Provider>
                 {/* Snapshots & Local Backup */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'backup'}>
                   {locationHash === '#quest-snapshot' && <QuestReturn id="snapshot" />}

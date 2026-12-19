@@ -17,7 +17,7 @@ await once(server, 'listening');
 let browser, page;
 try {
   browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, [
-    '--host-resolver-rules=MAP *.example.test 127.0.0.1',
+    '--host-resolver-rules=MAP *.example.test 127.0.0.1, MAP api.deepseek.com ~NOTFOUND',
   ]);
   page = await browser.page('options.html#auto-tags');
   const size = (width, height) =>
@@ -59,7 +59,7 @@ try {
   const groups = async () => (await state()).settings.smartGroupRules;
   const original = await groups();
   await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  await clickElement(page, '.opt-nav-item:nth-child(4)');
+  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(4)');
   await groupClick('.opt-toolbar .btn-secondary');
   assert.ok(await exists('#smart-groups dialog:modal .tg-form label:first-child input:focus'));
   await groupSet('label input', '临时草稿');
@@ -114,7 +114,7 @@ try {
   await page.cdp('Emulation.setEmulatedMedia', { features: [] });
   await page.cdp('Page.reload');
   await until(() => exists('#smart-groups .sg-card-row:last-child .tag-pill'), 'reload group');
-  await clickElement(page, '.opt-nav-item:nth-child(4)');
+  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(4)');
   assert.equal(
     await page.run(() => document.querySelector('.sg-card-row:last-child .sg-row-name').textContent),
     '项目资料',
@@ -122,7 +122,7 @@ try {
   await groupClick('.sg-card-row:last-child .btn-danger-icon');
   await until(async () => (await groups()).length === original.length, 'remove group');
   assert.deepEqual(await groups(), original);
-  await clickElement(page, '.opt-nav-item:nth-child(3)');
+  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(3)');
 
   await click('.rule-row-card [role=switch][aria-checked=true]');
   await click('.is-disabled .tg-heading');
@@ -142,9 +142,63 @@ try {
   );
   await click('.tg-toast button');
   await click('.is-disabled [role=switch]');
+  await click('.tg-tools .tg-secondary');
+  const nameField = '.tg-form input[placeholder="例如，设计稿"]';
+  await set(nameField, '待配置草稿');
+  await click('.tg-footer .tg-link');
+  await click('.ai-key-configure');
+  await until(() => page.run(() => document.activeElement.id === 'deepseek-key'), 'manual rule to key field');
+  await page.run(() => { location.hash = 'auto-tags'; });
+  await until(() => exists(nameField), 'return to rule draft');
+  assert.equal(await page.run(s => document.querySelector(s).value, nameField), '待配置草稿');
+  await click('.tg-footer .tg-link');
+  await click('.ai-key-local');
+  assert.equal(await page.run(() => document.querySelector('.tg-intro h2').textContent), '根据网址生成规则');
+  await click('.tg-close');
+  const createLocal = async () => {
+    await click('.tg-tools .tg-primary');
+    await click('.ai-key-dialog[open] .ai-key-local');
+  };
   await click('.tg-tools .tg-primary');
+  await click('.ai-key-dialog[open] .ai-key-actions button:first-child');
+  assert.ok(!await exists('.tag-modal'));
+  await createLocal();
   await checkArt('look');
   await screenshot('create');
+  await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  const weekly = 'https://www.ruanyifeng.com/blog/2026/12/weekly-issue-424.html';
+  await set('[aria-label="示例网址"]', weekly);
+  await click('.tg-generate');
+  await until(() => exists('.tg-suggestions'), 'weekly scopes');
+  const scopes = () => page.run(() => document.querySelector('.tg-suggestions').innerText);
+  assert.match(await scopes(), /第 425 期/);
+  assert.doesNotMatch(await scopes(), /路径段|表达式|本地建议|推荐|完整网址/);
+  assert.ok(!await exists('.tg-suggestions .tg-address'));
+  await screenshot('weekly');
+  await click('.tg-exact summary');
+  await click('.tg-exact button');
+  assert.ok(await exists('.tg-exact [aria-pressed=true]'));
+  assert.equal(await page.run(url => new RegExp(document.querySelector('.tg-form textarea').value).test(url + '?share=1'), weekly), false);
+  await click('.tg-suggestions > .tg-scope:nth-child(2) [aria-pressed]');
+  assert.equal(await page.run(url => new RegExp(document.querySelector('.tg-form textarea').value).test(url + '?share=1'), weekly), true);
+  await click('.tg-form summary');
+  assert.ok(await exists('.tg-form details[open] .tg-address'));
+  await click('.tg-close');
+  for (const [name, input] of [
+    ['products', 'https://shop.example.test/shops/42/products/123'],
+    ['search', 'https://search.example.test/search?q=private123'],
+    ['app', 'https://example.test/admin/#/orders/123'],
+  ]) {
+    await createLocal();
+    await set('[aria-label="示例网址"]', input);
+    await click('.tg-generate');
+    await until(() => exists('.tg-suggestions'), name);
+    assert.doesNotMatch(await scopes(), /private123|路径段|查询参数/);
+    assert.match(await scopes(), { products: /店铺 42/, search: /关键词/, app: /订单详情页/ }[name]);
+    await screenshot(name);
+    await click('.tg-close');
+  }
+  await createLocal();
   const exampleWidths = () => page.run(async () => {
     const list = document.querySelector('.tg-inputs .tg-samples');
     await Promise.all(list.getAnimations({ subtree: true }).map(animation => animation.finished));
@@ -191,7 +245,7 @@ try {
   const send = msg => page.run(m => chrome.runtime.sendMessage(m), msg);
   const { workspace: reference } = await send({ type: 'CREATE_WORKSPACE', name: '参考资料', color: 'green' });
   await send({ type: 'MOVE_TAB', tabId: manualId, targetWorkspaceId: reference.id, targetParentTabId: null });
-  await click('.tg-tools .tg-primary');
+  await createLocal();
   const openPicker = () => click('.tg-inputs .tg-between button:first-child');
   const ungrouped = '.tg-picker-list button:first-child';
   await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
@@ -244,12 +298,60 @@ try {
   assert.equal(await page.run(() => document.querySelector('[aria-label="示例网址"]').value), origin + '/items/1');
   await send({ type: 'MOVE_TAB', tabId: manualId, targetWorkspaceId: null, targetParentTabId: null });
   await click('.tg-generate');
-  await until(() => exists('.tg-preview'), 'new preview');
+  await until(() => exists('.tg-match-count'), 'scope preview');
+  assert.ok(!await exists('.tg-preview'), 'suggestions use only the inline preview');
+  const checkCenters = async () => {
+    const offsets = await page.run(() => {
+      const mid = (element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      };
+      return [...document.querySelectorAll('.tg-scope-row')].filter(row => row.offsetHeight).map(row =>
+        ['.tg-radio', '.tg-match-count', '.tg-radio svg'].map(selector => {
+          const el = row.querySelector(selector);
+          return el ? Math.abs(mid(el) - mid(row)) : 0;
+        }));
+    });
+    assert.ok(offsets.length > 1 && offsets.flat().every(n => n <= 0.5), JSON.stringify(offsets));
+  };
+  const scopeCount = n => '.tg-suggestions > .tg-scope:nth-child(' + n + ') .tg-match-count';
+  const listed = () => page.run(() => [...document.querySelectorAll('.tg-match')].map(el => el.innerText));
+  await screenshot('counts');
+  await checkCenters();
+  await click(scopeCount(1));
+  await until(() => exists('.tg-matches'), 'inline matching pages');
+  const matches = await listed();
+  assert.equal(matches.length, 2);
+  assert.ok(matches.some(t => t.includes('/items/1') && t.includes('预计生效')));
+  assert.ok(matches.some(t => t.includes('/items/2') && t.includes('保留手动标签')));
+  await screenshot('matches');
+  await click(scopeCount(2));
+  assert.equal((await listed()).length, 1);
+  assert.ok((await listed())[0].includes('/items/1'));
+  assert.ok(await exists('.tg-suggestions > .tg-scope:first-child [aria-pressed=true]'));
+  await click(scopeCount(3));
+  assert.equal((await listed()).length, 3);
+  await size(390, 660);
+  await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await checkCenters();
+  await screenshot('matches-narrow');
+  assert.ok(await page.run(() => [...document.querySelectorAll('dialog, .tg-matches, .tg-scope-row')]
+    .every(el => el.scrollWidth <= el.clientWidth)));
+  await click(scopeCount(3));
+  assert.equal((await listed()).length, 0);
+  await size(1180, 860);
+  await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await click('.tg-form summary');
+  const suggestedPattern = await page.run(() => document.querySelector('.tg-form textarea').value);
+  await set('.tg-form textarea', suggestedPattern + '(?:)');
+  await until(() => exists('.tg-preview'), 'custom pattern preview');
   await click('.tg-preview summary');
   assert.match(
     await page.run(() => document.querySelector('.tg-preview').innerText),
     /匹配 2 个网页 · 1 个预计生效/,
   );
+  await click('.tg-suggestions .tg-scope:first-child [aria-pressed]');
+  assert.ok(!await exists('.tg-preview'), 'returning to a suggestion removes the custom preview');
   await set('.tg-form label input', '本地项目');
   await click('.tg-footer .tg-primary');
   await until(
@@ -461,7 +563,7 @@ try {
     const { state } = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
     await chrome.runtime.sendMessage({
       type: 'UPDATE_SETTINGS',
-      settings: { ...state.settings, deepseekApiKey: 'mock-only', theme: 'dark' },
+      settings: { ...state.settings, deepseekApiKey: '', theme: 'dark' },
     });
   });
   await page.cdp('Page.reload');
@@ -469,6 +571,7 @@ try {
   assert.equal((await newest()).urlPattern, 'docs.example.test');
   await page.run(() => {
     window.fetch = async (url, opts) => {
+      window.requestCount = (window.requestCount || 0) + 1;
       window.requestBody = opts.body;
       return Response.json({
         choices: [
@@ -490,11 +593,26 @@ try {
       });
     };
   });
-  await click('.tg-tools .tg-primary');
-  assert.doesNotMatch(await page.run(() => document.querySelector('.tg-inputs').innerText), /DeepSeek/);
-  await set('[aria-label="示例网址"]', 'https://github.com/vuejs/core/issues/12?token=private123');
-  await click('.tg-generate');
-  await until(() => exists('.tg-suggestions'), 'AI options');
+  const worker = await browser.attach((await browser.targets()).find(t => t.url === browser.worker.url).targetId);
+  await worker.run(() => {
+    globalThis.fetch = async url => url.endsWith('/models') ? Response.json({}) : Response.error();
+  });
+  const rulesBefore = (await state()).settings.tagRules;
+  await createLocal();
+  const example = 'https://github.com/vuejs/core/issues/12?token=private123';
+  await set('[aria-label="示例网址"]', example);
+  await click('.tg-inputs [aria-expanded]');
+  await set('[aria-label="补充要求"]', '仅匹配议题详情');
+  await click('.tg-inputs a');
+  await until(() => exists('.ai-setup-return'), 'tag rule return notice');
+  await set('#deepseek-key', 'mock-only', '#ai-organize');
+  await clickElement(page, '.ai-key-controls .btn-secondary');
+  await until(() => exists('.tg-suggestions'), 'resume suggestion generation');
+  assert.equal(await page.run(() => location.hash), '#auto-tags');
+  assert.equal(await page.run(() => window.requestCount), 1);
+  assert.ok(await page.run(() => window.requestBody.includes('仅匹配议题详情')));
+  assert.deepEqual((await state()).settings.tagRules, rulesBefore);
+  console.log('PASS verified key restores rule draft and generates exactly once without saving');
   await checkArt('done');
   assert.ok(await page.run(() => window.requestBody && !window.requestBody.includes('private123')));
   await screenshot('ai-dark');
@@ -522,6 +640,7 @@ try {
   const prior = (await state()).settings;
   await click('.tg-footer .tg-primary');
   await until(() => exists('.tg-tones'), 'adopt into editor');
+  assert.ok(await exists('.tg-preview'), 'manual editor still has a preview');
   assert.deepEqual((await state()).settings.tagRules, prior.tagRules);
   await click('.tg-footer .tg-primary');
   await until(
@@ -541,7 +660,7 @@ try {
     'Verified live workspace labels, restore choices and backup guard, group dialog creation, cancellation and saving, tone editing and isolation, local generation, conflict order, undo, domain creation, mocked AI, dark and narrow layouts',
   );
 } catch (e) {
-  console.error(await page?.run(() => document.querySelector('.opt-cat-panel:not([hidden])')?.innerText));
+  console.error(await page?.run(() => document.querySelector('#opt-panel-settings .opt-cat-panel:not([hidden])')?.innerText));
   throw e;
 } finally {
   server.close();

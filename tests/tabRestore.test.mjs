@@ -1036,6 +1036,96 @@ function looseFixture() {
   return saved;
 }
 
+function virtualFixture(grouped = false) {
+  const saved = grouped ? fixture() : looseFixture();
+  saved.tabs[-5] = { ...saved.tabs[1], virtual: true, tabId: -5, url: '', title: '资料库', treeColor: 'pink' };
+  saved.tabs[-6] = { ...saved.tabs[-5], tabId: -6, title: '', parentTabId: -5 };
+  saved.tabs[1].parentTabId = -6;
+  if (grouped) saved.workspaces[0].rootOrder[0].tabId = -5;
+  return saved;
+}
+
+for (const grouped of [false, true]) for (const syncFirst of [false, true]) {
+  const scope = grouped ? 'workspace' : 'ungrouped';
+  test(`closing a non-last window keeps the ${scope} virtual tree across restart (sync first: ${syncFirst})`, async () => {
+    const saved = virtualFixture(grouped);
+    const first = setup({ saved, session: { tabspace_layout_session: true },
+      windows: [{ id: 1, type: 'normal' }, { id: 2, type: 'normal' }],
+      groups: grouped ? [{ ...group, id: 7, windowId: 1 }] : [],
+      tabs: [1,2,3].map(id => live(id, saved.tabs[id].url, id, grouped ? 7 : -1, 1)) });
+    await first.h.initialize();
+    first.browser.windows.shift();
+    first.browser.tabs = [];
+    first.browser.groups = [];
+    if (syncFirst) await first.h.sync(true);
+    await first.listeners.windowRemoved(1);
+    const disk = first.storage.tabspace_state_v1;
+    assert.equal(disk.tabs[-5]?.title, '资料库');
+    assert.equal(first.createdTabs.length, 0);
+    const second = setup({ saved: disk, groups: grouped ? [group] : [],
+      tabs: [1,2,3].map(id => live(id + 10, saved.tabs[id].url, id, grouped ? 70 : -1)) });
+    await second.h.initialize();
+    const tabs = second.h.state.tabs;
+    assert.equal(tabs[-5].treeColor, 'pink');
+    assert.equal(tabs[-5].collapsed, true);
+    assert.equal(tabs[-6].title, '');
+    assert.equal(tabs[-6].parentTabId, -5);
+    assert.equal(tabs[11].parentTabId, -6);
+    assert.equal(tabs[13].parentTabId, 11);
+    assert.equal(tabs[-5].windowId, 10);
+    assert.equal(tabs[-6].windowId, 10);
+    if (grouped) assert.deepEqual(rows(second.h), [-5, 'line', 12]);
+    assert.equal(second.createdTabs.length, 0);
+  });
+}
+
+test('late native window owns the whole virtual tree even if startup first exposes a temporary window', async () => {
+  const saved = virtualFixture();
+  const env = setup({ saved, tabs: [live(20, 'chrome://newtab/', 0, -1)] });
+  await env.h.initialize();
+  env.browser.windows.push({ id: 30, type: 'normal' });
+  env.browser.tabs.push(...[1,2,3].map(id => live(id + 30, saved.tabs[id].url, id, -1, 30)));
+  await env.h.sync(true);
+  const tabs = env.h.state.tabs;
+  assert.equal(tabs[31].parentTabId, -6);
+  assert.equal(tabs[-6].windowId, 30);
+  assert.equal(tabs[-5].windowId, 30);
+  assert.equal(tabs[33].parentTabId, 31);
+  env.browser.windows.shift();
+  env.browser.tabs.shift();
+  await env.listeners.windowRemoved(10);
+  assert.equal(env.storage.tabspace_state_v1.tabs[-5].title, '资料库');
+  assert.equal(env.createdTabs.length, 0);
+});
+
+test('a temporary new-tab page cannot claim the window of a virtual tree before its real URLs arrive', async () => {
+  const saved = virtualFixture();
+  saved.tabs[2].url = 'chrome://newtab/';
+  saved.tabs[2].parentTabId = -5;
+  const env = setup({ saved, tabs: [live(20, 'chrome://newtab/', 0, -1)] });
+  await env.h.initialize();
+  env.browser.windows.push({ id: 30, type: 'normal' });
+  env.browser.tabs.push(...[1,2,3].map(id => live(id + 30, saved.tabs[id].url, id, -1, 30)));
+  await env.h.sync(true);
+  assert.equal(env.h.state.tabs[31].parentTabId, -6);
+  assert.equal(env.h.state.tabs[32].parentTabId, -5);
+  assert.equal(env.h.state.tabs[20].parentTabId, null);
+  assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
+});
+
+test('without native session restore only the closed window’s virtual tree is automatically reopened', async () => {
+  const saved = virtualFixture();
+  saved.ungroupedRecoveryTabs = [1,2,3].map(id => ({ ...saved.tabs[id], restoreOnStartup: false }));
+  for (const id of [1,2,3]) delete saved.tabs[id];
+  const env = setup({ saved });
+  await env.h.initialize();
+  await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
+  assert.deepEqual(env.createdTabs.map(t => t.url), ['https://a.test/', 'https://child.test/']);
+  assert.equal(env.h.state.tabs[100].parentTabId, -6);
+  assert.equal(env.h.state.tabs[101].parentTabId, 100);
+  assert.equal(env.h.state.ungroupedRecoveryTabs.length, 1);
+});
+
 test('startup drops stale TwigDesk UI recovery records while preserving real pages and OneTab', async () => {
   const saved = looseFixture();
   saved.ungroupedRecoveryTabs = ['sidepanel.html', 'options.html', 'archive.html'].map((page, index) =>
@@ -2391,7 +2481,7 @@ async function aiCleanupBatch() {
   const env = setup({ tabs: [live(1, expectedUrls[1], 0, -1), live(2, expectedUrls[2], 1, -1)] });
   await env.h.initialize();
   const execute = (patch = {}) => env.h.message({ type: 'EXECUTE_WORKSPACE_CLEANUP', workspaceId: null,
-    windowId: 10, tabIds: [1, 2], expectedUrls, aiActions: { 1: 'archive', 2: 'later' }, ...patch });
+    windowId: 10, tabIds: [1, 2], expectedUrls, aiActions: { 1: 'close', 2: 'close' }, ...patch });
   return { env, execute, expectedUrls };
 }
 
@@ -2400,7 +2490,7 @@ for (const [patch, reason] of [
   [{ groupId: 33 }, /分组.*变化/], [{ active: true }, /正在浏览/], [{ audible: true }, /播放声音/],
   [{ windowId: 20 }, /其他窗口/], [{ url: 'https://read.test/b#changed' }, /网址.*变化/],
 ]) {
-  test('AI cleanup rejects the whole selection before saving links on live change: ' + Object.keys(patch)[0], async () => {
+  test('AI cleanup rejects the whole selection on live change: ' + Object.keys(patch)[0], async () => {
     const { env, execute } = await aiCleanupBatch();
     Object.assign(env.browser.tabs[1], patch);
     const before = copy(env.h.state.widgets);
@@ -2420,7 +2510,8 @@ for (const [patch, reason] of [
 test('AI cleanup rejects missing URL evidence and unsupported actions without any partial close', async () => {
   const { env, execute } = await aiCleanupBatch();
   for (const [patch, reason] of [[{ expectedUrls: undefined }, /缺少.*网址/],
-    [{ aiActions: { 1: 'close', 2: 'delete' } }, /处理方式/], [{ aiActions: { 1: 'archive' } }, /处理方式/]]) {
+    [{ aiActions: { 1: 'close', 2: 'delete' } }, /处理方式/], [{ aiActions: { 1: 'close' } }, /处理方式/],
+    [{ aiActions: { 1: 'close', 2: 'archive' } }, /处理方式/], [{ aiActions: { 1: 'close', 2: 'later' } }, /处理方式/]]) {
     const result = await execute(patch);
     assert.equal(result.ok, false);
     assert.match(result.error, reason);
@@ -2429,43 +2520,15 @@ test('AI cleanup rejects missing URL evidence and unsupported actions without an
   }
 });
 
-test('AI cleanup commits original links before closing and rechecks activation during the write', async () => {
-  const { env, execute, expectedUrls } = await aiCleanupBatch();
-  let release, started;
-  const writing = new Promise(resolve => { started = resolve; });
-  const barrier = new Promise(resolve => { release = resolve; });
-  env.browser.waitForStateSave = { then(resolve) { started(); barrier.then(resolve); } };
-  const pending = execute();
-  await writing;
-  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
-  env.browser.tabs[1].active = true;
-  release();
-  const result = await pending;
-  assert.equal(result.ok, false);
-  assert.match(result.error, /链接已保存.*正在浏览.*未关闭.*重新预览/);
-  assert.equal(result.snapshotBlocked, undefined);
-  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
-  const links = () => env.storage.tabspace_state_v1.widgets.map(w => [w.name, w.links.map(link => link.url)]);
-  const expected = [['归档', [expectedUrls[1]]], ['稍后阅读', [expectedUrls[2]]]];
-  assert.deepEqual(links(), expected);
-  env.browser.tabs[1].active = false;
-  assert.equal((await execute({ tabIds: [1, 2, 1] })).closedCount, 2);
-  assert.deepEqual(links(), expected);
-  assert.deepEqual(env.browser.tabs, []);
-});
-
-test('AI cleanup keeps both pages when link storage fails and a retry saves each URL once', async () => {
-  const { env, execute, expectedUrls } = await aiCleanupBatch();
-  env.browser.failStateSave = true;
-  const failure = await execute();
-  assert.equal(failure.ok, false);
-  assert.match(failure.error, /链接.*保存失败.*未关闭.*重试保存/);
-  assert.deepEqual(env.browser.tabs.map(t => t.id), [1, 2]);
-  assert.equal(env.storage.tabspace_state_v1.widgets.length, 0);
-  env.browser.failStateSave = false;
-  assert.equal((await execute()).closedCount, 2);
-  assert.deepEqual(env.storage.tabspace_state_v1.widgets.flatMap(w => w.links.map(l => l.url)), Object.values(expectedUrls));
-  assert.deepEqual(env.browser.tabs, []);
+test('AI cleanup closes only selected pages once without adding links', async () => {
+  const { env, execute } = await aiCleanupBatch();
+  const before = copy(env.h.state.widgets);
+  const result = await execute({ tabIds: [2, 2] });
+  assert.equal(result.ok, true);
+  assert.equal(result.closedCount, 1);
+  assert.deepEqual(env.browser.tabs.map(t => t.id), [1]);
+  assert.deepEqual(copy(env.h.state.widgets), before);
+  assert.deepEqual(copy(env.storage.tabspace_state_v1.widgets), before);
 });
 
 test('AI cleanup identifies protected or missing pages without revealing page data', async () => {
@@ -2486,20 +2549,20 @@ test('AI cleanup identifies protected or missing pages without revealing page da
   assert.equal(env.h.state.widgets.length, 0);
 });
 
-test('AI cleanup reports saved links and exact counts when the browser refuses part of a batch', async () => {
+test('AI cleanup reports exact counts when the browser refuses part of a batch', async () => {
   const { env, execute } = await aiCleanupBatch();
   env.browser.refuseClose = [2];
   const result = await execute();
   assert.equal(result.ok, false);
   assert.equal(result.closedCount, 1);
-  assert.match(result.error, /链接已保存.*已关闭 1 个.*1 个.*未关闭/);
+  assert.match(result.error, /已关闭 1 个.*1 个.*未关闭/);
   assert.deepEqual(env.browser.tabs.map(t => t.id), [2]);
 });
 
 test('AI cleanup distinguishes a failed final save from a failure before closing', async () => {
   const { env, execute } = await aiCleanupBatch();
   env.browser.failStateSave = true;
-  const result = await execute({ aiActions: { 1: 'close', 2: 'close' } });
+  const result = await execute();
   assert.equal(result.ok, false);
   assert.equal(result.closedCount, 2);
   assert.match(result.error, /已关闭 2 个.*工作区.*保存失败.*重试保存/);

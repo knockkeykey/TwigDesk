@@ -36,6 +36,7 @@ const mock = async () => {
   await worker.run(() => {
     globalThis.seen = [];
     globalThis.fetch = async (url, init) => {
+      if (url.endsWith('/models')) return Response.json({});
       const data = JSON.parse(init.body);
       const pages = JSON.parse(data.messages[1].content).pages;
       seen.push({ model: data.model, pages });
@@ -57,10 +58,24 @@ try {
   browser = await start([]);
   options = await browser.page('options.html#ai-titles');
   await mock();
-  const prefs = (await state()).settings;
-  assert.ok((await send({ type: 'UPDATE_SETTINGS', settings: { ...prefs, deepseekApiKey: 'offline-test-key' } })).ok);
-  await options.cdp('Page.reload');
-  await until(() => options.run(() => !!document.querySelector('#ai-titles .title-confirm:not(:disabled)')).catch(() => false), 'consent');
+  await options.cdp('Page.bringToFront');
+  await clickElement(options, '#ai-titles [aria-label="启用 AI 标题精简"]');
+  await until(() => options.run(() => !!document.querySelector('.ai-key-dialog[open]')), 'title key prompt');
+  assert.equal(await options.run(() => !!document.querySelector('.ai-key-local')), false);
+  await clickElement(options, '.ai-key-configure');
+  await until(() => options.run(() => location.hash === '#ai-organize' && document.activeElement.id === 'deepseek-key'), 'focus key');
+  assert.equal((await view()).config.enabled, false);
+  assert.equal((await calls()).length, 0);
+  await until(() => options.run(() => !!document.querySelector('.ai-setup-return')), 'title return notice');
+  await options.cdp('Input.insertText', { text: 'offline-test-key' });
+  assert.equal((await state()).settings.deepseekApiKey, '');
+  await clickElement(options, '.ai-key-controls .btn-secondary');
+  await until(() => options.run(() => location.hash === '#ai-titles' &&
+    !!document.querySelector('#ai-titles .title-confirm:not(:disabled)')), 'resume title consent');
+  assert.equal((await state()).settings.deepseekApiKey, 'offline-test-key');
+  assert.equal((await view()).config.enabled, false);
+  assert.equal((await calls()).length, 0);
+  console.log('PASS verified key returns to title opt-in without auto-enabling');
   const ws = (await send({ type: 'CREATE_WORKSPACE', name: 'Sample' })).workspace.id;
   const add = async (name, parentTabId) => {
     const { tabId } = await send(parentTabId ? { type: 'CREATE_CHILD_TAB', parentTabId } : { type: 'CREATE_WORKSPACE_TAB', workspaceId: ws });
@@ -101,6 +116,27 @@ try {
       btn.click(); return true;
     }, label), 'menu ' + label);
   };
+  const saved = (await state()).settings;
+  assert.ok((await send({ type: 'UPDATE_SETTINGS', settings: { ...saved, deepseekApiKey: '' } })).ok);
+  await until(() => panel.run(() => document.querySelector('.sp-title-progress')?.innerText.includes('去配置')), 'deleted key');
+  const beforeMissingKey = (await calls()).length;
+  await menu('重新生成标题');
+  await clickElement(panel, '.ai-key-dialog[open] .ai-key-actions button:first-child');
+  await clickElement(panel, '[aria-label="更多操作"]');
+  await until(() => panel.run(() => {
+    const batch = [...document.querySelectorAll('.ws-more-menu button')].find(b => b.textContent === 'AI 精简全部标题');
+    if (!batch) return false;
+    batch.click();
+    return true;
+  }), 'batch action');
+  await until(() => panel.run(() => !!document.querySelector('.ai-key-dialog[open]')), 'batch key prompt');
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(() => panel.run(() => !document.querySelector('.ai-key-dialog')), 'dismiss key prompt');
+  assert.equal((await calls()).length, beforeMissingKey);
+  assert.equal(await displayed(), '精简 · Guide');
+  assert.ok((await send({ type: 'UPDATE_SETTINGS', settings: saved })).ok);
+  await until(() => panel.run(() => !document.querySelector('.sp-title-progress[role=alert]')), 'key restored');
+  console.log('PASS title activation, single and batch prompts, cached title preserved on key removal');
   await menu('自定义标题');
   await until(() => panel.run(() => document.activeElement?.classList.contains('tab-title-editor')), 'edit focused');
   await panel.cdp('Input.insertText', { text: '我的手动名称' });

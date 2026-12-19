@@ -78,10 +78,7 @@ function intent(msg: RuntimeMessage) {
       return Array.isArray(msg.sections) ? '计划分组 ' + msg.sections.length : '';
     case 'EXECUTE_WORKSPACE_CLEANUP': {
       if (!msg.aiActions || !Array.isArray(msg.tabIds)) return '';
-      const choices = [...new Set(msg.tabIds)].map(id => msg.aiActions![id]);
-      const count = (action: string) => choices.filter(value => value === action).length;
-      return [msg.workspaceId === null ? '未分组' : '工作区', '所选 ' + choices.length, '直接关闭 ' + count('close'),
-        '归档 ' + count('archive'), '稍后阅读 ' + count('later')].join(' · ');
+      return [msg.workspaceId === null ? '未分组' : '工作区', '所选 ' + new Set(msg.tabIds).size].join(' · ');
     }
     case 'MOVE_TAB':
       return ['目标', alias('W', msg.targetWorkspaceId), '父级', alias('T', msg.targetParentTabId),

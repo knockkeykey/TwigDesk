@@ -1,3 +1,4 @@
+import { buildTabTree, flattenTreeTabIds } from './tree';
 import type { AppState, TabNode, UngroupedRecoveryTab } from './types';
 
 const urlOf = (tab: chrome.tabs.Tab) => tab.url || tab.pendingUrl || '';
@@ -20,6 +21,30 @@ export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: s
     return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.treeColor || tab.tagEmoji || tab.ungroupedDividers ||
       tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
   });
+}
+
+// Virtual rows have no native window. On cold start the first window can be
+// temporary, and a tree can span both live and still-pending browser tabs.
+export function bindVirtualTrees(tabs: AppState['tabs'], pending: UngroupedRecoveryTab[] = [], coldStart = false) {
+  const loose = Object.values(tabs).filter(t => t.workspaceId === null);
+  if (!loose.some(t => t.virtual)) return;
+  const pendingById = new Map(pending.map(t => [t.tabId, t]));
+  for (const root of buildTabTree([...loose, ...pending])) {
+    const ids = flattenTreeTabIds([root]);
+    const virtuals = ids.map(id => tabs[id]).filter(t => t?.virtual);
+    if (!virtuals.length) continue;
+    const windows = new Set(ids.map(id => tabs[id]).filter(t => t && !t.virtual).map(t => t.windowId));
+    if (windows.size === 1) {
+      const [windowId] = windows;
+      for (const node of virtuals) node.windowId = windowId;
+    }
+    // A secondary window can close first during shutdown. Only its virtual
+    // trees opt back into startup recovery, never unrelated closed pages.
+    if (coldStart) for (const id of ids) {
+      const saved = pendingById.get(id);
+      if (saved) saved.restoreOnStartup = true;
+    }
+  }
 }
 
 /** Preserve unmatched records; URL matches are one-to-one and scoped to a verified window. */
@@ -79,8 +104,14 @@ export function restoreUngroupedTabs(
   for (const [oldId, target] of windowMap) if (mergedWindows.has(target)) windowMap.delete(oldId);
   const overlap = (oldId: number, newId: number) => {
     const counts = new Map<string, number>();
-    // Only ungrouped membership may identify an otherwise unanchored window.
-    for (const tab of saved.filter(tab => tab.windowId === oldId && tab.url)) counts.set(tab.url, (counts.get(tab.url) ?? 0) + 1);
+    // A temporary startup window often shows only a new-tab page. Wait for
+    // an actual URL before binding the entire saved window to that placeholder.
+    const members = saved.filter(tab => tab.windowId === oldId && tab.url);
+    const hasPages = members.some(tab => !isPlaceholderUrl(tab.url));
+    for (const tab of members) {
+      if (hasPages && isPlaceholderUrl(tab.url)) continue;
+      counts.set(tab.url, (counts.get(tab.url) ?? 0) + 1);
+    }
     let score = 0;
     for (const tab of nativeUngrouped.filter(tab => tab.windowId === newId)) {
       const url = urlOf(tab), count = counts.get(url) ?? 0;

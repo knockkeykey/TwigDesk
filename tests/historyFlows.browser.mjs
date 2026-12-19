@@ -1367,3 +1367,72 @@ test('R27 关闭同级开关后，同级标签和副本追加到同级末尾，�
   await command('UNDO');
   await check('undo', data => assert.deepEqual(rows(data, ws), original));
 });
+
+test('R28 停靠侧栏配置 AI 后回到原网页，取消和原工作区消失时不续接', async t => {
+  const { browser, run, click, workspace, create, command, check } = await setup(t);
+  const worker = await browser.attach(browser.worker.targetId);
+  await worker.run(() => {
+    globalThis.models = 0;
+    globalThis.fetch = async url => {
+      if (url.endsWith('/models')) {
+        if (globalThis.hold) await new Promise(resolve => { globalThis.finish = resolve; });
+        return Response.json({});
+      }
+      globalThis.models++;
+      return Response.error();
+    };
+  });
+  const id = await workspace('原工作区');
+  const source = await create('return-to-me', id);
+  const open = async target => {
+    const root = '#' + card(target);
+    await click(root + ' [aria-label="整理工作区"]');
+    await click(root + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]');
+    await click('.ai-key-configure');
+    const tab = await until(async () => (await browser.targets()).find(t =>
+      t.url.endsWith('/options.html#ai-organize')), 'temporary tab');
+    const settings = await browser.attach(tab.targetId);
+    await until(() => settings.run(() => document.activeElement?.id === 'deepseek-key' &&
+      document.querySelector('.ai-setup-return')?.innerText.includes('清扫')), 'cleanup return notice');
+    return settings;
+  };
+  const verify = async settings => {
+    await clickElement(settings, '#deepseek-key');
+    await settings.cdp('Input.insertText', { text: 'offline' });
+    await clickElement(settings, '.ai-key-controls .btn-secondary');
+  };
+  const back = async () => check('original page active, no temporary settings', data => {
+    assert.equal(data.native.find(t => t.active)?.id, source);
+    assert.ok(!data.native.some(t => t.url.endsWith('/options.html#ai-organize')));
+  });
+
+  await worker.run(() => { globalThis.hold = true; });
+  const cancelled = await open(id);
+  await verify(cancelled);
+  await until(() => worker.run(() => !!globalThis.finish), 'test connection in progress');
+  await clickElement(cancelled, '.ai-setup-return button');
+  await worker.run(() => { globalThis.hold = false; globalThis.finish(); });
+  await until(() => cancelled.run(() => document.querySelector('.ai-key-controls button.btn-secondary').textContent === '测试连接'),
+    'cancelled test completed');
+  assert.equal((await command('GET_STATE')).state.settings.deepseekApiKey, '');
+  assert.equal(await cancelled.run(async () => (await chrome.tabs.getCurrent()).active), true);
+  await browser.cdp('Target.closeTarget', { targetId: cancelled.targetId });
+  assert.equal((await back()).settings.cleanupUseAi, false);
+
+  const deleted = await workspace('待移除');
+  await run(tabId => chrome.tabs.update(tabId, { active: true }), source);
+  const config = await open(deleted);
+  await command('DELETE_WORKSPACE', { workspaceId: deleted, closeTabs: false });
+  await verify(config);
+  await back();
+  await until(() => run(() => document.body.innerText.includes('已取消续接')), 'missing workspace message');
+  const saved = (await command('GET_STATE')).state.settings;
+  assert.equal(saved.cleanupUseAi, false);
+  assert.equal(saved.deepseekApiKey, 'offline');
+  await command('UPDATE_SETTINGS', { settings: { ...saved, deepseekApiKey: '' } });
+  await verify(await open(id));
+  await back();
+  await until(() => run(sel => document.querySelector(sel)?.ariaChecked === 'true',
+    '#' + card(id) + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]'), 'docked menu restored');
+  assert.equal(await worker.run(() => globalThis.models), 0);
+});

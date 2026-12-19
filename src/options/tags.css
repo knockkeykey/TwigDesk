@@ -127,9 +127,22 @@ body:has(.tag-modal[open]) { overflow: hidden; }
 .tg-footer:has(:only-child) { padding-top: 0; border: none; }
 .tg-footer .tg-link:only-child { margin: auto; color: var(--text-secondary); }
 .tg-suggestions { gap: 8px; }
-.tg-suggestions button[aria-pressed] { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: 11px; text-align: left; line-height: 1.7; }
-.tg-suggestions button[aria-pressed=true] { border-color: var(--ink-blue); background: color-mix(in srgb,var(--ink-blue) 5%,transparent); }
-.tg-radio { display: grid; place-items: center; margin-top: 3px; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); flex-shrink: 0; }
+.tg-scope { min-width: 0; border: 1px solid var(--border-strong); border-radius: 11px; }
+.tg-scope:has([aria-pressed=true]) { border-color: var(--ink-blue); background: color-mix(in srgb,var(--ink-blue) 5%,transparent); }
+.tg-scope-row { display: flex; align-items: center; }
+.tg-scope-row > button { display: flex; align-items: center; border-radius: 10px; }
+.tg-scope-row [aria-pressed] { flex: 1; min-width: 0; gap: 10px; padding: 11px 12px; text-align: left; line-height: 1.7; }
+.tg-radio { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); flex-shrink: 0; }
+.tg-match-count { flex: none; gap: 3px; padding: 8px 10px 8px 4px; font-size: 12px; white-space: nowrap; color: var(--ink-blue); }
+.tg-match-count:enabled:hover { text-decoration: underline; }
+.tg-match-count:disabled { color: var(--text-secondary); }
+.tg-matches { margin: 0 12px; border-top: 1px solid var(--line); max-height: 200px; overflow-y: auto; overscroll-behavior: contain; }
+.tg-match { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; font-size: 12.5px; line-height: 1.6; }
+.tg-match + .tg-match { border-top: 1px solid var(--line); }
+.tg-match > div { min-width: 0; }
+.tg-match > div:first-child > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg-match > div:last-child { flex: none; max-width: 40%; text-align: right; }
+.tg-match > div > div:last-child { font-size: 12px; color: var(--text-secondary); }
 [aria-pressed=true] .tg-radio { background: var(--ink-blue); color: var(--bg-surface); }
 .tg-suggestions small { margin-left: 8px; color: var(--ink-blue); }
 .tg-form label { display: grid; gap: 6px; }
@@ -205,7 +218,7 @@ body:has(.tag-modal[open]) { overflow: hidden; }
 .tg-pages > * > span { min-width: 0; overflow-wrap: anywhere; }
 .tg-samples > div { justify-content: space-between; padding: 2px 0; }
 @media (prefers-reduced-motion:no-preference) {
-  .tag-modal[open], .tg-suggestions button[aria-pressed=true] { animation: tg-enter .18s ease-out; }
+  .tag-modal[open], .tg-scope:has([aria-pressed=true]) { animation: tg-enter .18s ease-out; }
   .tg-samples .tg-address { animation: reducedFadeIn .18s ease-out; }
   .tg-art[data-scene=think] { animation: tg-think 1.4s ease-in-out infinite alternate; transform-origin: center; }
   .tg-art[data-scene=done] { animation: tg-enter .22s ease-out; }
@@ -224,15 +237,16 @@ body:has(.tag-modal[open]) { overflow: hidden; }
   .tg-settings .tg-list { padding: 0 8px; }
   .tg-compact h2 { font-size: 16px; }
 }
-.tg-match-count { margin-left: auto; font-size: 11px; white-space: nowrap; color: var(--text-secondary); }
-.tg-suggestions .tg-address strong { white-space: nowrap; }
+.tg-suggestions strong { font-weight: 600; }
+.tg-scope-detail { display: block; color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.tg-exact summary { color: var(--ink-blue); cursor: pointer; font-size: 12px; }
+.tg-exact[open] summary { margin-bottom: 8px; }
+.tg-compact > div { min-width: 0; padding-right: 26px; }
 .tg-suggestions button[aria-pressed] > :nth-child(2) { min-width: 0; }
 .opt-settings-panel:has(.tg-toast) > .opt-status,
 .opt-settings-panel:has(.tag-modal[open]) :is(.tg-toast,.opt-status) { display: none; }
 .tg-suggestions small { display: inline-block; white-space: nowrap; }
 @media (max-width: 520px) {
-  .tg-suggestions button[aria-pressed] { display: grid; grid-template-columns: 16px minmax(0,1fr); gap: 4px 8px; }
-  .tg-match-count { grid-column: 2; margin: 0; }
-  .tg-suggestions .tg-address { font-size: 11px; }
-  .tg-suggestions .tg-address > * { padding-inline: 2px; }
+  .tg-scope-row [aria-pressed] { gap: 8px; padding-inline: 10px 6px; }
+  .tg-match-count > span > span { display: none; }
 }

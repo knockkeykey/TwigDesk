@@ -23,7 +23,7 @@ import {
   AiHttpError, testDeepSeekConnection,
 } from '../shared/deepseekOrganize';
 import { resolveSameNameGroups, restoreWorkspaceTabs, splitGroupMembers } from '../shared/tabRestore';
-import { isPlaceholderUrl, recoveryCandidates, remapUngroupedReferences, restoreUngroupedTabs } from '../shared/ungroupedRestore';
+import { bindVirtualTrees, isPlaceholderUrl, recoveryCandidates, remapUngroupedReferences, restoreUngroupedTabs } from '../shared/ungroupedRestore';
 import { SnapshotStore, SNAPSHOT_ALARM, SNAPSHOT_STORAGE_KEY, snapshotTabs, backupData, SNAPSHOT_STATUS_KEY, parseSnapshot, type Snapshot } from '../shared/snapshots';
 import { collectStashedImages, inspectStashedImages, commitImageBlobs, pruneImageBlobs, updateImageStash } from '../shared/imageStash';
 import { ExternalTabReturn, EXTERNAL_RETURN_STORAGE_KEY, type ExternalReturnSnapshot } from '../shared/externalTabReturn';
@@ -65,7 +65,6 @@ import {
   removeTabFromTree,
 } from '../shared/tree';
 import type {
-  AiCleanupAction,
   AppState,
   BroadcastEvent,
   PanelItemRef,
@@ -1781,24 +1780,6 @@ async function applyLoosePlan(msg: Extract<RuntimeMessage, { type: 'APPLY_AI_UNG
   return { ok: true, groupCount: applied };
 }
 
-function saveCleanupLinks(tabs: TabNode[], actions: Record<number, AiCleanupAction>) {
-  for (const tab of tabs) {
-    const action = actions[tab.tabId];
-    if (action === 'close') continue;
-    const name = action === 'archive' ? '归档' : '稍后阅读';
-    let widget = state.widgets.find(w => w.type === 'quickLinks' && w.name === name);
-    if (!widget) {
-      widget = createWidgetObject('quickLinks', name, action === 'archive' ? 'indigo' : 'teal');
-      state.widgets.push(widget);
-      state.panelOrder.push({ kind: 'widget', id: widget.id });
-    }
-    if (widget.type !== 'quickLinks') throw new Error('无法保存收藏');
-    if (widget.links.some(link => link.url === tab.url)) continue;
-    widget.links.push({ id: uid('ql'), url: tab.url, title: tab.title || tab.url, createdAt: Date.now() });
-    widget.updatedAt = Date.now();
-  }
-}
-
 /**
  * Smart grouping for ungrouped (external) tabs ONLY, strictly scoped per window.
  * Never auto-inserts into an existing workspace; creates a NEW workspace when
@@ -1855,6 +1836,28 @@ async function trySmartGroupUngrouped(
   return createdCount;
 }
 
+// Save native members separately from the virtual rows. Window removal and
+// browser reconciliation can observe the same closure in either order.
+function detachWindowLayout(windowId: number, lastWindow: boolean, liveIds = new Set<number>()) {
+  const removed = Object.values(state.tabs).filter(t => t.windowId === windowId && !liveIds.has(t.tabId));
+  const members = removed.filter(t => !explicitlyClosingTabs.has(t.tabId));
+  const virtuals = members.filter(t => t.virtual);
+  const keep = new Set(virtuals.map(t => t.workspaceId));
+  for (const ws of state.workspaces) {
+    if (ws.windowId !== windowId || (!lastWindow && !keep.has(ws.id))) continue;
+    ws.recoveryTabs = [...(ws.recoveryTabs ?? []), ...members.filter(t => !t.virtual && t.workspaceId === ws.id)];
+    ws.chromeGroupId = null;
+  }
+  const loose = members.filter(t => t.workspaceId === null).map(t => ({ ...t, restoreOnStartup: lastWindow }));
+  const byId = new Map([...(state.ungroupedRecoveryTabs ?? []), ...loose].map(t => [t.tabId, t]));
+  const pending = recoveryCandidates([...byId.values()], chrome.runtime.id);
+  state.ungroupedRecoveryTabs = pending.length ? pending : undefined;
+  for (const node of removed) if (!node.virtual) delete state.tabs[node.tabId];
+  if (virtuals.length) logEvent('保留虚拟标签', '关闭窗口 · 虚拟 ' + virtuals.length +
+    ' · 未分组待恢复 ' + pending.length);
+  return virtuals;
+}
+
 async function syncWithBrowser(restoreLayout = false): Promise<void> {
   const [chromeWindows, allChromeTabs, allChromeGroups] = await Promise.all([
     chrome.windows.getAll({ windowTypes: ['normal'] }),
@@ -1876,6 +1879,19 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
 
   let chromeTabs = allChromeTabs.filter((t) => trackedWindowIds.has(t.windowId));
   const chromeGroups = allChromeGroups.filter((g) => trackedWindowIds.has(g.windowId));
+
+  // A sync can run before windows.onRemoved, including when waking a worker.
+  // Once the window has disappeared, normal same-session matching would drop
+  // its native children as individually closed tabs.
+  if (sameBrowserSession) {
+    const missing = new Set(Object.values(state.tabs)
+      .filter(t => t.virtual && !trackedWindowIds.has(t.windowId)).map(t => t.windowId));
+    if (missing.size) {
+      const liveIds = new Set(chromeTabs.flatMap(t => t.id === undefined ? [] : [t.id]));
+      for (const id of missing) detachWindowLayout(id, !normalWindows.length, liveIds);
+      restoreLayout = true;
+    }
+  }
 
   // onReplaced can itself wake the worker. Transfer the saved slot before
   // reconciliation drops the missing ID as a closed tab.
@@ -2068,6 +2084,8 @@ async function syncWithBrowser(restoreLayout = false): Promise<void> {
     node.windowId = ws?.windowId ?? (trackedWindowIds.has(node.windowId) ? node.windowId : primaryWindowId ?? node.windowId);
     nextTabs[node.tabId] = node;
   }
+
+  bindVirtualTrees(nextTabs, state.ungroupedRecoveryTabs, !sameBrowserSession);
 
   // Clean up dangling parentTabIds
   for (const node of Object.values(nextTabs)) {
@@ -2414,6 +2432,7 @@ async function recoverUngroupedTabs(automatic = false): Promise<{ ok: boolean; r
       state.tabs[created.id] = tabFromChrome(created, saved, null, saved.parentTabId, saved.openedExternally);
       state.ungroupedRecoveryTabs = state.ungroupedRecoveryTabs?.filter(tab => tab.tabId !== saved.tabId);
       remapUngroupedReferences(state, saved.tabId, created.id);
+      bindVirtualTrees(state.tabs, state.ungroupedRecoveryTabs);
       markTabSkipDedup(created.id);
       historyRestoredTabs.add(created.id);
       const restoredId = created.id;
@@ -3230,33 +3249,22 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
   const remainingWins = (await chrome.windows.getAll({ windowTypes: ['normal'] }).catch(() => []))
     .filter((w) => isTrackedNormalWindow(w) && w.id !== windowId);
 
-  // Capture the layout before removing a closed window. Closing the last
-  // window instead preserves its workspaces for startup recovery.
+  // Shutdown can emit a sequence of window removals. A virtual row has no
+  // browser tab to recreate it, so keep it and its workspace on every removal.
   const closing = state.workspaces.filter(ws => ws.windowId === windowId);
   const hasVirtual = Object.values(state.tabs).some(t => t.virtual && t.windowId === windowId);
   const safetySnapshot = remainingWins.length && (closing.length || hasVirtual)
     ? snapshotStore.capture(state, 'before-change', '关闭窗口前')
     : undefined;
-  if (remainingWins.length) {
+  const fallbackId = remainingWins.find(w => w.focused)?.id ?? remainingWins[0]?.id;
+  const virtuals = detachWindowLayout(windowId, fallbackId === undefined);
+  if (fallbackId !== undefined) {
+    for (const node of virtuals) {
+      node.windowId = fallbackId;
+      const ws = findWorkspaceById(node.workspaceId);
+      if (ws) ws.windowId = fallbackId;
+    }
     state.workspaces = state.workspaces.filter(ws => ws.windowId !== windowId);
-  } else {
-    for (const ws of closing) {
-      ws.recoveryTabs = [...(ws.recoveryTabs ?? []),
-        ...getWorkspaceTabs(ws.id).filter(tab => !tab.virtual && !explicitlyClosingTabs.has(tab.tabId))];
-    }
-  }
-
-  const ungroupedClosingTabs = Object.values(state.tabs).filter(tab =>
-    tab.windowId === windowId && tab.workspaceId === null && !explicitlyClosingTabs.has(tab.tabId))
-    .map(tab => ({ ...tab, restoreOnStartup: remainingWins.length === 0 }));
-  const ungroupedRecoveryTabs = recoveryCandidates([...new Map([...(state.ungroupedRecoveryTabs ?? []), ...ungroupedClosingTabs]
-    .map(tab => [tab.tabId, tab])).values()], chrome.runtime.id);
-  state.ungroupedRecoveryTabs = ungroupedRecoveryTabs.length ? ungroupedRecoveryTabs : undefined;
-
-  for (const [tidStr, node] of Object.entries(state.tabs)) {
-    if (node.windowId === windowId && !(node.virtual && !remainingWins.length)) {
-      delete state.tabs[Number(tidStr)];
-    }
   }
 
   trackedWindowIds.delete(windowId);
@@ -4642,18 +4650,15 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       const validIds = [...new Set(msg.tabIds)];
       if (!validIds.length) return { ok: true, closedCount: 0 };
       const { aiActions, expectedUrls } = msg;
-      let linksSaved = false;
       if (aiActions) {
         trace.detail = '所选 ' + validIds.length;
         const { plan, safe } = cleanupPool(state, scopedTabs, msg.workspaceId);
         const candidates = new Set(safe.map(tab => tab.tabId));
         const protectedTabs = new Map(plan.protectedTabs?.map(t => [t.tabId, t.reasons[0]]));
-        // Check the same live conditions before and after saving links. Only log
-        // fixed phrases, never page titles, URLs or model-provided text.
+        // Only log fixed phrases, never page titles, URLs or model-provided text.
         const blockedReason = (id: number, tab: chrome.tabs.Tab | undefined, page: string) => {
           if (!expectedUrls?.[id]) return `${page}的预览中缺少页面网址`;
-          const action = aiActions[id];
-          if (!['close', 'archive', 'later'].includes(action)) return `${page}的处理方式无效`;
+          if (aiActions[id] !== 'close') return `${page}的处理方式无效`;
           if (!tab) return `浏览器找不到${page}`;
           if (tab.pinned) return `${page}已在浏览器中固定`;
           if (tab.windowId !== windowId) return `${page}已移到其他窗口`;
@@ -4662,7 +4667,6 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
           if (tab.url !== expectedUrls[id]) return `${page}的网址已变化`;
           if (tab.active) return `你正在浏览${page}`;
           if (tab.audible) return `${page}正在播放声音`;
-          if (action !== 'close' && !/^https?:/.test(tab.url)) return `${page}不支持归档或稍后阅读`;
           if (candidates.has(id)) return;
           if (state.tabs[id]?.workspaceId !== msg.workspaceId || state.tabs[id]?.windowId !== windowId) {
             return `${page}已不在原工作区或窗口中`;
@@ -4674,30 +4678,12 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
             default: return `${page}已被排除在 AI 清扫范围外`;
           }
         };
-        const checkSelection = (tabs: typeof live) => {
-          for (const [index, id] of validIds.entries()) {
-            const page = validIds.length > 1 ? `所选的第 ${index + 1} 个标签页` : '所选标签页';
-            const reason = blockedReason(id, tabs.get(id), page);
-            if (!reason) continue;
-            const detail = (linksSaved ? '链接已保存。' : '') + reason;
-            return { ...trace.reject(detail), closedCount: 0, error: `${detail}。本次未关闭任何标签页，请重新预览。` };
+        for (const [index, id] of validIds.entries()) {
+          const page = validIds.length > 1 ? `所选的第 ${index + 1} 个标签页` : '所选标签页';
+          const reason = blockedReason(id, live.get(id), page);
+          if (reason) {
+            return { ...trace.reject(reason), closedCount: 0, error: `${reason}。本次未关闭任何标签页，请重新预览。` };
           }
-        };
-        const blocked = checkSelection(live);
-        if (blocked) return blocked;
-        if (validIds.some(id => aiActions[id] !== 'close')) {
-          trace.step('保存链接', '需收藏 ' + validIds.filter(id => aiActions[id] !== 'close').length);
-          try {
-            saveCleanupLinks(scopedTabs.filter(t => validIds.includes(t.tabId)), aiActions);
-            await persistState(trace.id, '清理前保存');
-          } catch {
-            return { ...trace.reject('清扫链接保存失败'), closedCount: 0,
-              error: '常用链接在本地保存失败，本次未关闭任何标签页。请先重试保存，再重新预览。' };
-          }
-          linksSaved = true;
-          trace.step('核对预览', '链接已保存 · 关闭前复查 ' + validIds.length + ' 页');
-          const changed = checkSelection(new Map((await chrome.tabs.query({})).map(t => [t.id, t])));
-          if (changed) return changed;
         }
       } else {
         const plan = planWorkspaceCleanup(msg.workspaceId, scopedTabs, state.settings);
@@ -4709,7 +4695,7 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       if (aiActions) trace.step('关闭标签', '尝试关闭 ' + validIds.length + ' 页');
       const closedIds = await closeBrowserTabs(validIds);
       if (aiActions) {
-        trace.detail = (linksSaved ? '链接已保存 · ' : '') + '所选 ' + validIds.length + ' · 剩余 ' + (validIds.length - closedIds.length);
+        trace.detail = '所选 ' + validIds.length + ' · 剩余 ' + (validIds.length - closedIds.length);
       }
 
       for (const id of closedIds) {
@@ -4726,7 +4712,7 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         if (aiActions) {
           const remaining = validIds.length - closedIds.length;
           return { ...trace.reject('浏览器未能关闭全部标签页'), closedCount: closedIds.length,
-            error: `${linksSaved ? '链接已保存。' : ''}浏览器已关闭 ${closedIds.length} 个标签页，还有 ${remaining} 个未关闭。请重新预览剩余页面。` };
+            error: `浏览器已关闭 ${closedIds.length} 个标签页，还有 ${remaining} 个未关闭。请重新预览剩余页面。` };
         }
         return { ok: false, closedCount: closedIds.length, error: '部分标签页未关闭，请重新预览' };
       }

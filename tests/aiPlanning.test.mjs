@@ -43,9 +43,9 @@ test('unknown ids, duplicate assignments, invalid actions and parent cycles are 
   assert.equal(sections.length, 1);
   assert.deepEqual(sections[0].tabIds, [1,2]);
   assert.deepEqual(sections[0].parents, {});
-  const suggestion = { tabId: 1, action: 'later', reason: 'reading' };
-  assert.deepEqual(parseCleanup({ suggestions: [null, { ...suggestion, action: 'delete' }, suggestion,
-    { ...suggestion, action: 'close' }, { ...suggestion, tabId: 3 }] }, [1]), [suggestion]);
+  const suggestion = { tabId: 1, action: 'close', reason: 'finished search' };
+  assert.deepEqual(parseCleanup({ suggestions: [null, { ...suggestion, action: 'delete' },
+    { ...suggestion, action: 'archive' }, { ...suggestion, action: 'later' }, suggestion, suggestion, { ...suggestion, tabId: 3 }] }, [1]), [suggestion]);
 });
 
 test('preview and execution retain manual dividers, unselected slots and existing child relationships', () => {

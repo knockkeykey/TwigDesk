@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { AiSetup } from '../shared/aiSetup';
+import { AiKeyDialog } from '../shared/AiKeyDialog';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, PanelsTopLeft, Sparkles, X } from 'lucide-react';
 import type { AppState, Settings, TabNode, TagRule, TagTone } from '../shared/types';
 import { getTagHost, isTagHost } from '../shared/domainTagging';
@@ -13,9 +15,10 @@ import {
   validatePattern,
   type Suggestion,
 } from './tagSuggestions';
-import { previewRule } from './tagPreview';
+import { matchingPages, previewRule } from './tagPreview';
 
 type Props = {
+  active: boolean;
   initial: TagRule;
   ai: boolean;
   settings: Settings;
@@ -69,7 +72,7 @@ function ExampleField({
         rows={negative || items.length ? 2 : 3}
         value={value}
         spellCheck={false}
-        placeholder={negative ? '不想匹配的网址，每行一个' : '粘贴一个或多个网址，每行一个'}
+        placeholder={negative ? '不给这些网页打标签，每行一个' : '粘贴一个或多个网址，每行一个'}
         onChange={(e) => onChange(e.target.value)}
       />
       {!!items.length && (
@@ -94,9 +97,13 @@ function ExampleField({
   );
 }
 
-export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, save }: Props) {
+export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, close, save }: Props) {
   const rules = settings.tagRules;
   const existing = rules.find((r) => r.id === initial.id);
+  const hasKey = Boolean(settings.deepseekApiKey?.trim());
+  const setup = useContext(AiSetup);
+  const [resume, setResume] = useState(false);
+  const [keyPrompt, setKeyPrompt] = useState(ai && !hasKey);
   const [assist, setAssist] = useState(ai);
   const [range, setRange] = useState(() => ruleRange(initial));
   const [hostInput, setHostInput] = useState(initial.matchMode === 'host' ? initial.urlPattern : '');
@@ -138,6 +145,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState<Suggestion[]>([]);
   const [selected, select] = useState(0);
+  const [inspected, inspect] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const [scope, setScope] = useState('all');
   const [promote, setPromote] = useState(!existing);
@@ -148,12 +156,10 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   const scroll = useRef<HTMLDivElement>(null);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const matchCounts = useMemo(
-    () =>
-      options.map((s) => {
-        const re = new RegExp(s.pattern, 'i');
-        return tabs.filter((t) => re.test(t.url)).length;
-      }),
-    [options, tabs],
+    () => options.map((s) => matchingPages({
+      ...initial, matchMode: 'template', urlPattern: s.pattern, titlePattern: draft.titlePattern,
+    }, tabs).length),
+    [options, tabs, initial, draft.titlePattern],
   );
   useEffect(() => () => request.current?.abort(), []);
   const examples = useMemo(
@@ -171,6 +177,9 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
     examples.include.length !== lines(raw).length || examples.exclude.length !== lines(negative).length;
   const tooMany = examples.include.length + examples.exclude.length > 30;
   const suggestion = options[selected];
+  const hosts = [...new Set(examples.include.map((u) => u.host))];
+  const custom = assist && suggestion && suggestion.pattern !== draft.urlPattern;
+  const mixed = options.some((s) => s.local && !s.exact) && options.some((s) => !s.local);
   const patch = (fields: Partial<TagRule>) => setFields((prev) => ({ ...prev, ...fields }));
   function changePattern(input: string) {
     setTyped(input);
@@ -180,6 +189,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   }
   function choose(s: Suggestion, index: number) {
     select(index);
+    inspect(null);
     setRange(draft.titlePattern || draft.domTextPattern || draft.domSelector ? 'combined' : 'url');
     setTyped(s.pattern);
     setPromote(!existing);
@@ -194,6 +204,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
   }
   function clear() {
     setOptions([]);
+    inspect(null);
     select(0);
     setNotice('');
   }
@@ -211,7 +222,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
       );
       setOptions(fresh);
       if (!fresh.length) expand(true);
-      setNotice(fresh.length ? reason : '没有新的可用规则，请检查正反例，或手动编辑已有规则。');
+      setNotice(fresh.length ? reason : '没有新的可用规则，请检查示例和排除的网址，或手动编辑已有规则。');
       if (fresh.length) {
         const idx = Math.max(
           0,
@@ -227,6 +238,20 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
       if (!controller.signal.aborted) setBusy(false);
     }
   }
+  const canGenerate = examples.include.length > 0 && !invalid && !tooMany;
+  const configure = () => {
+    setKeyPrompt(false);
+    setup({ label: canGenerate ? '返回标签规则并根据示例生成建议' : '返回标签规则编辑器', resume: () => {
+      setAssist(true);
+      setResume(true);
+      location.hash = 'auto-tags';
+    } });
+  };
+  useEffect(() => {
+    if (!active || !resume) return;
+    setResume(false);
+    if (hasKey && canGenerate) void generate();
+  }, [active, resume, hasKey]);
   const editing = !assist || !!suggestion;
   const fieldError = (['titlePattern', 'domTextPattern'] as const).some(
     (k) => draft[k]?.trim() && draft[k] !== initial[k] && validatePattern(draft[k]!),
@@ -250,23 +275,77 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
     () => (!editing || error ? null : previewRule(rules, draft, tabs, assist ? examples.include : [], promote)),
     [rules, draft, tabs, examples, promote, editing, error, assist],
   );
+  // Looking at another scope must not change the draft, priority or workspace filter.
+  const inspectedRows = useMemo(() => {
+    if (inspected === null || !options[inspected]) return [];
+    if (inspected === selected && !custom && preview) return preview.rows;
+    const rule: TagRule = { ...draft, matchMode: 'template', urlPattern: options[inspected].pattern };
+    return previewRule(rules, rule, tabs, examples.include, !existing).rows;
+  }, [inspected, selected, custom, preview, options, draft, rules, tabs, examples, existing]);
   const rows = preview?.rows.filter(({ tab }) => scope === 'all' || (tab.workspaceId ?? 'none') === scope) ?? [];
   const show = assist && !suggestion;
   const canSave =
     !(assist && expanded && suggestion) && !busy && editing && !error && !duplicate && !!draft.name.trim();
-  const title = assist
-    ? existing
-      ? '用 AI 优化规则'
-      : '让 AI 帮你写规则'
-    : existing
-      ? '编辑标签规则'
-      : '手动创建规则';
+  // Keep the draft mounted when the user visits the key field in another settings category.
+  if (!active) return null;
+  if (keyPrompt) return (
+    <AiKeyDialog feature="标签规则" configure={configure} close={assist ? close : () => setKeyPrompt(false)}
+      local={() => { clear(); setAssist(true); setKeyPrompt(false); }} />
+  );
+  const title = !assist ? (existing ? '编辑标签规则' : '手动创建规则')
+    : !hasKey ? '根据网址生成规则' : existing ? '用 AI 优化规则' : '让 AI 帮你写规则';
   const pickerButton = (
     <button ref={pickerTrigger} className="tg-link" onClick={() => setPick(true)}>
       <PanelsTopLeft size={15} />
       从已打开的网页选择{assist && pendingUrls.length > 0 && '（' + pendingUrls.length + '）'}
     </button>
   );
+  function scopeOption(s: Suggestion, i: number) {
+    const active = !custom && selected === i;
+    const open = inspected === i && matchCounts[i] > 0;
+    return (
+      <div key={s.pattern} className="tg-scope">
+        <div className="tg-scope-row">
+          <button aria-pressed={active} onClick={() => choose(s, i)} disabled={busy}>
+            <span className="tg-radio">{active && <Check size={12} />}</span>
+            <span>
+              <strong>{s.description}</strong>
+              {mixed && !s.local && <small>AI 建议</small>}
+              <span className="tg-scope-detail">{s.detail}</span>
+            </span>
+          </button>
+          {matchCounts.some(Boolean) && (
+            <button
+              className="tg-match-count"
+              disabled={busy || !matchCounts[i]}
+              aria-expanded={open}
+              aria-label={s.description + '，' + (open ? '收起' : '查看') + '符合的 ' + matchCounts[i] + ' 个网页'}
+              onClick={() => inspect(open ? null : i)}
+            >
+              <span><span>当前符合 </span>{matchCounts[i]} 页</span>
+              {matchCounts[i] > 0 && (open ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
+            </button>
+          )}
+        </div>
+        {open && (
+          <div className="tg-matches" role="region" aria-label={s.description + '的网页'}>
+            {inspectedRows.map(({ tab, reason }) => (
+              <div className="tg-match" key={tab.tabId}>
+                <div>
+                  <div title={tab.title}>{tab.title || '无标题网页'}</div>
+                  <div title={tab.url}>{tab.url}</div>
+                </div>
+                <div>
+                  <div>{reason === '手动标签' ? '保留手动标签' : reason || '预计生效'}</div>
+                  <div>{workspaces.find((w) => w.id === tab.workspaceId)?.name || settings.ungroupedAppearance?.name || '未分组'}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
   if (pick) return (
     <Modal title="从已打开的网页选择" picking close={collapsePicker}>
       <PagePicker
@@ -294,11 +373,12 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
       <div className="tg-scroll" ref={scroll}>
         <header className={show ? 'tg-intro' : 'tg-compact'}>
           <TagIllustration
-            mood={busy ? 'think' : notice && settings.deepseekApiKey ? 'error' : suggestion ? 'done' : 'look'}
+            mood={busy ? 'think' : notice && hasKey ? 'error' : suggestion ? 'done' : 'look'}
           />
           <div>
-            <h2>{busy ? '正在寻找共同点…' : assist && suggestion ? '选择匹配范围' : title}</h2>
-            {show && <p>粘贴网址，看看它们有什么共同点。</p>}
+            <h2>{busy ? '正在寻找共同点…' : assist && suggestion && !expanded ? '给哪些网页自动打标签？' : title}</h2>
+            {show && <p>粘贴想打标签的网址。多给几个例子，范围会更准确。</p>}
+            {assist && suggestion && !expanded && <p>{hosts.join('、')}</p>}
           </div>
         </header>
         {assist && suggestion && !expanded && (
@@ -335,7 +415,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
                   aria-label="补充要求"
                   maxLength={600}
                   rows={2}
-                  placeholder="例如，只匹配 Issue 详情，不要列表页"
+                  placeholder="例如，只给商品详情页打标签，跳过商品列表"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
@@ -352,11 +432,11 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
             {existing && <p>正在优化「{initial.name}」。仅调整网址条件，保留名称、分组和页面条件。</p>}
             {tooMany ? (
               <p>每次最多使用 30 个示例和排除网址。</p>
-            ) : !settings.deepseekApiKey?.trim() ? (
+            ) : !hasKey ? (
               <p>
-                可直接使用本地建议，或
-                <a href="#ai-organize" onClick={close}>
-                  配置 AI
+                本地模式只参考网址。
+                <a href="#ai-organize" onClick={e => { e.preventDefault(); configure(); }}>
+                  {canGenerate ? '配置 AI 并生成建议' : '配置 AI'}
                 </a>
               </p>
             ) : (
@@ -364,11 +444,11 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
             )}
             <button
               className={suggestion ? 'tg-secondary' : 'tg-primary tg-generate'}
-              disabled={!examples.include.length || invalid || tooMany || busy}
+              disabled={!canGenerate || busy}
               onClick={generate}
             >
               <Sparkles size={16} />
-              {busy ? '正在生成…' : suggestion ? (more && note ? '按要求调整' : '重新生成') : '生成匹配建议'}
+              {busy ? '正在生成…' : suggestion ? (more && note ? '按要求调整' : '重新生成') : '看看可以给哪些网页打标签'}
             </button>
           </fieldset>
         )}
@@ -384,18 +464,14 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
         )}
         {assist && suggestion && !expanded && (
           <div className="tg-suggestions">
-            {options.map((s, i) => (
-              <button key={s.pattern} aria-pressed={selected === i} onClick={() => choose(s, i)} disabled={busy}>
-                <span className="tg-radio">{selected === i && <Check size={12} />}</span>
-                <span>
-                  {s.description}
-                  {!i && <small>推荐</small>}
-                  {s.local && <small>本地建议</small>}
-                  <Pattern rule={{ ...draft, id: '', urlPattern: s.pattern }} />
-                </span>
-                <span className="tg-match-count">{matchCounts[i]} 个网页</span>
-              </button>
-            ))}
+            {options.map((s, i) => (!s.exact || options.length === 1) && scopeOption(s, i))}
+            {options.length > 1 && options.some((s) => s.exact) && (
+              <details className="tg-exact" open={suggestion.exact}>
+                <summary>{suggestion.exact && !custom ? '已选中完整网址' : '更多选项'}</summary>
+                {options.map((s, i) => s.exact && scopeOption(s, i))}
+              </details>
+            )}
+            {custom && <p>已改用自定义网址规则。选择上面的选项会替换你的修改。</p>}
             <button
               className="tg-link"
               onClick={() => {
@@ -404,7 +480,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
                 requestAnimationFrame(() => noteField.current?.focus());
               }}
             >
-              调整这条建议
+              补充要求或排除网址
             </button>
           </div>
         )}
@@ -440,7 +516,8 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
             )}
             {assist ? (
               <details>
-                <summary>查看或修改匹配表达式</summary>
+                <summary>高级设置 · 查看或修改网址规则</summary>
+                <Pattern rule={draft} />
                 <textarea
                   spellCheck={false}
                   rows={3}
@@ -530,10 +607,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
             </div>
             {error && (range === 'host' ? hostInput : draft.urlPattern || draft.name) && <p role="alert">{error}</p>}
             {duplicate && <p role="alert">与「{duplicate.name}」条件重复，请调整范围。</p>}
-            {assist && suggestion?.pattern !== draft.urlPattern && (
-              <p>已手动修改表达式，预览以修改后的内容为准。</p>
-            )}
-            {preview && (draft.urlPattern.endsWith('(?:[/?#]|$)') || /^\^?\.\*/.test(draft.urlPattern)) && (
+            {preview && (!assist || custom) && (draft.urlPattern.endsWith('(?:[/?#]|$)') || /^\^?\.\*/.test(draft.urlPattern)) && (
               <p>这个范围会包含子页面，请核对是否过宽。</p>
             )}
             {preview?.conflict && (
@@ -542,7 +616,7 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
                 放在「{preview.conflict.name}」前，避免被优先匹配
               </label>
             )}
-            {preview && (
+            {preview && (!assist || custom) && (
               <details className="tg-preview">
                 <summary>
                   匹配 {rows.length} 个网页 · {rows.filter((r) => !r.reason).length} 个预计生效
@@ -573,7 +647,11 @@ export function RuleDialog({ initial, ai, settings, tabs, workspaces, close, sav
         )}
       </div>
       <footer className="tg-footer">
-        <button className="tg-link" disabled={busy} onClick={() => { clear(); setAssist(!assist); }}>
+        <button className="tg-link" disabled={busy} onClick={() => {
+          if (!assist && !hasKey) { setKeyPrompt(true); return; }
+          clear();
+          setAssist(!assist);
+        }}>
           {assist ? (existing ? '手动编辑' : '手动创建') : '使用 AI 生成'}
         </button>
         {editing && (

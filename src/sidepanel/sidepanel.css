@@ -6195,7 +6195,7 @@
 .ai-consent p { margin: 8px 0; }
 .ai-section-tab.ai-nested { margin-inline-start: 16px; }
 .ai-unlink { background: none; border: none; color: var(--text-secondary); font-size: 11px; cursor: pointer; }
-.ai-target, .ai-choice select {
+.ai-target {
   color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
@@ -6209,15 +6209,14 @@
 .ai-target:has(option:checked[value=""]) { max-width: 42%; }
 .ai-choice {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   padding: 10px 0;
   border-top: 1px solid var(--border-hairline);
 }
-.ai-choice select { max-width: 100%; }
 .ai-choice label { display: flex; gap: 6px; align-items: center; font-size: 13px; min-width: 0; }
 .ai-choice label span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.ai-choice small { grid-column: 1 / -1; padding-inline-start: 25px; }
+.ai-choice small { padding-inline-start: 19px; }
 
 .sp-quest-guide {
   display: flex;

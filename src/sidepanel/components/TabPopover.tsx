@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 /** Keep tab popovers inside the viewport, including deeply indented rows. */
 export const TabPopover: React.FC<{
   anchor: HTMLElement;
-  // A context menu is positioned against a row, but only its More button toggles it.
+  // The More button toggles on left-click even when the menu is anchored to the row.
   trigger?: HTMLElement | null;
   className?: string;
   role: 'menu' | 'dialog' | 'tooltip';
@@ -113,11 +113,16 @@ export const TabPopover: React.FC<{
 
   useEffect(() => {
     const dismiss = (e: PointerEvent) => {
+      // Keep focus until the row's contextmenu handler can toggle the open menu.
+      if (actionMenu && e.button === 2 && anchor.closest('.tab-row')?.contains(e.target as Node)) {
+        e.preventDefault();
+        return;
+      }
       if (!ref.current?.contains(e.target as Node) && !trigger?.contains(e.target as Node)) onClose();
     };
     document.addEventListener('pointerdown', dismiss, actionMenu);
     return () => document.removeEventListener('pointerdown', dismiss, actionMenu);
-  }, [trigger, actionMenu, onClose]);
+  }, [anchor, trigger, actionMenu, onClose]);
 
   return createPortal(
     <div
@@ -128,6 +133,11 @@ export const TabPopover: React.FC<{
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onClick={(e) => e.stopPropagation()}
+      onContextMenu={actionMenu ? e => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } : undefined}
       onPointerDown={(e) => e.stopPropagation()}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget) && !trigger?.contains(e.relatedTarget as Node | null)) onClose();

@@ -1,40 +1,57 @@
+import type { usePanelSetup } from '../../shared/aiSetup';
+import { pageIdentity } from '../../shared/tabTitles';
 import type { AiLayout } from '../../shared/aiPlan';
 import React, { createContext, useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
+import { AiKeyDialog } from '../../shared/AiKeyDialog';
 import { logEvent } from '../../shared/diagnostics';
 import { sendMessage } from '../../shared/runtime';
-import type { AiCleanupAction, AiOrganizeSection, AiSuggestion, AppState, CleanupTarget, TabNode, Workspace } from '../../shared/types';
+import type { AiOrganizeSection, AiSuggestion, AppState, CleanupTarget, TabNode, Workspace } from '../../shared/types';
 import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabFavicon } from '../../shared/TabFavicon';
 
 type Task = { target: CleanupTarget; name: string; cleanup: boolean; moveToWorkspaces?: boolean };
 type Result = {
-  ok: boolean; error?: string; needsConsent?: 'standard' | 'deep';
+  ok: boolean; error?: string; needsApiKey?: boolean; needsConsent?: 'standard' | 'deep';
   layout?: AiLayout; sections?: AiOrganizeSection[]; targets?: Pick<Workspace, 'id' | 'name'>[];
   tabs?: TabNode[]; suggestions?: AiSuggestion[]; signature?: string; protectedCount?: number;
 };
 type Toggle = 'organizeUseAi' | 'cleanupUseAi';
-const cleanupUnavailable = '未收到扩展后台的清扫结果。请先核对标签页和常用链接，再重新预览。';
+type TitleRequest = { target: CleanupTarget; tabId?: number; identity?: string; confirm: () => void };
+type KeyPrompt = { feature: Toggle; target: CleanupTarget; task?: Task; returnToMenu?: () => void }
+  | { feature: 'titles'; request: TitleRequest };
+const cleanupUnavailable = '未收到扩展后台的清扫结果。请先核对标签页，再重新预览。';
 export const AiMenu = createContext<{
   organizeUseAi?: boolean; cleanupUseAi?: boolean;
-  toggle: (key: Toggle) => void; start: (task: Task) => void;
-}>({ toggle() {}, start() {} });
+  toggle: (key: Toggle, target: CleanupTarget, returnToMenu: () => void) => void;
+  start: (task: Task, returnToMenu: () => void) => void;
+  requireTitleKey: (request: TitleRequest) => boolean;
+}>({ toggle() {}, start() {}, requireTitleKey: () => false });
 
-export function AiPlanning({ state, settings, toast, children }: {
+export function AiPlanning({ state, settings, setup, toast, children }: {
+  setup?: ReturnType<typeof usePanelSetup>;
   state?: AppState | null; settings: () => void; toast: (text: string) => void; children: React.ReactNode;
 }) {
+  const [prompt, setPrompt] = useState<KeyPrompt>();
+  const hasKey = Boolean(state?.settings.deepseekApiKey?.trim());
+  const requireTitleKey = (request: TitleRequest) => {
+    if (!hasKey) setPrompt({ feature: 'titles', request });
+    return hasKey;
+  };
   const [task, setTask] = useState<Task>();
   const [result, setResult] = useState<Result>();
   const [applying, setApplying] = useState(false);
   const version = useRef(0);
   const close = () => { version.current++; setTask(undefined); setResult(undefined); };
-  const start = async (next: Task, consent?: Result['needsConsent']) => {
-    if (!state?.settings.deepseekApiKey?.trim()) {
+  const start = async (next: Task, consent?: Result['needsConsent'], returnToMenu?: () => void, current = state) => {
+    const missingKey = () => {
+      close();
+      setPrompt({ feature: next.cleanup ? 'cleanupUseAi' : 'organizeUseAi', target: next.target, task: next, returnToMenu });
+    };
+    if (!current?.settings.deepseekApiKey?.trim()) {
       logEvent(next.cleanup ? 'AI 清扫预览' : 'AI 整理预览', next.target.workspaceId === null ? '未分组' : '工作区',
         true, { source: '侧栏', phase: '校验', reason: '未配置密钥' });
-      toast('请先在设置中配置 AI API Key');
-      settings();
-      return;
+      return missingKey();
     }
     const id = ++version.current;
     setTask(next);
@@ -44,7 +61,9 @@ export function AiPlanning({ state, settings, toast, children }: {
         type: next.cleanup ? 'PREVIEW_AI_CLEANUP' : 'PREVIEW_AI_ORGANIZE_WORKSPACE', ...next.target, consent,
         moveToWorkspaces: next.moveToWorkspaces,
       });
-      if (id === version.current) setResult(response?.ok || response?.needsConsent || response?.error
+      if (id !== version.current) return;
+      if (response?.needsApiKey) return missingKey();
+      setResult(response?.ok || response?.needsConsent || response?.error
         ? response : { ok: false, error: '未收到分析结果，请重新打开侧栏再试。' });
     } catch {
       if (id === version.current) setResult({ ok: false, error: '与扩展后台的连接中断，请重新打开侧栏再试。' });
@@ -66,20 +85,73 @@ export function AiPlanning({ state, settings, toast, children }: {
       if (!res?.ok) setResult({ ok: false, error: res?.error || (choices ? cleanupUnavailable : '应用失败，请重新预览') });
       else {
         close();
-        toast(choices ? `已清扫 ${res.closedCount} 个标签页，可撤销` : 'AI 整理完成，可撤销');
+        toast(choices ? `已关闭 ${res.closedCount} 个标签页，可撤销` : 'AI 整理完成，可撤销');
       }
     } catch { setResult({ ok: false, error: choices ? cleanupUnavailable : '请检查页面状态后重新预览' }); }
     finally { setApplying(false); }
   };
-  const toggle = async (key: Toggle) => {
-    if (!state) return;
+  const setMode = async (key: Toggle, enabled: boolean, current = state) => {
+    if (!current) return false;
     try {
-      const res = await sendMessage({ type: 'UPDATE_SETTINGS', settings: { ...state.settings, [key]: !state.settings[key] } });
-      if (!res?.ok) toast('设置未保存，请重试');
-    } catch { toast('设置未保存，请重试'); }
+      const res = await sendMessage({ type: 'UPDATE_SETTINGS', settings: { ...current.settings, [key]: enabled } });
+      if (res?.ok) return true;
+    } catch { /* Report a rejected write and a lost connection the same way. */ }
+    toast('设置未保存，请重试');
+    return false;
   };
-  return <AiMenu.Provider value={{ organizeUseAi: state?.settings.organizeUseAi, cleanupUseAi: state?.settings.cleanupUseAi, toggle, start }}>
+  const toggle = (key: Toggle, target: CleanupTarget, returnToMenu: () => void) => {
+    const enabled = !state?.settings[key];
+    if (enabled && !hasKey) setPrompt({ feature: key, target, returnToMenu });
+    else void setMode(key, enabled);
+  };
+  const useLocalMode = async () => {
+    if (!prompt || prompt.feature === 'titles') return;
+    setPrompt(undefined);
+    if (state?.settings[prompt.feature] && !await setMode(prompt.feature, false)) return;
+    if (prompt.returnToMenu) prompt.returnToMenu();
+    else toast('已切换到本地模式');
+  };
+  const dismiss = () => setPrompt(undefined);
+  const configure = () => {
+    if (!prompt) return;
+    dismiss();
+    if (!setup) return settings();
+    const feature = prompt.feature === 'cleanupUseAi' ? '清扫' : '整理';
+    const label = prompt.feature === 'titles' ? '返回标题精简确认'
+      : prompt.task ? '继续 AI ' + feature + '预览' : '开启 AI ' + feature + '并返回原菜单';
+    void setup(label, async current => {
+      const target = prompt.feature === 'titles' ? prompt.request.target : prompt.target;
+      const workspace = current.workspaces.find(w => w.id === target.workspaceId);
+      if (target.workspaceId === null
+        ? !Object.values(current.tabs).some(t => t.windowId === target.windowId && t.workspaceId === null && !t.virtual)
+        : !workspace) {
+        toast('原分组已不存在，已取消续接');
+        return;
+      }
+      if (prompt.feature === 'titles') {
+        const { tabId, identity, confirm } = prompt.request;
+        if (tabId !== undefined) {
+          const page = current.tabs[tabId];
+          if (!page || pageIdentity(page) !== identity || page.workspaceId !== target.workspaceId) {
+            toast('原网页已变化，已取消续接');
+            return;
+          }
+        }
+        confirm();
+      } else if (prompt.task) {
+        void start({ ...prompt.task, name: workspace?.name ?? prompt.task.name }, undefined, prompt.returnToMenu, current);
+      } else if (await setMode(prompt.feature, true, current)) {
+        prompt.returnToMenu?.();
+      }
+    });
+  };
+  return <AiMenu.Provider value={{ organizeUseAi: state?.settings.organizeUseAi, cleanupUseAi: state?.settings.cleanupUseAi,
+    toggle, start: (next, reopen) => start(next, undefined, reopen), requireTitleKey }}>
     {children}
+    {prompt && (prompt.feature === 'titles'
+      ? <AiKeyDialog feature="标题精简" configure={configure} close={dismiss} />
+      : <AiKeyDialog feature={prompt.feature === 'cleanupUseAi' ? '清扫' : '整理'} configure={configure}
+          close={dismiss} local={useLocalMode} />)}
     {task && (result?.needsConsent || task.cleanup
       ? <PlanningDialog key={version.current} task={task} result={result} close={close} applying={applying}
           proceed={() => start(task, result?.needsConsent)} settings={settings} confirm={choices => apply([], choices)} />
@@ -92,8 +164,6 @@ export function AiPlanning({ state, settings, toast, children }: {
   </AiMenu.Provider>;
 }
 
-const names: Record<AiCleanupAction, string> = { close: '关闭', archive: '归档', later: '稍后阅读' };
-
 function PlanningDialog({ task, result, close, applying, proceed, confirm, settings }: {
   task: Task; result?: Result; close: () => void; applying: boolean; proceed: () => void;
   confirm: (choices: AiSuggestion[]) => void; settings: () => void;
@@ -105,9 +175,8 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
     return () => el.close();
   }, []);
   const [checked, setChecked] = useState<Record<number, boolean>>({});
-  const [actions, setActions] = useState<Record<number, AiCleanupAction>>({});
   const rows = result?.suggestions ?? [];
-  const chosen = rows.filter(row => checked[row.tabId]).map(row => ({ ...row, action: actions[row.tabId] || row.action }));
+  const chosen = rows.filter(row => checked[row.tabId]);
   const tabs = new Map(result?.tabs?.map(t => [t.tabId, t]));
   const consent = result?.needsConsent;
   return <dialog ref={dialog} className="smart-dialog ai-plan-dialog" aria-labelledby="plan-title"
@@ -126,9 +195,9 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
         <button className="ws-dialog-btn-secondary" onClick={() => { close(); settings(); }}>查看设置</button>
       </div> : !result ? <p role="status">正在分析可清扫的页面…</p> : result.error ? <p className="smart-dialog-error" role="alert">{result.error}</p> :
       <>
-        <p className="ai-plan-hint">{task.name} · {rows.length ? '归档和稍后阅读会先保存到同名常用链接，再关闭所选页面。' : '没有需要清扫的页面。'}
+        <p className="ai-plan-hint">{task.name} · {rows.length ? '勾选要关闭的页面。' : '没有需要清扫的页面。'}
           {!!result.protectedCount && ` 已保护 ${result.protectedCount} 页。`}</p>
-        {rows.map(({ tabId, action, reason }) => {
+        {rows.map(({ tabId, reason }) => {
           const tab = tabs.get(tabId);
           if (!tab) return null;
           return <div className="ai-choice" key={tabId}>
@@ -136,11 +205,6 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
               onChange={e => setChecked({ ...checked, [tabId]: e.target.checked })} />
               <TabFavicon pageUrl={tab.url} src={tab.favIconUrl} size={14} />
               <span title={tab.title || tab.url}>{tab.title || tab.url}</span></label>
-            <select aria-label={`处理方式 · ${tab.title}`} disabled={applying}
-              value={actions[tabId] || action} onChange={e => setActions({ ...actions, [tabId]: e.target.value as AiCleanupAction })}>
-              {Object.entries(names).map(([key, name]) => <option key={key} value={key}
-                disabled={key !== 'close' && !/^https?:/.test(tab.url)}>{name}</option>)}
-            </select>
             <small>{reason}</small>
           </div>;
         })}
@@ -150,7 +214,7 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
       <button className="ws-dialog-btn-ghost" disabled={applying} onClick={close}>取消</button>
       {consent || result?.error ? <button className="smart-dialog-button" onClick={proceed}>{consent ? '同意并分析' : '重新预览'}</button>
         : <button className="smart-dialog-button" disabled={!chosen.length || applying} onClick={() => confirm(chosen)}>
-          {applying ? '清扫中…' : `关闭所选 (${chosen.length})`}</button>}
+          {applying ? '关闭中…' : `关闭所选 (${chosen.length})`}</button>}
     </div>
   </dialog>;
 }

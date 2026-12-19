@@ -94,7 +94,7 @@ function triage(row: LogRow) {
   if (row.phase === '安全快照') return '本次操作在快照阶段被拦截，请查看之后是否重试或选择跳过。';
   if (row.phase === '模型请求') return '请查看接口状态和重试记录。标题任务暂停后，检查设置再继续。';
   if (row.phase === '解析响应') return '请核对模型返回的格式和有效结果数量。';
-  if (row.action === 'AI 清扫执行' && row.failed) return '请核对链接是否已保存和实际关闭数，重新预览剩余页面。';
+  if (row.action === 'AI 清扫执行' && row.failed) return '请核对实际关闭的标签页数量，重新预览剩余页面。';
   if (row.phase === '核对预览') return '请检查预览后页面、分组或固定状态是否发生变化。';
   if (row.phase === '保存' && row.action.startsWith('AI 标题')) return '请先检查标题缓存和存储空间，再重试保存。';
   if (row.phase === '保存') return '请核对写入阶段、关窗记录和后续保存结果。重启后保存成功不能证明上次修改已写入。';

@@ -1,3 +1,4 @@
+import { AiMenu } from './AiPlanning';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronRight, Sparkles, RotateCcw, RectangleHorizontal,
@@ -196,6 +197,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   useEffect(() => cancelCloseDetails, [cancelCloseDetails]);
   const [editingTitle, setEditingTitle] = useState<{ id: number; identity: string }>();
   const { settings: colors, originRailEnabled, search, titles, titleView, runTitle, counts } = React.useContext(TreeColorContext);
+  const { requireTitleKey } = React.useContext(AiMenu);
   const [colorPickerTabId, setColorPickerTabId] = useState<number | null>(null);
 
   const [selected, setSelected] = useState<number[]>([]);
@@ -906,6 +908,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
           onContextMenu={e => {
             if (!e.currentTarget.contains(e.target as Node) || isEditingTag || editing || isRenaming) return;
             e.preventDefault();
+            if (isMenuOpen) {
+              closeMenu();
+              return;
+            }
             setColorPickerTabId(null);
             setEmojiPickerTabId(null);
             setPopoverAnchor(e.currentTarget);
@@ -1187,9 +1193,16 @@ export const TabTree: React.FC<TabTreeProps> = ({
               {titleRow && runTitle && <>
                 <div className="popover-divider" role="separator" />
                 <button className="popover-item" role="menuitem" onClick={() => {
-                  if (titleRow.custom && !window.confirm('解除自定义标题锁定，并重新生成？')) return;
+                  const generate = () => void runTitle({ kind: 'generate', tabId: node.tabId, identity: titleRow.identity });
+                  const question = titleRow.custom ? '解除自定义标题锁定，并重新生成？' : '继续精简这个网页的标题？';
+                  if (!requireTitleKey({
+                    target: node.workspaceId === null ? { workspaceId: null, windowId: node.windowId } : { workspaceId: node.workspaceId },
+                    tabId: node.tabId, identity: titleRow.identity,
+                    confirm: () => { if (window.confirm(question)) generate(); },
+                  })) { closeMenu(); return; }
+                  if (titleRow.custom && !window.confirm(question)) return;
                   closeMenu();
-                  void runTitle({ kind: 'generate', tabId: node.tabId, identity: titleRow.identity });
+                  generate();
                 }}><Sparkles size={13} />{titleRow.original ? '重新启用 AI 精简' : titleRow.ai || titleRow.custom ? '重新生成标题' : 'AI 精简标题'}</button>
                 <button className="popover-item" role="menuitem" onClick={() => {
                   closeMenu(); setEditingTitle({ id: node.tabId, identity: titleRow.identity });

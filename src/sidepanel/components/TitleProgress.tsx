@@ -20,9 +20,9 @@ export function TitleProgress({ view, run, hasKey, settings, error }: {
   }, [p?.total, p?.done, p?.failed]);
   if (error || view?.error) return <div className="sp-title-progress" role="alert">
     <span>{error || view?.error}</span>
-    <button onClick={() => void run({ kind: view ? 'resume' : 'view' })}>重试</button>
+    {(hasKey || !view?.config.enabled) && <button onClick={() => void run({ kind: view ? 'resume' : 'view' })}>重试</button>}
     {p && p.done < p.total && <button onClick={() => void run({ kind: 'cancel' })}>取消</button>}
-    <button onClick={settings}>设置</button>
+    <button onClick={settings}>{hasKey ? '设置' : '去配置'}</button>
   </div>;
   if (!view || !p) return null;
   if (hasKey && !view.decided) return <div className="sp-title-progress">

@@ -126,6 +126,8 @@ try {
   const menuVisible = () => run(() => !!document.querySelector('.tab-popover[role="menu"]'));
   const more = row(loose) + ' [aria-label="更多操作"]';
   for (const [action, dismiss] of [
+    ['second right-click on same row', () => right(row(loose))],
+    ['right-click inside menu', () => right('.tab-popover [role="menuitem"]')],
     ['outside search input', () => click('.sp-search-input')],
     ['same row', () => click(row(loose) + ' .tab-title')],
     ['same More button', () => click(more)],
@@ -141,6 +143,10 @@ try {
   await until(menuVisible, 'More button opens menu');
   await click(more);
   await until(async () => !await menuVisible(), 'More button toggles menu closed');
+  await click(more);
+  await until(menuVisible, 'More button reopens menu');
+  await right(row(loose));
+  await until(async () => !await menuVisible(), 'right-click dismisses More menu');
   assert.deepEqual(await live(), before);
   console.log('Context menu dismissal and More button toggle passed');
   await right(row(loose));
@@ -189,6 +195,15 @@ try {
   const c = await addPage(loose, 'gamma');
   const openedTabs = await live();
   await delay(350);
+  const menuOn = id => run(sel => document.querySelector(sel + ' [aria-haspopup="menu"]')?.ariaExpanded === 'true', row(id));
+  await right(row(a));
+  await until(() => menuOn(a), 'context menu on real tab');
+  await right(row(b) + ' .tab-title');
+  await until(() => menuOn(b), 'right-click switches to another tab');
+  assert.equal(await menuOn(a), false);
+  await right(row(b));
+  await until(async () => !await menuVisible(), 'second right-click dismisses real tab menu');
+  assert.deepEqual(await live(), openedTabs);
   assert.equal((await state()).tabs[c].parentTabId, loose);
   assert.equal(await run(async id => (await chrome.tabs.get(id)).groupId, c), -1);
   assert.equal(await run(() => document.querySelector('.is-virtual .virtual-count')), null);

@@ -75,7 +75,10 @@ test('site exclusions never reach DeepSeek', async (t) => {
 });
 
 for (const [why, reply, reason] of [
-  ['malformed response', () => Response.json({}), /有效规则/],
+  ['malformed response', () => Response.json({}), /格式/],
+  ['empty plan', () => Response.json({ choices: [{ message: { content: '{"rules":[]}' } }] }), /没有返回规则/],
+  ['truncated', () => Response.json({ choices: [{ finish_reason: 'length' }] }), /截断/],
+  ['filtered', () => Response.json({ choices: [{ finish_reason: 'content_filter' }] }), /过滤/],
   ['HTTP error', () => new Response('hidden', { status: 429 }), /限流/],
   [
     'network error',
@@ -220,4 +223,161 @@ test('hash routes match the issue detail, ignoring query parameters before and a
     assert.ok(!re.test('https://ones.cn/other/#/team/demo/issue/789'));
     assert.doesNotMatch(pattern, /private/);
   }
+});
+
+const localScopes = async (addresses, exclude = []) => {
+  const parse = (s) => new URL(s);
+  const data = { include: addresses.map(parse), exclude: exclude.map(parse) };
+  const { suggestions } = await api.suggest({}, data, '', signal);
+  for (const s of suggestions) {
+    assert.equal(api.validatePattern(s.pattern, data), '');
+    assert.doesNotMatch(s.description + s.detail, /路径段|查询参数|正则|上级目录/);
+  }
+  return suggestions;
+};
+const matches = (s, href) => new RegExp(s.pattern, 'i').test(href);
+
+test('weekly scopes distinguish other issues, the same page, the blog, the site and the exact link', async () => {
+  const host = 'https://www.ruanyifeng.com/';
+  const example = host + 'blog/2026/12/weekly-issue-424.html';
+  const [weekly, page, blog, site, exact] = await localScopes([example]);
+  assert.match(weekly.detail, /第 425 期/);
+  assert.match(page.description, /这一期/);
+  assert.ok(exact.exact);
+  const cases = [
+    [example + '?share=1#top', [true, true, true, true, false]],
+    [host + 'blog/2027/01/weekly-issue-425.html', [true, false, true, true, false]],
+    [host + 'blog/2026/12/other.html', [false, false, true, true, false]],
+    [host + 'about', [false, false, false, true, false]],
+    ['https://elsewhere.test/?next=' + example, [false, false, false, false, false]],
+  ];
+  for (const [address, expected] of cases)
+    assert.deepEqual([weekly, page, blog, site, exact].map((s) => matches(s, address)), expected);
+});
+
+test('numbered series retain their literal prefix, extension, fixed IDs and exclusions on other sites', async () => {
+  const base = 'https://reports.example.test/org/42/';
+  const input = base + 'data.v2_009.pdf';
+  const [first] = await localScopes([input, base + 'data.v2_008.pdf'], [base + 'summary.pdf']);
+  assert.match(first.detail, /data.v2_010.pdf/);
+  assert.ok(matches(first, base + 'data.v2_010.pdf'));
+  assert.ok(!matches(first, base + 'dataXv2_010.pdf'));
+  assert.ok(!matches(first, base + 'data.v2_010.html'));
+  assert.ok(!matches(first, base.replace('42', '43') + 'data.v2_010.pdf'));
+  const [narrow] = await localScopes([input], [base + 'data.v2_010.pdf']);
+  assert.ok(!matches(narrow, base + 'data.v2_010.pdf'));
+});
+
+test('product scope stays within a shop, regular pages stay literal, and home differs from site', async () => {
+  const base = 'https://example.test/';
+  const [products] = await localScopes([base + 'shops/42/products/123']);
+  assert.match(products.description, /商品详情/);
+  assert.ok(matches(products, base + 'shops/42/products/124'));
+  assert.ok(!matches(products, base + 'shops/43/products/124'));
+  assert.ok(!matches(products, base + 'shops/42/products'));
+  const [plain] = await localScopes([base + 'docs/start']);
+  assert.ok(!matches(plain, base + 'docs/end'));
+  const [home, site] = await localScopes([base]);
+  assert.match(home.description, /首页/);
+  assert.ok(!matches(home, base + 'about'));
+  assert.ok(matches(site, base + 'about'));
+});
+
+test('search, sensitive links and hash routes explain scope without storing private values', async () => {
+  const base = 'https://example.test/';
+  const [search] = await localScopes([base + 'search?q=private']);
+  assert.match(search.detail, /关键词/);
+  assert.ok(matches(search, base + 'search?q=other'));
+  const [orders] = await localScopes([base + 'app/#!/orders/123?code=private']);
+  assert.match(orders.description, /订单/);
+  assert.ok(matches(orders, base + 'app/#!/orders/456'));
+  assert.ok(!matches(orders, base + 'app/#!/reports/456'));
+  const secret = await localScopes([base + 'token/123456789123?key=private']);
+  assert.doesNotMatch(JSON.stringify([search, orders, secret]), /private|123456789123/);
+});
+
+test('model captions cannot misrepresent the scope and numbered templates are compiled locally', async (t) => {
+  const include = [new URL('https://example.test/reports/summary-13.html')];
+  const rules = [
+    { parts: ['reports', '{n}'], name: 'wrong', children: false },
+    { parts: [], name: 'site', children: true, description: '只给本页打标签' },
+    { parts: ['reports', '{series}'], name: '报告', children: false, description: '保留相同路径段' },
+  ];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: JSON.stringify({ rules }) } }],
+  }));
+  const { suggestions } = await suggest({ include, exclude: [] });
+  assert.equal(suggestions[0].name, '报告');
+  assert.ok(matches(suggestions[0], 'https://example.test/reports/summary-14.html'));
+  assert.equal(suggestions.find((s) => s.name === 'site').description, '整个网站');
+  assert.doesNotMatch(JSON.stringify(suggestions), /保留相同路径段|只给本页|wrong/);
+});
+
+test('accept the numbered filename returned by DeepSeek for a monthly series', async (t) => {
+  const rules = [{
+    parts: ['blog', '{n}', '{n}', 'weekly-issue-{n}.html'],
+    children: false, name: '阮一峰周刊文章',
+    description: '匹配阮一峰博客中“科技爱好者周刊”的任意一期文章页面',
+  }];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ rules }) } }],
+  }));
+  const host = 'https://www.ruanyifeng.com/blog/';
+  const input = new URL(host + '2026/12/weekly-issue-424.html');
+  const result = await suggest({ include: [input], exclude: [] });
+  assert.equal(result.reason, '');
+  const [weekly] = result.suggestions;
+  assert.equal(weekly.local, false);
+  assert.equal(weekly.name, '阮一峰周刊文章');
+  assert.ok(matches(weekly, host + '2027/01/weekly-issue-425.html'));
+  assert.ok(!matches(weekly, host + '2027/01/other-425.html'));
+});
+
+test('a fixed issue with changing dates keeps a single-page choice alongside the local series', async (t) => {
+  const rules = [{
+    parts: ['blog', '{n}', '{n}', 'weekly-issue-424.html'], children: false, name: '阮一峰周刊文章',
+    description: '匹配阮一峰博客中编号为 424 的周刊文章页面',
+  }];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ rules }) } }],
+  }));
+  const base = 'https://www.ruanyifeng.com/blog/';
+  const input = new URL(base + '2026/12/weekly-issue-424.html');
+  const result = await suggest({ include: [input], exclude: [] });
+  assert.equal(result.reason, '');
+  const [weekly, one] = result.suggestions;
+  assert.equal(weekly.local, true);
+  assert.ok(matches(weekly, base + '2027/01/weekly-issue-425.html'));
+  assert.equal(one.local, false);
+  assert.ok(matches(one, input.href + '?share=1'));
+  assert.ok(!matches(one, base + '2027/01/weekly-issue-424.html'));
+  assert.ok(!matches(one, base + '2026/12/weekly-issue-425.html'));
+  assert.equal(result.suggestions.filter(s => s.description === one.description).length, 1);
+  const requested = await suggest({ include: [input], exclude: [] }, '只要第424期，不限年月');
+  assert.equal(requested.suggestions.length, 1);
+  assert.ok(matches(requested.suggestions[0], base + '2027/01/weekly-issue-424.html'));
+});
+
+test('model numbered filename templates must match the examples literally and respect exclusions', async (t) => {
+  const base = 'https://example.test/reports/';
+  const include = [new URL(base + 'data.v2_009.pdf')];
+  let file;
+  t.mock.method(globalThis, 'fetch', async () => {
+    const rules = [{ parts: ['reports', file], children: false, name: '报表' }];
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ rules }) } }] });
+  });
+  for (file of ['other_{n}.pdf', 'data.v2_{n}.html', '.*_{n}.pdf', 'data.v2_(.+).pdf']) {
+    const rejected = await suggest({ include, exclude: [] });
+    assert.match(rejected.reason, /写法/);
+    assert.ok(rejected.suggestions.every(s => s.local));
+  }
+  file = 'data.v2_{n}.pdf';
+  const { suggestions: [series] } = await suggest({ include, exclude: [] });
+  assert.equal(series.local, false);
+  assert.ok(matches(series, base + 'data.v2_010.pdf'));
+  assert.ok(!matches(series, base + 'dataXv2_010.pdf'));
+  const exclude = [new URL(base + 'data.v2_010.pdf')];
+  const blocked = await suggest({ include, exclude });
+  assert.match(blocked.reason, /排除/);
+  assert.ok(blocked.suggestions.every(s => s.local && !matches(s, exclude[0].href)));
 });

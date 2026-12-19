@@ -53,9 +53,9 @@ This browser stores a receipt number, title excerpt, timestamp, status and rando
 
 ### 可选 AI 标签规则建议 / Optional AI tag rule suggestions
 
-手动点击生成或调整建议时，扩展使用已配置的 DeepSeek API Key 发送选定的示例与排除网址的域名、脱敏路径、参数名、补充要求和所选建议的范围描述。请求可能产生费用。扩展会隐藏查询参数值和可识别的敏感路径片段。域名、路径和要求仍可能含私人信息，请勿填入凭据或机密。命中预览、日常规则匹配及升级转换均在本机完成，不向模型发送其他已打开的网址、网页标题或正文。升级和重置前的标签规则与分组备份仅保留在本机。
+手动点击生成或调整建议时（包括选择「配置 AI 并生成建议」并通过连接测试后），扩展使用已配置的 DeepSeek API Key 发送选定的示例与排除网址的域名、脱敏路径、参数名、补充要求和所选建议的范围描述。请求可能产生费用。扩展会隐藏查询参数值和可识别的敏感路径片段。域名、路径和要求仍可能含私人信息，请勿填入凭据或机密。命中预览、日常规则匹配及升级转换均在本机完成，不向模型发送其他已打开的网址、网页标题或正文。升级和重置前的标签规则与分组备份仅保留在本机。
 
-Generating or refining suggestions uses your DeepSeek key and may incur charges. The request includes example and exclusion hosts, redacted paths, parameter names, your instructions and the selected suggestion's scope. Query values and recognizable sensitive path segments are masked. Hosts, paths and instructions may still reveal private information. Do not enter secrets. Previews, matching, migration and pre-reset rule and group backups are local. Other open URLs, page titles and page contents are not included in this request.
+Generating or refining suggestions, including after a successful connection test when you choose to configure AI and generate suggestions, uses your DeepSeek key and may incur charges. The request includes example and exclusion hosts, redacted paths, parameter names, your instructions and the selected suggestion's scope. Query values and recognizable sensitive path segments are masked. Hosts, paths and instructions may still reveal private information. Do not enter secrets. Previews, matching, migration and pre-reset rule and group backups are local. Other open URLs, page titles and page contents are not included in this request.
 
 ### 可选 DeepSeek AI 整理与清扫 / Optional DeepSeek AI organization and cleanup
 
@@ -63,7 +63,7 @@ Generating or refining suggestions uses your DeepSeek key and may incur charges.
 
 手动请求 AI 分析时，扩展直接通过 HTTPS 向 `api.deepseek.com` 发送标题、去除查询参数的精简站点路径、标签、子树摘要、打开来源关系、最近访问间隔、访问统计、工作区名称和部分待办、分组规则名称、手动分隔线名称。仅在未分组整理开启「移入已有或新建工作区」时，才额外提供同窗口候选工作区名称及每个工作区最多 5 个页面标题。标签页和工作区用本次请求内的临时编号表示。
 
-页面主标题辅助默认开启，最多读取 80 字主标题或描述。深度模式默认选中，可能额外提取并发送每页最多 280 字正文片段。页面摘要可在浏览时预先提取，在本机当前浏览器会话中复用 30 分钟。标准模式不提取或发送正文片段。可以排除域名及其子域名、清除摘要缓存。标题、路径、待办和片段仍可能含私人或业务信息。请先排除敏感网站，确认愿意将其余信息交给 DeepSeek 处理后再使用。归档和稍后阅读会将选中页面的标题与原网址保存在本机常用链接中。
+页面主标题辅助默认开启，最多读取 80 字主标题或描述。深度模式默认选中，可能额外提取并发送每页最多 280 字正文片段。页面摘要可在浏览时预先提取，在本机当前浏览器会话中复用 30 分钟。标准模式不提取或发送正文片段。可以排除域名及其子域名、清除摘要缓存。标题、路径、待办和片段仍可能含私人或业务信息。请先排除敏感网站，确认愿意将其余信息交给 DeepSeek 处理后再使用。AI 清扫只关闭你确认勾选的页面，不会将页面添加到常用链接。
 
 API Key 保存在本机，直接用于 DeepSeek 认证。测试连接仅请求模型列表。使用可能产生费用，DeepSeek 根据其服务条款和隐私政策处理收到的信息。
 
@@ -71,7 +71,7 @@ AI organization and cleanup are off by default. Once you consent and enable eith
 
 Only manual AI analysis sends requests to `api.deepseek.com` over HTTPS. Inputs can include titles, shortened paths without query parameters, labels, child summaries, opener relationships, recency, visit totals, workspace names and selected tasks, rule names and divider names. Organizing ungrouped tabs can include candidate workspaces in the same window and up to five titles per workspace. Tab and workspace IDs are temporary aliases.
 
-Heading assistance is on by default and can include up to 80 characters from a heading or description. Deep mode, selected by default, can also extract and send up to 280 characters of body text per page when needed. Excerpts may be prepared as you browse and reused locally for 30 minutes within a browser session. Standard mode excludes body excerpts. You can exclude sites and their subdomains or clear the local cache. Titles, paths, tasks and snippets can contain sensitive information. Exclude sensitive sites before use. Archive and Read Later store selected titles and original URLs in local quick links.
+Heading assistance is on by default and can include up to 80 characters from a heading or description. Deep mode, selected by default, can also extract and send up to 280 characters of body text per page when needed. Excerpts may be prepared as you browse and reused locally for 30 minutes within a browser session. Standard mode excludes body excerpts. You can exclude sites and their subdomains or clear the local cache. Titles, paths, tasks and snippets can contain sensitive information. Exclude sensitive sites before use. AI cleanup closes only the tabs you select and confirm. It does not add them to quick links.
 
 Your API key is stored locally and authenticates requests directly to DeepSeek. Testing the connection requests only the model list. Usage charges may apply. DeepSeek handles the information under its own terms and privacy policy.
 

@@ -36,6 +36,7 @@ export interface HistoryEntry {
   label: string;
   workspaces: EntityChange<Workspace>[];
   tabs: EntityChange<TabNode>[];
+  // Older cleanup entries may include changes to quick links.
   savedLinks?: EntityChange<PanelWidget>[];
   workspaceOrder?: { before: string[]; after: string[] };
   expansionOrder?: { before: string[]; after: string[] };
@@ -91,12 +92,6 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
       'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned', 'autoTreeColor',
     ], (tab, key) => !!tab.virtual && key === 'title'),
   };
-  if (label === HISTORY_LABELS.EXECUTE_WORKSPACE_CLEANUP) {
-    const links = (state: AppState) => Object.fromEntries((state.widgets ?? [])
-      .filter(w => w.type === 'quickLinks').map(w => [w.id, w]));
-    const diff = diffEntities(links(before), links(after), ['updatedAt']);
-    if (diff.length) entry.savedLinks = diff;
-  }
   if (label === HISTORY_LABELS.UPDATE_UNGROUPED && !equal(before.settings.ungroupedAppearance, after.settings.ungroupedAppearance)) {
     entry.ungroupedAppearance = clone({ before: before.settings.ungroupedAppearance, after: after.settings.ungroupedAppearance });
   }
@@ -109,7 +104,7 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
   const beforeIds = before.workspaces.map(item => item.id);
   const afterIds = after.workspaces.map(item => item.id);
   if (!equal(beforeIds, afterIds)) entry.workspaceOrder = { before: beforeIds, after: afterIds };
-  return entry.workspaces.length || entry.tabs.length || entry.savedLinks?.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder || entry.expansionOrder ? entry : null;
+  return entry.workspaces.length || entry.tabs.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder || entry.expansionOrder ? entry : null;
 }
 
 /** Old close records also captured unrelated asynchronous browser regrouping. */

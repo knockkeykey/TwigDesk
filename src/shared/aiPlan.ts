@@ -82,7 +82,7 @@ export function parseCleanup(data: { suggestions?: unknown }, ids: number[]) {
   const allowed = new Set(ids);
   const suggestions: AiSuggestion[] = [];
   for (const item of data.suggestions) {
-    if (!allowed.has(item?.tabId) || !['close','archive','later'].includes(item.action) ||
+    if (!allowed.has(item?.tabId) || item.action !== 'close' ||
         typeof item.reason !== 'string' || !item.reason.trim()) continue;
     allowed.delete(item.tabId);
     suggestions.push({ tabId: item.tabId, action: item.action, reason: item.reason.trim().slice(0, 90) });

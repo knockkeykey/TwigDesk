@@ -19,12 +19,16 @@ const pageUrl = (name, host = 'plan.test') => `http://${host}:${server.address()
 let browser, panel;
 try {
   browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--no-proxy-server',
-    '--host-resolver-rules=MAP *.test 127.0.0.1, MAP api.deepseek.com ~NOTFOUND']);
+    '--host-resolver-rules=MAP *.test 127.0.0.1, MAP api.deepseek.com ~NOTFOUND, MAP platform.deepseek.com ~NOTFOUND']);
   const options = await browser.page('options.html#ai-organize');
   const worker = await browser.attach(browser.worker.targetId);
   await worker.run(() => {
     globalThis.seen = [];
     globalThis.fetch = async (url, init) => {
+      if (url.endsWith('/models')) {
+        globalThis.connections = (globalThis.connections || 0) + 1;
+        return new Response('{}', { status: init.headers.Authorization === 'Bearer do-not-send' ? 200 : 401 });
+      }
       const body = JSON.parse(init.body);
       if (body.model !== 'deepseek-flash' || body.thinking?.type !== 'disabled') throw new Error('Unexpected request');
       const input = JSON.parse(body.messages[1].content);
@@ -106,7 +110,104 @@ try {
   await settings({ deepseekApiKey: '' });
   const missing = await send('PREVIEW_AI_ORGANIZE_WORKSPACE', { workspaceId: ws });
   assert.ok(!missing.ok && missing.needsApiKey);
-  await settings({ deepseekApiKey: 'do-not-send' });
+  const looseMenu = '[aria-label="智能整理未分组标签"]';
+  const organizeSwitch = menu + ' [aria-label="是否使用 AI"]';
+  const cleanupSwitch = menu + ' [aria-label="清扫是否使用 AI"]';
+  const guide = '.ai-key-dialog[open]';
+  const keyUrl = 'https://platform.deepseek.com/api_keys';
+  const closeTab = targetId => browser.cdp('Target.closeTarget', { targetId });
+  const tabCount = () => options.run(async () => (await chrome.tabs.query({})).length);
+  const countBefore = await tabCount();
+  await openMenu(looseMenu);
+  await click(organizeSwitch);
+  await present(guide);
+  await inspect('key');
+  assert.equal(await tabCount(), countBefore);
+  assert.equal((await state()).settings.organizeUseAi, false);
+  await click(guide + ' .ai-key-actions button:first-child');
+  await openMenu('[aria-label="整理工作区"]');
+  await click(cleanupSwitch);
+  await present(guide);
+  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 280, height: 500, deviceScaleFactor: 1, mobile: false });
+  await panel.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await inspect('key-narrow');
+  assert.ok(await panel.run(() => {
+    const d = document.querySelector('.ai-key-dialog');
+    return d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight;
+  }));
+  await click('.ai-key-local');
+  await present(menu);
+  assert.equal((await state()).settings.cleanupUseAi, false);
+  await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
+  await present('.ws-cleanup-dialog[open]');
+  await click('.ws-cleanup-dialog [aria-label="关闭"]');
+  await panel.cdp('Emulation.setEmulatedMedia', { features: [] });
+  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false });
+  await settings({ deepseekApiKey: '  ', organizeUseAi: true });
+  await openMenu(looseMenu);
+  await click(menu + ' .popover-item');
+  await present(guide);
+  await click('.ai-key-local');
+  await until(async () => !(await state()).settings.organizeUseAi, 'cleared key returns to local mode');
+  await present(menu);
+  await click(organizeSwitch);
+  await present(guide);
+  assert.equal(await panel.run(() => document.querySelector('.deepseek-key-link').href), keyUrl);
+  await click('.deepseek-key-link');
+  const external = await until(async () => (await browser.targets()).find(t => t.url === keyUrl), 'DeepSeek key tab');
+  await closeTab(external.targetId);
+  await panel.cdp('Page.bringToFront');
+  const configure = async () => {
+    await click('.ai-key-configure');
+    const tab = await until(async () => (await browser.targets()).find(t => t.url.endsWith('/options.html#ai-organize')
+      && t.targetId !== options.targetId), 'new AI settings tab');
+    const config = await browser.attach(tab.targetId);
+    await until(() => config.run(() => document.activeElement?.id === 'deepseek-key' &&
+      !!document.querySelector('.ai-setup-return')), 'pending action and key focus');
+    assert.equal(await config.run(() => document.querySelector('#ai-organize .deepseek-key-link').href), keyUrl);
+    return config;
+  };
+  const testConnection = async (config, key = 'do-not-send') => {
+    await config.run(value => {
+      const field = document.querySelector('#deepseek-key');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }, key);
+    assert.ok(!(await state()).settings.deepseekApiKey.trim());
+    await clickElement(config, '.ai-key-controls .btn-secondary');
+  };
+  const returned = async () => {
+    await until(async () => await tabCount() === countBefore && await panel.run(async () =>
+      (await chrome.tabs.getCurrent()).active), 'returned to source without extra tabs');
+  };
+  const abandoned = await configure();
+  if (process.env.TABSPACE_SNAPSHOT_DIR) {
+    await abandoned.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 820, deviceScaleFactor: 1, mobile: false });
+    await writeFile(join(process.env.TABSPACE_SNAPSHOT_DIR, 'ai-return.png'),
+      Buffer.from((await abandoned.cdp('Page.captureScreenshot')).data, 'base64'));
+  }
+  await closeTab(abandoned.targetId);
+  await returned();
+  assert.equal((await calls()).length, 0);
+  console.log('PASS missing key guide, local cleanup, blank key, external link and settings focus without model requests');
+  await openMenu(looseMenu);
+  await click(organizeSwitch);
+  const config = await configure();
+  await testConnection(config, 'invalid');
+  await until(() => config.run(() => !!document.querySelector('.deepseek-test-status.is-err')), 'invalid key');
+  assert.equal((await state()).settings.organizeUseAi, false);
+  await testConnection(config);
+  await returned();
+  await present(menu);
+  await until(async () => (await state()).settings.organizeUseAi, 'verified switch');
+  assert.equal((await state()).settings.cleanupUseAi, false);
+  assert.equal((await calls()).length, 0);
+  await settings({ deepseekApiKey: '' });
+  await click(menu + ' .popover-item');
+  await testConnection(await configure());
+  await returned();
+  await present('.ai-consent');
+  console.log('PASS failed test stays put, successful test enables only the requested switch and restores the menu, organize resumes at consent');
   const inPlace = { sections: [
     { title: '独立调研', tabIds: [3] },
     { title: '需求分析', tabIds: [1,2], parents: { 2: 1 } },
@@ -116,12 +217,6 @@ try {
     { title: 'Reading', tabIds: [2] }, { title: '其他', tabIds: [3] },
   ] };
   await mock(inPlace);
-  await openMenu('[aria-label="智能整理未分组标签"]');
-  await click(menu + ' [aria-label="是否使用 AI"]');
-  await until(async () => (await state()).settings.organizeUseAi, 'toggle on');
-  assert.equal((await state()).settings.cleanupUseAi, false);
-  await click(menu + ' .popover-item');
-  await present('.ai-consent');
   await inspect('consent');
   assert.equal((await calls()).length, 0);
   await click('.ai-plan-dialog .smart-dialog-button');
@@ -250,21 +345,33 @@ try {
   console.log('PASS standard mode, new parent, existing child, undo');
   await mock({ suggestions: [
     { tabId: 8888, action: 'close', reason: 'parent' }, { tabId: excluded, action: 'close', reason: 'blocked' },
-    { tabId: 2, action: 'archive', reason: 'Useful material' }, { tabId: 3, action: 'later', reason: 'Read later' },
+    { tabId: 1, action: 'archive', reason: 'Useful material' }, { tabId: 1, action: 'later', reason: 'Read later' },
+    { tabId: 2, action: 'close', reason: '已完成搜索' }, { tabId: 3, action: 'close', reason: '临时中转页' },
   ] });
   await openMenu('[aria-label="智能整理未分组标签"]');
   await click(menu + ' [aria-label="清扫是否使用 AI"]');
   await until(async () => (await state()).settings.cleanupUseAi, 'cleanup toggle');
+  await settings({ deepseekApiKey: '' });
   await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
+  await testConnection(await configure());
+  await returned();
   await present('.ai-choice');
   await inspect('cleanup');
   assert.deepEqual((await calls()).at(-1).tabs.map(t => t.title), ['Reference','Research','Unknown']);
-  const picked = await panel.run(() => [...document.querySelectorAll('.ai-choice')].map(el => el.textContent));
-  assert.doesNotMatch(picked.join(), /Forbidden|Related/);
+  const widgetsBefore = (await state()).widgets;
+  const preview = await panel.run(() => {
+    const dialog = document.querySelector('.ai-plan-dialog');
+    return { text: dialog.textContent, select: !!dialog.querySelector('select'), disabled: dialog.querySelector('.smart-dialog-button').disabled };
+  });
+  assert.doesNotMatch(preview.text, /Forbidden|Related|Reference|归档|稍后阅读|常用链接/);
+  assert.match(preview.text, /已完成搜索/);
+  assert.equal(preview.select, false);
+  assert.ok(preview.disabled);
   assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice :checked[type=checkbox]').length), 0);
   // Pin a page in Chrome after preview. A failed batch must not save or close the other page.
   const originalIndex = await options.run(async id => (await chrome.tabs.get(id)).index, z);
-  for (const action of ['archive','later']) await click(`.ai-choice:has(option[value="${action}"]:checked) input`);
+  for (const title of ['Research','Unknown']) await click(`.ai-choice:has(span[title="${title}"]) input`);
+  assert.equal(await panel.run(() => document.querySelector('.ai-plan-dialog .smart-dialog-button').textContent), '关闭所选 (2)');
   await options.run(id => chrome.tabs.update(id, { pinned: true }), z);
   await click('.ai-plan-dialog .smart-dialog-button');
   await present('.ai-plan-dialog [role="alert"]');
@@ -275,7 +382,7 @@ try {
   await inspect('cleanup-blocked');
   const unchanged = await state();
   assert.ok(unchanged.tabs[y] && unchanged.tabs[z]);
-  assert.ok(!unchanged.widgets.some(w => w.name === '归档' || w.name === '稍后阅读'));
+  assert.deepEqual(unchanged.widgets, widgetsBefore);
   await options.run(async (id, index) => {
     await chrome.tabs.update(id, { pinned: false });
     await chrome.tabs.move(id, { index });
@@ -284,18 +391,18 @@ try {
   await present('.ai-choice');
   assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice input:checked').length), 0);
   console.log('PASS pinned page explains the rejection in the side panel and re-preview requires a new selection');
-  for (const action of ['archive','later']) await click(`.ai-choice:has(option[value="${action}"]:checked) input`);
+  for (const title of ['Research','Unknown']) await click(`.ai-choice:has(span[title="${title}"]) input`);
+  assert.equal(await panel.run(() => document.querySelector('.ai-plan-dialog .smart-dialog-button').textContent), '关闭所选 (2)');
   await click('.ai-plan-dialog .smart-dialog-button');
-  await until(async () => !(await state()).tabs[y], 'archive');
-  const saved = await state();
-  assert.ok(!saved.tabs[z] && saved.tabs[excluded] && saved.tabs[x]);
-  assert.equal(saved.widgets.find(w => w.name === '归档').links[0].url, pageUrl('Research'));
-  assert.equal(saved.widgets.find(w => w.name === '稍后阅读').links[0].url, pageUrl('Unknown'));
+  await until(async () => !(await state()).tabs[y], 'close selected pages');
+  const cleaned = await state();
+  assert.ok(!cleaned.tabs[z] && cleaned.tabs[excluded] && cleaned.tabs[x] && cleaned.tabs[child]);
+  assert.deepEqual(cleaned.widgets, widgetsBefore);
   await ok('UNDO');
   const restored = await state();
-  assert.ok(Object.values(restored.tabs).some(t => t.url === pageUrl('Research')));
-  assert.ok(!restored.widgets.some(w => w.name === '归档' || w.name === '稍后阅读'));
-  console.log('PASS AI cleanup, protection, archive/read later, reopen and undo');
+  for (const title of ['Research', 'Unknown']) assert.ok(Object.values(restored.tabs).some(t => t.url === pageUrl(title)));
+  assert.deepEqual(restored.widgets, widgetsBefore);
+  console.log('PASS AI cleanup only closes selected pages, protects others, leaves links intact and supports undo');
   const staleId = Object.values(restored.tabs).find(t => t.url === pageUrl('Research')).tabId;
   const changed = await send('EXECUTE_WORKSPACE_CLEANUP', { ...loose, tabIds: [staleId], aiActions: { [staleId]: 'close' }, expectedUrls: { [staleId]: 'changed' } });
   assert.equal(changed.ok, false);
@@ -322,7 +429,7 @@ try {
   assert.deepEqual(arranged.workspaces.find(w => w.id === ws).rootOrder.slice(-2),
     [{ kind: 'divider', id: manual.id }, { kind: 'tab', tabId: pinned }]);
   await ok('UNDO');
-  await mock({ suggestions: [{ tabId: 1, action: 'later', reason: 'Example' }] });
+  await mock({ suggestions: [{ tabId: 1, action: 'close', reason: 'Example' }] });
   const clean = await ok('PREVIEW_AI_CLEANUP', { workspaceId: ws });
   assert.ok(clean.suggestions.length > 0);
   assert.ok(clean.suggestions.every(s => [b,original].includes(s.tabId)));
@@ -387,7 +494,7 @@ try {
   assert.deepEqual(await members(), baseline);
 
   const invalid = await send('EXECUTE_WORKSPACE_CLEANUP', { ...loose, tabIds: [staleId],
-    aiActions: { [staleId]: 'archive' } });
+    aiActions: { [staleId]: 'close' } });
   assert.equal(invalid.ok, false);
   assert.match(invalid.error, /缺少页面网址/);
   const readLogs = () => options.run(async () => {
@@ -433,9 +540,9 @@ try {
   assert.match(blocked.detail, /所选 2.*关闭0/);
   const appliedCleanup = has('AI 清扫执行', '完成');
   const batch = logs.filter(r => r.run === appliedCleanup.run && r.trace === appliedCleanup.trace);
-  assert.match(batch.find(r => r.phase === '收到').detail, /归档 1.*稍后阅读 1/);
-  assert.match(appliedCleanup.detail, /链接已保存.*剩余 0.*关闭2/);
-  assert.ok(batch.some(r => r.phase === '保存链接'));
+  assert.match(batch.find(r => r.phase === '收到').detail, /未分组.*所选 2/);
+  assert.match(appliedCleanup.detail, /所选 2.*剩余 0.*关闭2/);
+  assert.ok(!batch.some(r => r.phase === '保存链接'));
   assert.ok(batch.some(r => r.phase === '关闭标签' && /实际关闭 2\/2/.test(r.detail)));
   console.log('PASS diagnostic stages', stale, blocked, has('AI 清扫预览', '模型请求', /429/));
   assert.doesNotMatch(JSON.stringify(logs), /Useful material|Read later|Reference|Requirement|private123|do-not-send|private-server-detail|plan\.test|Summary of|Renamed|active-topic|completed-private/);
@@ -456,11 +563,11 @@ try {
     };
   });
   const partial = await send('EXECUTE_WORKSPACE_CLEANUP', { ...loose, tabIds: [p,q],
-    expectedUrls: { [p]:pageUrl('PartialA'), [q]:pageUrl('PartialB') }, aiActions:{[p]:'archive',[q]:'later'} });
+    expectedUrls: { [p]:pageUrl('PartialA'), [q]:pageUrl('PartialB') }, aiActions:{[p]:'close',[q]:'close'} });
   assert.ok(!partial.ok && partial.closedCount === 1, JSON.stringify(partial));
   const failure = await until(async () => (await readLogs()).find(r =>
     r.action === 'AI 清扫执行' && r.failed && r.phase === '关闭标签'), 'partial close failure');
-  assert.match(failure.detail, /链接已保存.*所选 2.*剩余 1.*关闭1/);
+  assert.match(failure.detail, /所选 2.*剩余 1.*关闭1/);
   assert.doesNotMatch(JSON.stringify(await readLogs()), /PartialA|PartialB|plan\.test|private-server-detail/);
   console.log('PASS partial cleanup diagnostic', failure);
 } catch (e) {

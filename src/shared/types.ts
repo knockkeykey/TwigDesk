@@ -202,10 +202,9 @@ export interface TagRule {
 
 export type WorkspaceOrganizeMode = 'smart' | 'tag' | 'domain' | 'recent';
 
-export type AiCleanupAction = 'close' | 'archive' | 'later';
 export interface AiSuggestion {
   tabId: number;
-  action: AiCleanupAction;
+  action: 'close';
   reason: string;
 }
 export interface AiOrganizeSection {
@@ -491,7 +490,7 @@ export type RuntimeMessage = (
     } & WorkspaceTarget)
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
   | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
-  | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string>; aiActions?: Record<number, AiCleanupAction> } & CleanupTarget)
+  | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string>; aiActions?: Record<number, 'close'> } & CleanupTarget)
   | { type: 'CLEAR_AI_CONTEXT' }
   | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
   | { type: 'APPLY_AI_UNGROUPED'; windowId: number; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature: string }

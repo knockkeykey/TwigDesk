@@ -1,3 +1,4 @@
+import { usePanelSetup } from '../shared/aiSetup';
 import { completeQuest, type ToolbarQuest } from '../shared/quests';
 import { QuestGuide } from './components/QuestGuide';
 import { QuestShortcut } from './components/QuestShortcut';
@@ -254,6 +255,9 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   };
+
+  const panelSetup = usePanelSetup(showToast);
+  const setup = demoMode || onOpenPage || isMockRuntimeActive() ? undefined : panelSetup;
 
   const triggerLocateEffect = (
     tabId: number,
@@ -580,6 +584,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const isSearching = normalizedQuery.length > 0;
   const { view: titleView, run: runTitle, error: titleError } = useAiTitles(
     Boolean(state) && !staticState && !demoMode && !isMockRuntimeActive());
+  const hasAiKey = Boolean(state?.settings.deepseekApiKey?.trim());
   const titles = useMemo(() => state ? displayTitles(Object.values(state.tabs), titleView) : undefined, [state, titleView]);
   const treeColors = useMemo(() => ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
@@ -1530,7 +1535,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           </div>
         )}
 
-          <AiPlanning state={state} settings={() => openExtensionPage('options.html#ai-organize')} toast={showToast}>
+          <AiPlanning state={state} setup={setup} settings={() => openExtensionPage('options.html#ai-organize')} toast={showToast}>
             <TreeColorContext.Provider value={treeColors}>{cards}</TreeColorContext.Provider>
           </AiPlanning>
         </main>
@@ -1553,8 +1558,11 @@ export const App: React.FC<SidePanelAppProps> = ({
         />
       </div>
 
-      <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={Boolean(state?.settings.deepseekApiKey?.trim())}
-        settings={() => openExtensionPage('options.html#ai-titles')} />
+      <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={hasAiKey}
+        settings={() => {
+          if (!hasAiKey && setup) void setup('返回原网页', () => showToast('AI 已连接'));
+          else openExtensionPage(hasAiKey ? 'options.html#ai-titles' : 'options.html#ai-organize');
+        }} />
       <footer className="sp-footer">
         {!demoMode && state && !staticState && !isMockRuntimeActive() && <QuestShortcut state={state} />}
         {!demoMode && (

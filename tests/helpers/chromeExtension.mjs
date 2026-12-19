@@ -157,7 +157,7 @@ export async function clickElement(page, selector, { button = 'left', modifiers 
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     try {
       await page.cdp('Input.dispatchMouseEvent', { type, ...point, button,
-        buttons: type === 'mousePressed' ? (button === 'middle' ? 4 : 1) : 0, modifiers, clickCount: 1 });
+        buttons: type === 'mousePressed' ? (button === 'middle' ? 4 : button === 'right' ? 2 : 1) : 0, modifiers, clickCount: 1 });
     } catch (error) { throw new Error(`${selector} ${type}: ${error.message}`, { cause: error }); }
   }
 }

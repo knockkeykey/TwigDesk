@@ -1,3 +1,5 @@
+import { AiSetup } from '../shared/aiSetup';
+import { AiKeyDialog } from '../shared/AiKeyDialog';
 import React, { useState } from 'react';
 import {
   BarChart3,
@@ -41,7 +43,18 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
   const [domain, setDomain] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [checked, setChecked] = useState(true);
+  const setup = React.useContext(AiSetup);
+  const [prompt, setPrompt] = useState<'enable' | 'batch' | 'resume'>();
   const [review, setReview] = useState(false);
+  const [confirmBatch, setConfirmBatch] = useState(false);
+  const batch = () => {
+    if (window.confirm('处理所有窗口中约 ' + view?.pending + ' 个待精简网页？可能产生 API 费用。')) void run({ kind: 'batch' });
+  };
+  React.useEffect(() => {
+    if (!confirmBatch || !view || !hasKey) return;
+    setConfirmBatch(false);
+    if (view.config.enabled && view.pending) batch();
+  }, [confirmBatch, view, hasKey]);
   if (!view) return <section className="opt-section" id="ai-titles">
     {error ? <div role="alert">{error} <button className="btn-secondary" onClick={() => void run({ kind: 'view' })}>重试</button></div>
       : '正在读取标题设置…'}
@@ -49,7 +62,16 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
   const { config: c, progress: p, usage, pending } = view;
   const busy = p.total > p.done;
   const save = (patch: Partial<TitleConfig>, confirm = false) => run({ kind: 'settings', config: { ...c, ...patch }, confirm });
-  const consent = !c.enabled && (review || !view.decided);
+  const configure = () => {
+    setPrompt(undefined);
+    setup({ label: prompt === 'enable' ? '返回标题精简确认页' : '返回标题精简', resume: () => {
+      location.hash = 'ai-titles';
+      if (prompt === 'enable') { setChecked(true); setReview(true); }
+      if (prompt === 'batch') setConfirmBatch(true);
+      if (prompt === 'resume') void run({ kind: 'resume' });
+    } });
+  };
+  const consent = hasKey && !c.enabled && (review || !view.decided);
   const limit = c.limit ? Math.max(0, c.limit - usage.charged) : Infinity;
   const count = c.automatic ? Math.min(limit, pending) : 0;
   const addDomain = () => {
@@ -63,6 +85,7 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
       <Wand2 size={16} aria-hidden="true" />
       AI 标题精简
     </h2>
+    {prompt && <AiKeyDialog feature="标题精简" configure={configure} close={() => setPrompt(undefined)} />}
     <div className="opt-card">
       {consent ? <div className="title-consent">
         <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} /> 启用 AI 标题精简</label>
@@ -74,15 +97,18 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
           <span className="title-summary-pill">预计处理 {count} 页</span>
         </div>
         <div className="title-controls">
-          <button className="btn-secondary title-confirm" disabled={!hasKey || !checked}
+          <button className="btn-secondary title-confirm" disabled={!checked}
             onClick={async () => { await flush(); if (await save({ enabled: true }, true)) setReview(false); }}>确认启用</button>
           <button className="btn-secondary" onClick={() => { setReview(false); void run({ kind: 'decline' }); }}>暂不开启</button>
-          {!hasKey && <span className="opt-row-desc">请先在上方填写 AI API Key</span>}
         </div>
       </div> : <Toggle title="启用 AI 标题精简" on={c.enabled}
         icon={<Sparkles size={17} />} tint="indigo"
         detail="关掉后恢复显示原网页标题，之前生成和手改的标题都会留着。"
-        change={() => { if (c.enabled) void save({ enabled: false }); else { setChecked(true); setReview(true); } }} />}
+        change={() => {
+          if (c.enabled) void save({ enabled: false });
+          else if (!hasKey) setPrompt('enable');
+          else { setChecked(true); setReview(true); }
+        }} />}
       <Toggle title="自动精简新打开的网页" on={c.automatic}
         icon={<Wand2 size={17} />} tint="blue"
         detail="新打开的网页会自动起个更短更好认的标题。"
@@ -93,7 +119,8 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
         change={() => void save({ distinguish: !c.distinguish })} />
     </div>
     {(error || view.error) && <div role="alert" className="deepseek-test-status is-err">{error || view.error}
-      <button className="btn-secondary" onClick={() => void run({ kind: 'resume' })}>重试</button></div>}
+      {!hasKey && c.enabled ? <button className="btn-secondary" onClick={configure}>去配置</button>
+        : <button className="btn-secondary" onClick={() => void run({ kind: 'resume' })}>重试</button>}</div>}
     <h3 className="opt-section-title">
       <BarChart3 size={15} aria-hidden="true" />
       使用情况
@@ -114,11 +141,14 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
             {!!p.failed && ' · 上次跳过 ' + p.failed}</div></div>
         <div className="title-controls">
           {busy && <>
-            <button className="btn-secondary" onClick={() => void run({ kind: p.paused ? 'resume' : 'pause' })}>{p.paused ? '继续' : '暂停'}</button>
+            <button className="btn-secondary" onClick={() => p.paused && !hasKey ? setPrompt('resume') : void run({ kind: p.paused ? 'resume' : 'pause' })}>{p.paused ? '继续' : '暂停'}</button>
             <button className="btn-secondary" onClick={() => void run({ kind: 'cancel' })}>取消</button>
           </>}
-          <button className="btn-secondary" disabled={!hasKey || !c.enabled || !pending}
-            onClick={() => { if (window.confirm('处理所有窗口中约 ' + pending + ' 个待精简网页？可能产生 API 费用。')) void run({ kind: 'batch' }); }}>
+          <button className="btn-secondary" disabled={!c.enabled || !pending}
+            onClick={() => {
+              if (!hasKey) setPrompt('batch');
+              else batch();
+            }}>
             <Sparkles size={13} aria-hidden="true" />
             精简全部网页
           </button>

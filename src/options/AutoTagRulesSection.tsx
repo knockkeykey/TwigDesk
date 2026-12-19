@@ -375,6 +375,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
       )}
       {editor && (
         <RuleDialog
+          active={active}
           {...editor}
           tabs={tabs}
           settings={settings}

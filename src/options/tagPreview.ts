@@ -9,12 +9,18 @@ export function putRule(rules: TagRule[], draft: TagRule, before?: string) {
   return list;
 }
 
+export function matchingPages(draft: TagRule, tabs: TabNode[]) {
+  const rules = [{ ...draft, enabled: true }];
+  const dom = new Set([draft.id]);
+  return tabs.filter((t) => evaluateTagRules(t.url, t.title, rules, dom));
+}
+
 export function previewRule(rules: TagRule[], draft: TagRule, tabs: TabNode[], examples: URL[], promote: boolean) {
   const original = rules.find((r) => draft.id === r.id);
   const index = rules.findIndex((r) => draft.id === r.id);
   const prior = index < 0 ? rules : rules.slice(0, index);
   const test = { ...draft, enabled: true };
-  const candidates = tabs.filter((t) => evaluateTagRules(t.url, t.title, [test], new Set([test.id])));
+  const candidates = matchingPages(draft, tabs);
   const hits = new Set(candidates.map((t) => t.autoTag?.ruleId));
   const conflict = prior.find(
     (r) =>

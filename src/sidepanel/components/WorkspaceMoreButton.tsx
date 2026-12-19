@@ -1,3 +1,4 @@
+import { AiMenu } from './AiPlanning';
 import { TreeColorContext } from './TreeColorPicker';
 import React from 'react';
 import { ArrowRightLeft, ListTodo, RectangleHorizontal, MoreHorizontal, Pencil, Sparkles, SeparatorHorizontal, Trash2 } from 'lucide-react';
@@ -14,7 +15,7 @@ interface Props {
   onAddVirtual?: () => void;
   onAddDivider?: () => void;
   onMoveToCurrentWindow?: () => void;
-  titleTarget?: { workspaceId: string | null; windowId?: number };
+  titleTarget?: import('../../shared/types').CleanupTarget;
   todos?: { enabled: boolean; onToggle: () => void };
   onDissolve?: () => void;
 }
@@ -23,6 +24,7 @@ export function WorkspaceMoreButton({
   todos, onAddVirtual, titleTarget, open, setOpen, color, onColor, onRename, onAddDivider, onMoveToCurrentWindow, onDissolve,
 }: Props) {
   const { titleView, runTitle } = React.useContext(TreeColorContext);
+  const { requireTitleKey } = React.useContext(AiMenu);
   const { presence, trigger, menu, run } = useWorkspaceMenu(open, setOpen);
 
   return (
@@ -79,8 +81,11 @@ export function WorkspaceMoreButton({
           )}
           {titleTarget && titleView?.config.enabled && runTitle && (
             <button className="popover-item" onClick={() => run(() => {
-              if (window.confirm('只精简当前分组中尚未处理的网页。可能产生 API 费用，继续吗？'))
-                void runTitle({ kind: 'batch', ...titleTarget });
+              const confirm = () => {
+                if (window.confirm('只精简当前分组中尚未处理的网页。可能产生 API 费用，继续吗？'))
+                  void runTitle({ kind: 'batch', ...titleTarget });
+              };
+              if (requireTitleKey({ target: titleTarget, confirm })) confirm();
             })}><Sparkles size={13} />AI 精简全部标题</button>
           )}
           {onMoveToCurrentWindow && (

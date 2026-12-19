@@ -1218,6 +1218,14 @@
   background: var(--bg-surface-hover);
 }
 
+.ai-setup-return {
+  padding-block: 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: color-mix(in srgb, var(--accent-system) 6%, var(--bg-surface));
+}
+.ai-setup-return button { flex-shrink: 0; }
+
 .ai-test-row {
   padding-top: 10px;
   padding-bottom: 10px;
