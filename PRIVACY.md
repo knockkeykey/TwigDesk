@@ -1,6 +1,6 @@
 # TwigDesk 隐私政策 / Privacy Policy
 
-最后更新 / Last updated: 2026-12-18
+最后更新 / Last updated: 2026-12-19
 
 ## 1. 用途 / Purpose
 
@@ -29,13 +29,23 @@ When frequent-site tagging reminders are enabled, domain names, visit times need
 
 ## 3. 存储、传输与分享 / Storage, transmission, and sharing
 
-扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TwigDesk 不含统计追踪或广告 SDK，不出售数据，也不用于广告定向。除你主动提交的反馈和可选的 DeepSeek 功能外，工作区数据和网页文字仅在本机处理。
+扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TwigDesk 不含广告 SDK，不出售数据，也不用于广告定向。除下文说明的匿名使用统计、你主动提交的反馈和可选的 AI 功能外，工作区数据和网页文字仅在本机处理。
 
 点击链接、打开或恢复标签页时，Chrome 会按你的操作访问对应网站；网站自身的数据处理受其隐私政策约束。显示站点图标使用 Chrome 提供的 favicon 接口。
 
-Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TwigDesk does not use analytics tracking or advertising SDKs, sell data or use it for ad targeting. Workspace data and inspected page text are processed locally except for feedback you submit and the optional DeepSeek features described below.
+Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TwigDesk does not include advertising SDKs, sell data, or use it for ad targeting. Workspace data and inspected page text are processed locally except for the anonymous usage analytics described below, feedback you submit, and optional AI features.
 
 Opening links or restoring tabs causes Chrome to visit the corresponding websites at your direction. Those websites have their own privacy practices. Site icons use Chrome's favicon API.
+
+### 匿名使用统计 / Anonymous usage analytics
+
+仅从 Chrome 应用商店正常安装的 TwigDesk 官方正式版默认开启匿名使用统计。本地加载、侧载、其他扩展 ID 或无法验证来源的版本不记录或发送使用统计，并在初始化时清理历史待发队列及安装编号。正式版可在「设置 → 常规 → 隐私与匿名统计」中随时关闭。关闭后会立即停止记录新事件并清空本机尚未发送的事件队列。
+
+开启状态下，扩展会使用本机生成的随机匿名安装编号（卸载扩展后重置），将扩展版本、安装渠道（商店版）、操作系统类型、浏览器类型、界面语言、功能事件名称和发生时间、操作入口、部分设置开关、任务进度、AI 服务类型、操作结果、失败阶段、整理时的分组数和新增工作区数，以及工作区、标签和恢复数量所在的区间批量发送至 Cloudflare Workers 代理，经服务端格式校验与敏感字段拦截后转发至 PostHog 用于产品功能改进与版本留存分析。Cloudflare Workers 仅使用请求 IP 进行防滥用限流，转发至 PostHog 时不附带用户 IP 且禁用 GeoIP 定位。统计数据绝不包含网址、网页标题、工作区名称、待办正文、搜索词、暂存图片或 API Key。匿名安装编号与事件队列单独保存在本机，不随工作区备份导出。队列最多保留 100 条，下次处理时会丢弃超过 7 天的事件。关闭统计不会撤回已发出的请求或删除安装编号。
+
+Anonymous usage analytics are enabled by default only for normal installations of the official TwigDesk release from the Chrome Web Store. Unpacked, sideloaded, other extension IDs and installations with unverified origin do not record or send usage analytics. They clear any existing analytics queue and installation ID at initialization. On the official release, you can turn analytics off at any time under **Settings → General → Privacy & anonymous analytics**. Turning this off immediately stops recording new events and clears any queued unsent events on your device.
+
+When enabled, the extension uses a randomly generated per-install anonymous ID (reset upon uninstall) to send batched product events containing extension version, release channel (store), OS family, browser family, UI locale, event names and timestamps, entry points, selected preference flags, task progress, AI provider type, operation outcomes, failure stages, counts of groups and workspaces created during organization, and bucketed workspace, tab and recovery counts to our Cloudflare Workers proxy, which validates and strips sensitive patterns before forwarding to PostHog for product improvement and retention analysis. Cloudflare Workers uses request IP addresses solely for rate limiting and strips IP addresses / disables GeoIP before forwarding to PostHog. Analytics never collect URLs, page titles, workspace names, to-do text, search queries, staged images, or API keys. The anonymous ID and event queue are stored separately on your device and excluded from workspace backups. The queue holds up to 100 events and drops events older than seven days when next processed. Turning off analytics does not recall requests already sent or delete the installation ID.
 
 ### 反馈与诊断 / Feedback and diagnostics
 
@@ -110,9 +120,9 @@ Backups you explicitly export are unencrypted JSON files that may contain URLs, 
 
 ## 6. 有限使用承诺 / Limited Use
 
-TwigDesk 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能，不用于广告、出售或与用途无关的分析；开发者仅可查看你主动提交的反馈内容。
+TwigDesk 对通过 Chrome 扩展 API 获得的信息的使用遵守 Chrome Web Store User Data Policy，包括 Limited Use 要求。这些信息仅用于上述用户可见功能及去标识化的产品体验改进统计，不用于广告、出售或跨站追踪。
 
-TwigDesk's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features described above, not for advertising, sale, or unrelated analysis. The developer can review only what you submit through feedback.
+TwigDesk's use of information received through Chrome extension APIs adheres to the Chrome Web Store User Data Policy, including the Limited Use requirements. Information is used only for the user-facing features and de-identified product improvement analytics described above, not for advertising, sale, or cross-site tracking.
 
 ## 7. 联系方式 / Contact
 
