@@ -26,7 +26,7 @@
       state.tabs = Object.fromEntries([1, 2, 3].map(tabId => [tabId, { ...tab, tabId,
         workspaceId: tabId === 3 ? null : tabId === 1 ? 'a' : 'b', windowId: 1,
         parentTabId: null, title: `标签 ${tabId}`, order: tabId, active: tabId === 1,
-        audible: false, manualTag: null, autoTag: null, positionPinned: false }]));
+        audible: false, manualTag: null, autoTag: null }]));
       state.windows = [{ windowId: 1, order: 0 }];
       window.chrome = { windows: { getCurrent: async () => ({ id: 1, incognito: false }) } };
       const controller = createDemoRuntime(state);

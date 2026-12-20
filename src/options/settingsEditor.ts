@@ -10,7 +10,7 @@ export class SettingsEditor {
 
   constructor(
     initial: Settings,
-    private write: (settings: Settings) => Promise<void>,
+    private write: (settings: Settings, preserveAnalytics: boolean) => Promise<void>,
     private publish: (settings: Settings) => void,
     private notify: (message: string) => void,
   ) {
@@ -34,7 +34,7 @@ export class SettingsEditor {
     this.current = snapshot;
     this.publish(snapshot);
     this.pending = this.pending.then(async () => {
-      await this.write(snapshot);
+      await this.write(snapshot, snapshot.analyticsEnabled === this.confirmed.analyticsEnabled);
       this.confirmed = snapshot;
       if (revision === this.revision) this.notify('设置已保存');
     }).catch(() => {

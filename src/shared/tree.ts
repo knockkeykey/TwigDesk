@@ -58,10 +58,24 @@ export function insertTabInRootOrder(
     (e) => !(e.kind === 'tab' && e.tabId === tabId)
   );
   const targetIdx = order.findIndex((e) => e.kind === 'tab' && e.tabId === referenceTabId);
-  const insertIdx =
+  // Without a reference, insert at the selected edge, including any dividers.
+  const insertIdx = referenceTabId === null && position === 'before' ? 0 :
     targetIdx === -1 ? order.length : position === 'before' ? targetIdx : targetIdx + 1;
   order.splice(insertIdx, 0, { kind: 'tab', tabId });
   ws.rootOrder = order;
+}
+
+/** The same edge applies to every workspace, including the window's ungrouped tree. */
+export function placeNewWorkspaceTab(
+  tabs: Record<number, TabNode>, ws: Workspace | undefined, node: TabNode, first: boolean
+): void {
+  if (ws) {
+    insertTabInRootOrder(tabs, ws, node.tabId, null, first ? 'before' : 'after');
+  } else {
+    // Ungrouped dividers travel with their roots. Saved positions may exceed live Chrome indices.
+    const order = newSiblingOrder(tabs, node, first);
+    node.order = first ? order : Math.max(node.order, order);
+  }
 }
 
 /** A sibling or copy keeps its parent even when appended to the end of that level. */

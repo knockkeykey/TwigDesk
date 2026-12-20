@@ -14,7 +14,7 @@ try {
   await vite.listen();
   browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile);
   const options = await browser.page('options.html');
-  await until(() => options.run(() => !!document.querySelector('#ai-titles input[type=checkbox]')), 'title settings ready');
+  await until(() => options.run(() => !!document.querySelector('#ai-titles [role=switch], #ai-titles input[type=checkbox]')), 'title settings ready');
   assert.equal(await options.run(() => document.querySelectorAll('#ai-titles .title-source-group [aria-checked=true]').length), 10);
   assert.equal(await options.run(() => document.querySelector('[aria-label="智能精简网页标题"]')), null);
   const url = vite.resolvedUrls.local[0] + 'tests/fixtures/treeLayout.html';
@@ -32,7 +32,7 @@ try {
   const originalUrl = 'https://www.github.com/Ciao1019/ArcMD?q=%E6%B5%8B%E8%AF%95&next=a%2Fb#part';
   await run(url => {
     treeReview.updateNode(100, { autoTreeColor: 'green' });
-    treeReview.updateNode(101, { discarded: true, positionPinned: true });
+    treeReview.updateNode(101, { discarded: true });
     treeReview.updateNode(108, { title: 'Ciao1019/ArcMD: Proof that native apps can be fast · GitHub',
       url, windowId: 1, tagEmoji: 'fire' });
   }, originalUrl);
@@ -77,7 +77,7 @@ try {
     assert.ok(await run(() => {
       const row = document.querySelector('#tab-row-101');
       const buttons = row.querySelector('.tab-hover-actions-inner').getBoundingClientRect();
-      return [...row.querySelectorAll('.tab-position-pin, .tab-window-badge')].every(badge =>
+      return [...row.querySelectorAll('.tab-window-badge')].every(badge =>
         badge.getBoundingClientRect().right <= buttons.left);
     }), 'status badges stay to the left of actions');
     if (width === 420) {

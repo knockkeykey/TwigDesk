@@ -205,7 +205,6 @@ try {
   await ok('SET_TAB_TAG', { tabId: child, tag: marker });
   const loose = await createTab('loose', null);
   await ok('SET_TAB_TAG', { tabId: loose, tag: { label: 'Ungrouped', tone: 'deep' } });
-  await ok('SET_TAB_POSITION_PINNED', { tabId: loose, pinned: true });
 
   const begin = `#tab-row-${root} .tab-title`;
   const destination = `#ws-card-${target.id} .ws-header`;
@@ -246,7 +245,6 @@ try {
   assert.equal(wsById(await disk(), target.id).stashedImages[0].id, imageId);
   assert.deepEqual(await imageBytes(imageId), image);
   await ok('UPDATE_WORKSPACE', { workspaceId: target.id, patch: { activeTab: 'tree' } });
-  await ok('SET_TAB_POSITION_PINNED', { tabId: root, pinned: true });
   const secondWindowId = await panel.run(address => chrome.windows.create({ url: address, focused: false }).then(win => win.id),
     url('second-window'));
   const { workspace: other } = await ok('CREATE_WORKSPACE', { name: 'Other window', windowId: secondWindowId });
@@ -338,7 +336,6 @@ try {
   }
   const after = await verifyTree(target.id, divider.id, ['anchor', 'root', 'child']);
   assert.notEqual(after.root.tabId, root);
-  assert.equal(after.root.positionPinned, true);
   const restarted = await disk();
   assert.deepEqual(after.workspace.todos.map(item => [item.title, item.completed]), [['Updated task', true]]);
   assert.equal(after.workspace.stashedImages[0].id, imageId);
@@ -360,7 +357,6 @@ try {
     assert.equal(old.todos[0].title, 'Updated task');
     assert.equal(snapshot.data.tabs[child].parentTabId, root);
     assert.deepEqual(snapshot.data.tabs[child].manualTag, marker);
-    assert.equal(snapshot.data.tabs[root].positionPinned, true);
     console.log('PASS previous build data, settings migration, snapshot and original image retained');
   }
 
@@ -368,7 +364,6 @@ try {
     const recovered = await disk();
     assert.equal(nodeAt(recovered, url('other-anchor')).length, 1);
     assert.deepEqual(nodeAt(recovered, url('loose')).map(tab =>
-      [tab.manualTag.label, Boolean(tab.positionPinned), tab.workspaceId]).sort(),
     [['Other window tag', false, null], ['Ungrouped', true, null]]);
     assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0);
     console.log('PASS relaunch without native session restore: TwigDesk automatically reconstructs workspaces and ungrouped tabs');
@@ -386,12 +381,9 @@ try {
       : looseAfter.find(tab => tab.windowId === wsById(restarted, other.id).windowId);
     if (usedRecoveryFallback) {
       // With one startup window, both records can be restored in that window.
-      assert.deepEqual(looseAfter.map(tab => [tab.workspaceId, Boolean(tab.positionPinned), tab.manualTag.label]).sort(),
         [[null, false, 'Other window tag'], [null, true, 'Ungrouped']].sort());
     } else {
-      assert.deepEqual([originalLoose.workspaceId, originalLoose.positionPinned, originalLoose.manualTag.label],
         [null, true, 'Ungrouped']);
-      assert.deepEqual([secondLoose.workspaceId, Boolean(secondLoose.positionPinned), secondLoose.manualTag.label],
         [null, false, 'Other window tag']);
     }
     console.log('PASS full Chrome relaunch preserves native groups, divider slots, pins, tags and ancillary data');
@@ -420,9 +412,6 @@ try {
     assert.equal((await disk()).tabs[after.child.tabId].manualTag.label, 'Saved on retry');
     console.log('PASS failed Chrome storage write is visible on both pages and retries durably from settings');
 
-    const protectedDelete = await send('DELETE_WORKSPACE', { workspaceId: target.id, closeTabs: true });
-    assert.equal(protectedDelete.ok, false);
-    assert.match(protectedDelete.error, /固定/);
     await panel.run(windowId => chrome.tabs.create({
       windowId, url: chrome.runtime.getURL('sidepanel.html?control'), active: true,
     }), secondLoose.windowId);
@@ -450,7 +439,6 @@ try {
     assert.equal(backup.current.archives, undefined);
     const savedTabs = Object.values(backup.history.snapshots.find(s => s.id === point.id).data.tabs).filter(tab => tab.workspaceId === target.id);
     assert.equal(savedTabs.length, 3);
-    assert.equal(savedTabs.filter(tab => tab.positionPinned).length, 1);
     await browser.close();
     browser = undefined;
 
@@ -488,7 +476,6 @@ try {
     const restoredChild = nodeAt(restoredState, url('child'))[0];
     assert.equal(restoredChild.parentTabId, restoredRoot.tabId);
     assert.equal(restoredChild.manualTag.label, 'Saved on retry');
-    assert.equal(restoredRoot.positionPinned, true);
     assert.equal(restoredWorkspace.dividers[0].label, 'Validated divider');
     assert.equal(restoredWorkspace.rootOrder[1].kind, 'divider');
     assert.deepEqual(restoredWorkspace.todos.map(item => [item.title, item.completed]), [['Updated task', true]]);

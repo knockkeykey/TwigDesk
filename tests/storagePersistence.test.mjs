@@ -66,6 +66,22 @@ test('old panel layouts keep ungrouped last; empty ungrouped retains a saved mid
   ]);
 });
 
+test('retired position-lock metadata is removed when loading saved tabs', async () => {
+  const saved = {
+    workspaces: [{ id: 'w', todos: [], dividers: [], rootOrder: [], recoveryTabs: [{ tabId: -1, positionPinned: true }] }],
+    tabs: { 1: { tabId: 1, positionPinned: true } },
+    ungroupedRecoveryTabs: [{ tabId: -2, positionPinned: true }],
+  };
+  const context = vm.createContext({ URL, chrome: { storage: { local: {
+    get: async () => ({ tabspace_state_v1: saved }),
+  } } } });
+  vm.runInContext(outputFiles[0].text, context);
+  const state = await context.storage.loadAppState();
+  assert.equal('positionPinned' in state.tabs[1], false);
+  assert.equal('positionPinned' in state.workspaces[0].recoveryTabs[0], false);
+  assert.equal('positionPinned' in state.ungroupedRecoveryTabs[0], false);
+});
+
 test('toolbar migration preserves explicit empty layouts and filters stale or duplicate actions', () => {
   const context = vm.createContext({ URL });
   vm.runInContext(outputFiles[0].text, context);
@@ -129,28 +145,60 @@ test('workspace expansion settings default to three and only accept positive int
   vm.runInContext(outputFiles[0].text, context);
   const { createDefaultSettings, migrateSettings } = context.storage;
   assert.equal(createDefaultSettings().maxExpandedWorkspaces, 3);
+  assert.equal(createDefaultSettings().maxExpandedTrees, 3);
   assert.equal(migrateSettings({}).limitExpandedWorkspaces, true);
+  assert.equal(migrateSettings({}).limitExpandedTrees, true);
   for (const value of [null, -1, 0, 1.5, '2', Infinity, NaN]) {
     assert.equal(migrateSettings({ maxExpandedWorkspaces: value }).maxExpandedWorkspaces, 3);
+    assert.equal(migrateSettings({ maxExpandedTrees: value }).maxExpandedTrees, 3);
   }
-  const saved = migrateSettings({ limitExpandedWorkspaces: false, maxExpandedWorkspaces: 12 });
+  const saved = migrateSettings({ limitExpandedWorkspaces: false, maxExpandedWorkspaces: 12,
+    limitExpandedTrees: false, maxExpandedTrees: 12 });
   assert.equal(saved.limitExpandedWorkspaces, false);
   assert.equal(saved.maxExpandedWorkspaces, 12);
+  assert.equal(saved.limitExpandedTrees, false);
+  assert.equal(saved.maxExpandedTrees, 12);
 });
 
-test('migrating old or malformed settings cannot opt the user into AI cleanup or organization', () => {
+test('AI feature switches default to true, preserve explicit false, and sanitize malformed values', () => {
   const context = vm.createContext({ URL });
   vm.runInContext(outputFiles[0].text, context);
-  const { migrateSettings } = context.storage;
-  for (const value of [undefined, 'true', 1, {}, false]) {
-    const settings = migrateSettings({ cleanupUseAi: value, organizeUseAi: value, deepseekApiKey: 1 });
-    assert.equal(settings.cleanupUseAi, false);
-    assert.equal(settings.organizeUseAi, false);
+  const { createDefaultSettings, migrateSettings } = context.storage;
+  const aiSwitchKeys = [
+    'organizeUseAi',
+    'aiOrganizeVirtualFolder',
+    'cleanupUseAi',
+    'aiAutoNameVirtualTab',
+    'aiSemanticSearch',
+  ];
+  const defaults = createDefaultSettings();
+  for (const key of aiSwitchKeys) {
+    assert.equal(defaults[key], true);
+  }
+  for (const value of [undefined, 'true', 1, {}]) {
+    const settings = migrateSettings({
+      cleanupUseAi: value,
+      organizeUseAi: value,
+      aiAutoNameVirtualTab: value,
+      aiOrganizeVirtualFolder: value,
+      aiSemanticSearch: value,
+      deepseekApiKey: 1,
+    });
+    for (const key of aiSwitchKeys) {
+      assert.equal(settings[key], true);
+    }
     assert.equal(settings.deepseekApiKey, '');
   }
-  const saved = migrateSettings({ cleanupUseAi: true, aiReading: 'standard', aiExcludedSites: 'private.test' });
-  assert.equal(saved.cleanupUseAi, true);
-  assert.equal(saved.organizeUseAi, false);
+  const disabled = migrateSettings(Object.fromEntries(aiSwitchKeys.map((key) => [key, false])));
+  for (const key of aiSwitchKeys) {
+    assert.equal(disabled[key], false);
+  }
+  const saved = migrateSettings({ cleanupUseAi: false, aiReading: 'standard', aiExcludedSites: 'private.test' });
+  assert.equal(saved.cleanupUseAi, false);
+  assert.equal(saved.organizeUseAi, true);
+  assert.equal(saved.aiAutoNameVirtualTab, true);
+  assert.equal(saved.aiOrganizeVirtualFolder, true);
+  assert.equal(saved.aiSemanticSearch, true);
   assert.equal(saved.aiReading, 'standard');
   assert.equal(saved.aiExcludedSites, 'private.test');
 });

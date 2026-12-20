@@ -15,7 +15,7 @@ const actions: Partial<Record<RuntimeMessage['type'], string>> = {
   SEDENTARY_ACTION: '久坐提醒', QUICK_LINK_ADD: '添加收藏', QUICK_LINK_UPDATE: '修改收藏',
   QUICK_LINK_DELETE: '删除收藏', QUICK_LINK_REORDER: '收藏排序', QUICK_LINK_IMPORT: '导入收藏',
   OPEN_QUICK_LINK: '打开收藏', ACTIVATE_TAB: '激活标签', SET_TABS_MUTED: '设置静音',
-  RETURN_TO_RECENT_TAB: '返回最近标签', SET_TAB_POSITION_PINNED: '设置标签固定',
+  RETURN_TO_RECENT_TAB: '返回最近标签',
   PREVIEW_WORKSPACE_CLEANUP: '预览清理',
   TEST_DEEPSEEK_CONNECTION: '测试 AI 连接', PREVIEW_SMART_ORGANIZE: '预览智能整理',
   LOCATE_ACTIVE_TAB: '定位当前标签',

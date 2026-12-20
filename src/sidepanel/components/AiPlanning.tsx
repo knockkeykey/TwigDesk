@@ -1,4 +1,6 @@
+import { trackUiEvent } from '../../shared/analytics';
 import type { usePanelSetup } from '../../shared/aiSetup';
+import { isAiConfigured } from '../../shared/aiClient';
 import { pageIdentity } from '../../shared/tabTitles';
 import type { AiLayout } from '../../shared/aiPlan';
 import React, { createContext, useEffect, useRef, useState } from 'react';
@@ -11,6 +13,12 @@ import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabFavicon } from '../../shared/TabFavicon';
 
 type Task = { target: CleanupTarget; name: string; cleanup: boolean; moveToWorkspaces?: boolean };
+function planAction(task: Task, action: 'start' | 'cancel' | 'retry' | 'consent' | 'regenerate' | 'scope' | 'confirm', adjusted?: boolean) {
+  trackUiEvent('ai_plan_action', {
+    feature: task.cleanup ? 'cleanup' : 'organize', target: task.target.workspaceId === null ? 'ungrouped' : 'workspace',
+    move_to_workspaces: !!task.moveToWorkspaces, action, adjusted,
+  });
+}
 type Result = {
   ok: boolean; error?: string; needsApiKey?: boolean; needsConsent?: 'standard' | 'deep';
   layout?: AiLayout; sections?: AiOrganizeSection[]; targets?: Pick<Workspace, 'id' | 'name'>[];
@@ -18,24 +26,31 @@ type Result = {
 };
 type Toggle = 'organizeUseAi' | 'cleanupUseAi';
 type TitleRequest = { target: CleanupTarget; tabId?: number; identity?: string; confirm: () => void };
+type VirtualNameRequest = { target: CleanupTarget; tabId: number; confirm: () => void };
 type KeyPrompt = { feature: Toggle; target: CleanupTarget; task?: Task; returnToMenu?: () => void }
-  | { feature: 'titles'; request: TitleRequest };
+  | { feature: 'titles'; request: TitleRequest }
+  | { feature: 'virtualName'; request: VirtualNameRequest };
 const cleanupUnavailable = '未收到扩展后台的清扫结果。请先核对标签页，再重新预览。';
 export const AiMenu = createContext<{
   organizeUseAi?: boolean; cleanupUseAi?: boolean;
   toggle: (key: Toggle, target: CleanupTarget, returnToMenu: () => void) => void;
   start: (task: Task, returnToMenu: () => void) => void;
   requireTitleKey: (request: TitleRequest) => boolean;
-}>({ toggle() {}, start() {}, requireTitleKey: () => false });
+  requireVirtualNameKey: (request: VirtualNameRequest) => boolean;
+}>({ toggle() {}, start() {}, requireTitleKey: () => false, requireVirtualNameKey: () => false });
 
 export function AiPlanning({ state, settings, setup, toast, children }: {
   setup?: ReturnType<typeof usePanelSetup>;
   state?: AppState | null; settings: () => void; toast: (text: string) => void; children: React.ReactNode;
 }) {
   const [prompt, setPrompt] = useState<KeyPrompt>();
-  const hasKey = Boolean(state?.settings.deepseekApiKey?.trim());
+  const hasKey = isAiConfigured(state?.settings);
   const requireTitleKey = (request: TitleRequest) => {
     if (!hasKey) setPrompt({ feature: 'titles', request });
+    return hasKey;
+  };
+  const requireVirtualNameKey = (request: VirtualNameRequest) => {
+    if (!hasKey) setPrompt({ feature: 'virtualName', request });
     return hasKey;
   };
   const [task, setTask] = useState<Task>();
@@ -43,14 +58,15 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   const [applying, setApplying] = useState(false);
   const version = useRef(0);
   const close = () => { version.current++; setTask(undefined); setResult(undefined); };
+  const cancel = () => { if (task) planAction(task, 'cancel'); close(); };
   const start = async (next: Task, consent?: Result['needsConsent'], returnToMenu?: () => void, current = state) => {
     const missingKey = () => {
       close();
       setPrompt({ feature: next.cleanup ? 'cleanupUseAi' : 'organizeUseAi', target: next.target, task: next, returnToMenu });
     };
-    if (!current?.settings.deepseekApiKey?.trim()) {
+    if (!isAiConfigured(current?.settings)) {
       logEvent(next.cleanup ? 'AI 清扫预览' : 'AI 整理预览', next.target.workspaceId === null ? '未分组' : '工作区',
-        true, { source: '侧栏', phase: '校验', reason: '未配置密钥' });
+        true, { source: '侧栏', phase: '校验', reason: '未配置 AI 服务' });
       return missingKey();
     }
     const id = ++version.current;
@@ -69,8 +85,9 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
       if (id === version.current) setResult({ ok: false, error: '与扩展后台的连接中断，请重新打开侧栏再试。' });
     }
   };
-  const apply = async (sections: AiOrganizeSection[], choices?: AiSuggestion[]) => {
+  const apply = async (sections: AiOrganizeSection[], choices?: AiSuggestion[], adjusted?: boolean) => {
     if (!task || !result || applying) return;
+    planAction(task, 'confirm', adjusted);
     setApplying(true);
     const { target } = task;
     const { signature } = result;
@@ -81,7 +98,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
         expectedUrls: Object.fromEntries((result.tabs ?? []).map(t => [t.tabId, t.url])),
       } : target.workspaceId === null ? {
         type: 'APPLY_AI_UNGROUPED', windowId: target.windowId, moveToWorkspaces: task.moveToWorkspaces, sections, signature: signature!,
-      } : { type: 'APPLY_AI_ORGANIZE_WORKSPACE', workspaceId: target.workspaceId, sections, signature });
+      } : { type: 'APPLY_AI_ORGANIZE_WORKSPACE', workspaceId: target.workspaceId, moveToWorkspaces: task.moveToWorkspaces, sections, signature });
       if (!res?.ok) setResult({ ok: false, error: res?.error || (choices ? cleanupUnavailable : '应用失败，请重新预览') });
       else {
         close();
@@ -93,7 +110,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   const setMode = async (key: Toggle, enabled: boolean, current = state) => {
     if (!current) return false;
     try {
-      const res = await sendMessage({ type: 'UPDATE_SETTINGS', settings: { ...current.settings, [key]: enabled } });
+      const res = await sendMessage({ type: 'UPDATE_SETTINGS', preserveAnalytics: true, settings: { ...current.settings, [key]: enabled } });
       if (res?.ok) return true;
     } catch { /* Report a rejected write and a lost connection the same way. */ }
     toast('设置未保存，请重试');
@@ -105,7 +122,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     else void setMode(key, enabled);
   };
   const useLocalMode = async () => {
-    if (!prompt || prompt.feature === 'titles') return;
+    if (!prompt || prompt.feature === 'titles' || prompt.feature === 'virtualName') return;
     setPrompt(undefined);
     if (state?.settings[prompt.feature] && !await setMode(prompt.feature, false)) return;
     if (prompt.returnToMenu) prompt.returnToMenu();
@@ -118,22 +135,32 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     if (!setup) return settings();
     const feature = prompt.feature === 'cleanupUseAi' ? '清扫' : '整理';
     const label = prompt.feature === 'titles' ? '返回标题精简确认'
+      : prompt.feature === 'virtualName' ? '返回继续命名虚拟标签页'
       : prompt.task ? '继续 AI ' + feature + '预览' : '开启 AI ' + feature + '并返回原菜单';
+    const key = prompt.feature === 'cleanupUseAi' ? 'cleanup' : prompt.feature === 'organizeUseAi' ? 'organize' : prompt.feature;
+    const record = (action: 'resumed' | 'blocked') => trackUiEvent('ai_setup', { feature: key, action });
     void setup(label, async current => {
-      const target = prompt.feature === 'titles' ? prompt.request.target : prompt.target;
+      const target = prompt.feature === 'titles' || prompt.feature === 'virtualName' ? prompt.request.target : prompt.target;
       const workspace = current.workspaces.find(w => w.id === target.workspaceId);
       if (target.workspaceId === null
         ? !Object.values(current.tabs).some(t => t.windowId === target.windowId && t.workspaceId === null && !t.virtual)
         : !workspace) {
-        toast('原分组已不存在，已取消续接');
+        record('blocked'); toast('原分组已不存在，已取消续接');
         return;
       }
-      if (prompt.feature === 'titles') {
+      if (prompt.feature === 'virtualName') {
+        const page = current.tabs[prompt.request.tabId];
+        if (!page || !page.virtual) {
+          record('blocked'); toast('原虚拟标签页已不存在，已取消续接');
+          return;
+        }
+        prompt.request.confirm();
+      } else if (prompt.feature === 'titles') {
         const { tabId, identity, confirm } = prompt.request;
         if (tabId !== undefined) {
           const page = current.tabs[tabId];
           if (!page || pageIdentity(page) !== identity || page.workspaceId !== target.workspaceId) {
-            toast('原网页已变化，已取消续接');
+            record('blocked'); toast('原网页已变化，已取消续接');
             return;
           }
         }
@@ -142,25 +169,33 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
         void start({ ...prompt.task, name: workspace?.name ?? prompt.task.name }, undefined, prompt.returnToMenu, current);
       } else if (await setMode(prompt.feature, true, current)) {
         prompt.returnToMenu?.();
-      }
+      } else return record('blocked');
+      record('resumed');
     });
   };
   return <AiMenu.Provider value={{ organizeUseAi: state?.settings.organizeUseAi, cleanupUseAi: state?.settings.cleanupUseAi,
-    toggle, start: (next, reopen) => start(next, undefined, reopen), requireTitleKey }}>
+    toggle, start: (next, reopen) => { planAction(next, 'start'); void start(next, undefined, reopen); }, requireTitleKey, requireVirtualNameKey }}>
     {children}
     {prompt && (prompt.feature === 'titles'
       ? <AiKeyDialog feature="标题精简" configure={configure} close={dismiss} />
+      : prompt.feature === 'virtualName'
+      ? <AiKeyDialog feature="虚拟页命名" configure={configure} close={dismiss} />
       : <AiKeyDialog feature={prompt.feature === 'cleanupUseAi' ? '清扫' : '整理'} configure={configure}
           close={dismiss} local={useLocalMode} />)}
     {task && (result?.needsConsent || task.cleanup
-      ? <PlanningDialog key={version.current} task={task} result={result} close={close} applying={applying}
-          proceed={() => start(task, result?.needsConsent)} settings={settings} confirm={choices => apply([], choices)} />
-      : <AiOrganizePreviewDialog workspaceName={task.name} loose={task.target.workspaceId === null}
+      ? <PlanningDialog key={version.current} task={task} result={result} close={cancel} applying={applying}
+          proceed={() => { planAction(task, result?.needsConsent ? 'consent' : 'retry'); void start(task, result?.needsConsent); }} settings={settings} confirm={choices => apply([], choices)} />
+      : <AiOrganizePreviewDialog workspaceName={task.name}
           moveToWorkspaces={task.moveToWorkspaces === true}
-          onChangeScope={moveToWorkspaces => start({ ...task, moveToWorkspaces })}
+          onChangeScope={moveToWorkspaces => {
+            const next = { ...task, moveToWorkspaces };
+            planAction(next, 'scope');
+            void start(next);
+          }}
           layout={result?.layout} tabs={result?.tabs ?? Object.values(state?.tabs ?? {})} targets={result?.targets}
           sections={result?.sections ?? null} loading={!result} applying={applying} error={result?.error ?? null}
-          onRegenerate={() => start(task)} onApply={apply} onClose={close} />)}
+          onRegenerate={() => { planAction(task, result?.error ? 'retry' : 'regenerate'); void start(task); }}
+          onApply={(sections, adjusted) => apply(sections, undefined, adjusted)} onClose={cancel} />)}
   </AiMenu.Provider>;
 }
 

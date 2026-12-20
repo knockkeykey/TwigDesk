@@ -47,6 +47,7 @@ function setup({ sessions = true, lateClose = false, loadingRestore = false, res
   const storage = (data) => ({
     get: async (key) => ({ [key]: data[key] === undefined ? undefined : copy(data[key]) }),
     set: async (values) => Object.assign(data, copy(values)),
+    remove: async (keys) => { for (const key of [keys].flat()) delete data[key]; },
   });
   const chrome = {
     runtime: { ...events('runtime'), sendMessage: async () => {} },

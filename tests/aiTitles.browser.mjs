@@ -1,4 +1,4 @@
-// Real MV3 worker, settings, side panel and IndexedDB. Only model responses are simulated.
+// Real MV3 worker, settings, side panel and IndexedDB. Model responses and store metadata are simulated.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { launchExtension, reloadExtension, until, clickElement } from './helpers/chromeExtension.mjs';
+import { launchMockStoreExtension, reloadExtension, until, clickElement } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-ai-'));
 const server = createServer((req, res) => {
@@ -18,7 +18,7 @@ const server = createServer((req, res) => {
 }).listen(0, '127.0.0.1');
 await once(server, 'listening');
 const executable = process.argv[2] || process.env.CHROME_BIN;
-const start = extra => launchExtension(executable, profile, ['--no-proxy-server',
+const start = extra => launchMockStoreExtension(executable, profile, ['--no-proxy-server',
   '--host-resolver-rules=MAP titles.test 127.0.0.1, MAP api.deepseek.com ~NOTFOUND',
   '--window-size=1350,920', ...extra]);
 const url = slug => 'http://titles.test:' + server.address().port + '/' + slug + '?token=must-not-send';
@@ -35,7 +35,12 @@ const mock = async () => {
   worker = await browser.attach((await browser.targets()).find(t => t.url === browser.worker.url).targetId);
   await worker.run(() => {
     globalThis.seen = [];
+    globalThis.metrics = [];
     globalThis.fetch = async (url, init) => {
+      if (url.endsWith('/analytics')) {
+        metrics.push(...JSON.parse(init.body).batch);
+        return Response.json({ ok: true });
+      }
       if (url.endsWith('/models')) return Response.json({});
       const data = JSON.parse(init.body);
       const pages = JSON.parse(data.messages[1].content).pages;
@@ -194,6 +199,10 @@ try {
   await clickElement(panel, '.sp-title-progress[role=alert] button');
   await waitFor(malformed, '精简 · Malformed');
   await until(() => panel.run(() => !document.querySelector('.sp-title-progress[role=alert]')), 'retry clears error');
+  await until(() => worker.run(async () => [...metrics,
+    ...((await chrome.storage.local.get('twigdesk_analytics_queue_v1')).twigdesk_analytics_queue_v1 ?? [])]
+    .some(item => item.event === 'ai_title_batch' && item.properties.result === 'saved' &&
+      item.properties.generated_bucket !== '0')), 'manual title batch saved');
   console.log('PASS malformed response retry limit, side panel reason and manual recovery');
   await action('edit', child, { text: '持久化名称' });
   await title('clear');

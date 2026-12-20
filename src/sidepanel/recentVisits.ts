@@ -37,7 +37,7 @@ export function recentVisitsForWindow(
       parentId = parent.parentTabId;
     }
     const ws = state.workspaces.find(w => w.id === tab.workspaceId);
-    const foldedGroup = !searching && (ws ? ws.collapsed || ws.activeTab === 'todos' : ungroupedCollapsed);
+    const foldedGroup = !searching && (ws ? ws.collapsed || ws.activeTab === 'todos' : ungroupedCollapsed || state.defaultWorkspaces?.some(w => w.windowId === windowId && w.activeTab === 'todos') === true);
     const anchor = foldedGroup
       ? ws ? `#ws-card-${CSS.escape(ws.id)} .ws-header` : '#ungrouped-card .ungrouped-header'
       : `#tab-row-${collapsedParents.at(-1) ?? tab.tabId}`;

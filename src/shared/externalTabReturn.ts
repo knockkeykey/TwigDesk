@@ -74,6 +74,12 @@ export class ExternalTabReturn {
     this.mru[windowId] = next;
   }
 
+  // Creation and activation can arrive in either order.
+  previousForCreation(windowId: number, tabId: number): number | undefined {
+    const list = this.mru[windowId];
+    return list?.[0] === tabId ? list[1] : list?.[0];
+  }
+
   created(tab: chrome.tabs.Tab): void {
     if (tab.id === undefined) return;
     if (tab.active && !this.mru[tab.windowId]?.includes(tab.id)) {

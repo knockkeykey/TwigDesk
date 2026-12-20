@@ -193,12 +193,12 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
   const completedSig = completedTodos.map((t) => t.id).join('|');
   useFlipList(pendingListRef, pendingSig, {
     enabled: viewMode === 'list',
-    duration: 220,
+    duration: 320,
     maxAnimatedItems: 16,
   });
   useFlipList(completedListRef, completedSig, {
     enabled: viewMode === 'list' && completedExpanded,
-    duration: 220,
+    duration: 320,
     maxAnimatedItems: 16,
   });
 

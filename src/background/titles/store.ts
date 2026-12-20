@@ -8,7 +8,7 @@ export type Meta = {
 export const emptyProgress = () => ({ total: 0, done: 0, failed: 0, paused: false });
 export function today() { return new Date().toLocaleDateString('en-CA'); }
 export const newUsage = () => ({ day: today(), generated: 0, hits: 0, tokens: 0, charged: 0 });
-export const fresh = (): Meta => ({ config: titleConfig(), decided: false, queue: [], ignored: [],
+export const fresh = (): Meta => ({ config: titleConfig(), decided: true, queue: [], ignored: [],
   usage: newUsage(), progress: emptyProgress(), error: '' });
 
 function validMeta(raw: Meta) {
@@ -78,7 +78,7 @@ export class TitleStore {
         const raw = get.result;
         const damaged = raw !== undefined && !validMeta(raw);
         const meta: Meta = raw && !damaged ? { ...raw, config: titleConfig(raw.config) } : fresh();
-        if (!meta.decided) meta.config.enabled = false;
+        if (damaged) meta.config.enabled = false;
         const records = new Map<string, TitleRecord>();
         for (const row of all.result) {
           const item = validRecord(row);

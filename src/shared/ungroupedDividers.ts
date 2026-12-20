@@ -1,4 +1,5 @@
 import { setUngroupedCollapsed } from './workspaceExpansion';
+import { defaultWorkspace } from './defaultWorkspace';
 import type { AiLayout } from './aiPlan';
 import { buildTabTree, buildWorkspaceRootRows, type WorkspaceTreeRow } from './tree';
 import type { AppState, RuntimeMessage, TabNode, WorkspaceDivider, WorkspaceRootEntry } from './types';
@@ -96,9 +97,10 @@ export async function editUngroupedDividers(
 ) {
   const getTabs = () => Object.values(state.tabs).filter(t => t.workspaceId === null && t.windowId === msg.windowId);
   const tabs = getTabs();
-  let rows = buildUngroupedRows(tabs);
+  const card = defaultWorkspace(state, msg.windowId);
+  let rows = tabs.length ? buildUngroupedRows(tabs) : buildWorkspaceRootRows([], card.dividers, card.rootOrder);
   const missing = { ok: false, error: '标签或分隔线已变化，请重试' };
-  if (!rows.length) return missing;
+  if (!rows.length && msg.type !== 'ADD_DIVIDER') return missing;
   if (msg.type === 'ADD_DIVIDER') {
     const divider: WorkspaceDivider = { id: newId(), label: msg.label?.trim() || undefined };
     let active = tabs.find(t => t.active);
@@ -110,6 +112,7 @@ export async function editUngroupedDividers(
     const index = rows.findIndex(row => row.kind === 'tab' && row.item.node === active);
     rows.splice(index < 0 ? rows.length : index + 1, 0, { kind: 'divider', divider });
     saveDividers(rows);
+    if (!tabs.length) { card.dividers = rows.filter(r => r.kind === 'divider').map(r => r.divider); card.rootOrder = rows.map(r => r.kind === 'divider' ? { kind: 'divider', id: r.divider.id } : { kind: 'tab', tabId: r.item.node.tabId }); }
     setUngroupedCollapsed(state, msg.windowId, false);
     return { ok: true, divider };
   }
@@ -154,5 +157,6 @@ export async function editUngroupedDividers(
     }
   }
   saveDividers(rows);
+  if (!tabs.length) { card.dividers = rows.filter(r => r.kind === 'divider').map(r => r.divider); card.rootOrder = rows.map(r => r.kind === 'divider' ? { kind: 'divider', id: r.divider.id } : { kind: 'tab', tabId: r.item.node.tabId }); }
   return { ok: true };
 }

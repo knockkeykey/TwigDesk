@@ -94,9 +94,7 @@ try {
   await verify(split, splitParents);
 
   const detach = tabId => command('MOVE_TAB_TO_NEW_WINDOW', { tabId, bounds: { left: 610, top: 322 } });
-  await ok(command('SET_TAB_POSITION_PINNED', { tabId: seed.ids.child, pinned: true }));
   assert.equal((await detach(seed.ids.parent)).ok, false);
-  await ok(command('SET_TAB_POSITION_PINNED', { tabId: seed.ids.child, pinned: false }));
   await run(id => chrome.tabs.update(id, { active: true }), seed.ids['left-root']);
   await ok(detach(seed.ids.parent));
   const detachedOwners = { ...split, parent: null };
@@ -272,7 +270,6 @@ try {
   assert.equal(await run(async id => (await chrome.tabs.get(id)).url, sibling.tabId), changedUrl);
   console.log('PASS stale cleanup confirmation leaves the navigated browser tab open');
 
-  await ok(command('SET_TAB_POSITION_PINNED', { tabId: duplicate.tabId, pinned: true }));
   assert.equal((await command('CLOSE_TAB', { tabId: root, includeSubtree: true })).ok, false);
   assert.deepEqual((await run(ids => Promise.all(ids.map(id => chrome.tabs.get(id))), children)).map(tab => tab.id), children);
   console.log('PASS child/sibling creation, duplicate placement and pinned subtree close protection');

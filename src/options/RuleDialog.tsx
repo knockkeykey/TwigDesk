@@ -1,5 +1,7 @@
+import { trackUiEvent } from '../shared/analytics';
 import { AiSetup } from '../shared/aiSetup';
 import { AiKeyDialog } from '../shared/AiKeyDialog';
+import { isAiConfigured } from '../shared/aiClient';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, PanelsTopLeft, Sparkles, X } from 'lucide-react';
 import type { AppState, Settings, TabNode, TagRule, TagTone } from '../shared/types';
@@ -100,7 +102,7 @@ function ExampleField({
 export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, close, save }: Props) {
   const rules = settings.tagRules;
   const existing = rules.find((r) => r.id === initial.id);
-  const hasKey = Boolean(settings.deepseekApiKey?.trim());
+  const hasKey = isAiConfigured(settings);
   const setup = useContext(AiSetup);
   const [resume, setResume] = useState(false);
   const [keyPrompt, setKeyPrompt] = useState(ai && !hasKey);
@@ -220,6 +222,9 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
       const fresh = suggestions.filter(
         (s) => !rules.some((r) => r.id !== draft.id && sameConditions(r, { ...draft, matchMode: 'template', urlPattern: s.pattern })),
       );
+      const local = fresh.some(s => s.local);
+      const ai = fresh.some(s => !s.local);
+      trackUiEvent('tag_rule_suggestions', { result: ai ? local ? 'mixed' : 'ai' : local ? 'local' : 'empty' });
       setOptions(fresh);
       if (!fresh.length) expand(true);
       setNotice(fresh.length ? reason : '没有新的可用规则，请检查示例和排除的网址，或手动编辑已有规则。');
@@ -233,7 +238,10 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
         requestAnimationFrame(() => scroll.current?.scrollTo(0, 0));
       }
     } catch {
-      if (!controller.signal.aborted) setNotice('生成失败，请重试或手动编辑');
+      if (!controller.signal.aborted) {
+        trackUiEvent('tag_rule_suggestions', { result: 'failed' });
+        setNotice('生成失败，请重试或手动编辑');
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -250,6 +258,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
   useEffect(() => {
     if (!active || !resume) return;
     setResume(false);
+    trackUiEvent('ai_setup', { feature: 'tagRules', action: hasKey ? 'resumed' : 'blocked' });
     if (hasKey && canGenerate) void generate();
   }, [active, resume, hasKey]);
   const editing = !assist || !!suggestion;
@@ -664,7 +673,11 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
               disabled={!canSave}
               onClick={() => {
                 if (existing && assist) setAssist(false);
-                else save({ ...draft, name: draft.name.trim() }, preview?.before);
+                else {
+                  const via = !suggestion || suggestion.pattern !== draft.urlPattern ? 'manual' : suggestion.local ? 'local' : 'ai';
+                  trackUiEvent('tag_rule_submitted', { via, editing: !!existing });
+                  save({ ...draft, name: draft.name.trim() }, preview?.before);
+                }
               }}
             >
               {existing ? (assist ? '采用并检查' : '保存修改') : '创建规则'}

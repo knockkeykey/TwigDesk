@@ -94,7 +94,6 @@ function isSearchResultTab(tab: TabNode): string | null {
 function tabKeepPriority(tab: TabNode, parentIds: Set<number>, tagged: Set<number>): number {
   let score = 0;
   if (tab.active) score += 1000;
-  if (tab.positionPinned) score += 800;
   if (tab.audible) score += 500;
   if (tagged.has(tab.tabId)) score += 200;
   if (parentIds.has(tab.tabId)) score += 100;
@@ -105,7 +104,6 @@ function getProtectReasons(tab: TabNode, parentIds: Set<number>, tagged: Set<num
   const reasons: CleanupProtectReason[] = [];
   if (tab.active) reasons.push('active');
   if (tab.audible) reasons.push('audible');
-  if (tab.positionPinned) reasons.push('pinned');
   if (tagged.has(tab.tabId)) reasons.push('tagged');
   if (parentIds.has(tab.tabId)) reasons.push('parent');
   return reasons;
@@ -113,7 +111,6 @@ function getProtectReasons(tab: TabNode, parentIds: Set<number>, tagged: Set<num
 
 function describeDuplicateReason(kept: TabNode, parentIds: Set<number>, tagged: Set<number>): string {
   if (kept.active) return '保留当前浏览';
-  if (kept.positionPinned) return '保留已固定';
   if (kept.audible) return '保留播放中';
   if (tagged.has(kept.tabId)) return '保留已打标';
   if (parentIds.has(kept.tabId)) return '保留含子标签';
@@ -122,7 +119,7 @@ function describeDuplicateReason(kept: TabNode, parentIds: Set<number>, tagged: 
 
 /**
  * Pure planner for independent workspace noise cleanup.
- * Protected tabs (active, audible, pinned, tagged, parent with children) are never suggested for closing.
+ * Protected tabs (active, audible, tagged, parent with children) are never suggested for closing.
  */
 export function planWorkspaceCleanup(
   workspaceId: string | null,

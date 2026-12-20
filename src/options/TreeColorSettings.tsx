@@ -106,7 +106,7 @@ export function TreeColorOptions({ value, onChange }: {
     <section className="opt-section" id="tree-colors">
       <h2 className="opt-section-title-lg">
         <Trees size={16} aria-hidden="true" />
-        标签树配色
+        标签树配色与间距
       </h2>
       <div className="opt-card">
         {toggle('enabled', '显示树颜色', '只有带子页面的标签树才上色；右键任意一页就能换整棵树的颜色。', <Paintbrush size={17} />, 'green')}
@@ -127,8 +127,8 @@ export function TreeColorOptions({ value, onChange }: {
               })
             }
           />
-          {segments('spacing', '树间距', '调整相邻标签树之间的留白大小。', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
         </>}
+        {segments('spacing', '树间距', '调整相邻标签树之间的留白大小。', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
       </div>
     </section>
   );

@@ -22,7 +22,7 @@ export function titleConfig(input?: Partial<TitleConfig>): TitleConfig {
   const sources = {} as Sources;
   for (const name of Object.keys(titleSources) as (keyof Sources)[]) sources[name] = input?.sources?.[name] !== false;
   return {
-    enabled: input?.enabled === true, automatic: input?.automatic !== false, distinguish: input?.distinguish !== false,
+    enabled: input?.enabled !== false, automatic: input?.automatic !== false, distinguish: input?.distinguish !== false,
     sources, excluded: Array.isArray(input?.excluded)
       ? [...new Set(input.excluded.filter(x => typeof x === 'string').map(normalizeDomain).filter(Boolean))] : [],
     preference: typeof input?.preference === 'string' ? input.preference.trim().slice(0, 500) : '',

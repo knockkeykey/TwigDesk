@@ -8,6 +8,47 @@ export interface PanelDrag {
   color?: string;
 }
 
+interface ColumnSnapshot {
+  left: number;
+  right: number;
+  slots: Array<{ index: number; top: number; bottom: number }>;
+}
+
+function collectPanelCards(content: HTMLElement): { cards: HTMLElement[]; colSnapshots: ColumnSnapshot[] } {
+  const columns = Array.from(content.querySelectorAll<HTMLElement>(':scope > .sp-columns > .sp-column'));
+  if (columns.length <= 1) {
+    const root = columns[0] ?? content;
+    const cards = Array.from(root.querySelectorAll<HTMLElement>(':scope > [data-flip-key]:not(.flip-removal-ghost)'));
+    return { cards, colSnapshots: [] };
+  }
+  const contentRect = content.getBoundingClientRect();
+  const perCol = columns.map(col =>
+    Array.from(col.querySelectorAll<HTMLElement>(':scope > [data-flip-key]:not(.flip-removal-ghost)'))
+  );
+  const colSnapshots: ColumnSnapshot[] = columns.map((col, colIndex) => {
+    const rect = col.getBoundingClientRect();
+    const slots = perCol[colIndex].map((el, rowIndex) => ({
+      index: rowIndex * columns.length + colIndex,
+      top: el.offsetTop,
+      bottom: el.offsetTop + el.offsetHeight,
+    }));
+    return {
+      left: rect.left - contentRect.left,
+      right: rect.right - contentRect.left,
+      slots,
+    };
+  });
+  const maxRows = Math.max(0, ...perCol.map(c => c.length));
+  const cards: HTMLElement[] = [];
+  for (let row = 0; row < maxRows; row++) {
+    for (let c = 0; c < perCol.length; c++) {
+      const el = perCol[c][row];
+      if (el) cards.push(el);
+    }
+  }
+  return { cards, colSnapshots };
+}
+
 export function beginPanelPointerDrag(
   initial: PointerEvent,
   header: HTMLElement,
@@ -18,7 +59,7 @@ export function beginPanelPointerDrag(
   cleanup: () => void,
 ) {
   return trackPointerDrag(initial, header, shell, anchor => {
-    const cards = Array.from(content.querySelectorAll<HTMLElement>(':scope > [data-flip-key]:not(.flip-removal-ghost)'));
+    const { cards, colSnapshots } = collectPanelCards(content);
     const source = cards.findIndex(card => card.contains(header));
     const card = cards[source];
     const others = cards.filter(el => el !== card);
@@ -53,6 +94,29 @@ export function beginPanelPointerDrag(
       const bounds = content.getBoundingClientRect();
       if (event.clientX < bounds.left || event.clientX >= bounds.right ||
           event.clientY < bounds.top || event.clientY >= bounds.bottom) return null;
+      if (colSnapshots.length > 1) {
+        if (slot === null && Math.hypot(event.clientX - initial.clientX, event.clientY - initial.clientY) < DRAG_THRESHOLD) {
+          return null;
+        }
+        const x = event.clientX - bounds.left;
+        const y = event.clientY - bounds.top + content.scrollTop;
+        let colIdx = 0;
+        let bestDist = Infinity;
+        for (let c = 0; c < colSnapshots.length; c++) {
+          const col = colSnapshots[c];
+          const dist = x < col.left ? col.left - x : x > col.right ? x - col.right : 0;
+          if (dist < bestDist) {
+            bestDist = dist;
+            colIdx = c;
+          }
+        }
+        const colSlots = colSnapshots[colIdx].slots;
+        for (const s of colSlots) {
+          if (y < s.bottom) return s.index;
+        }
+        const last = colSlots.at(-1);
+        return last ? Math.min(cards.length - 1, last.index + colSnapshots.length) : Math.min(cards.length - 1, colIdx);
+      }
       if (slot === null && Math.abs(event.clientY - initial.clientY) < DRAG_THRESHOLD) return null;
       const y = event.clientY - bounds.top + content.scrollTop;
       const index = others.findIndex(el => y < el.offsetTop + el.offsetHeight / 2);
@@ -77,7 +141,7 @@ export function beginPanelPointerDrag(
           preview.remove();
         } else {
           const from = preview.getBoundingClientRect();
-          const dx = rect.left - from.left;
+          const dx = (target?.left ?? rect.left) - from.left;
           const dy = (target?.top ?? (pinned ? rect.top : rect.top + initialScroll - content.scrollTop)) - from.top;
           const animation = preview.animate([
             { transform: 'none', opacity: 1 },

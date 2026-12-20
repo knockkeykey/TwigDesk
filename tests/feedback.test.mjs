@@ -8,7 +8,7 @@ const { outputFiles } = await build({
     resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, write: false, platform: 'node', format: 'esm'
 });
-const { failureCode, locationOf, summary, diagnosticText, diagnosticExport, contextRows } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { failureCode, locationOf, tabPlacementDetail, summary, diagnosticText, diagnosticExport, contextRows } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const data = {kind:'问题反馈', text:'synthetic test', images:[], contact:'test@example.com', environment:'', logs:''};
 const endpoint = 'https://example.test/submit';
 
@@ -24,6 +24,22 @@ test('logs contain structural references and numeric stack frames only', () => {
   assert.equal(preview.length, 80);
   assert.match(preview[0], /行20$/);
   assert.match(preview[79], /行99$/);
+});
+
+test('placement logs distinguish the chosen parent from a candidate without exposing browser data', () => {
+  const tab = { id: 876541, windowId: 876542, groupId: 876543, active: true,
+    url: 'https://secret.test/', pendingUrl: 'https://secret.test/key', title: 'private title' };
+  const node = { ...tab, workspaceId: 'private workspace', parentTabId: 876544, order: 1 };
+  const state = { tabs: { [tab.id]: node } };
+  const info = { event: '地址补齐', wake: false, previousActiveId: node.parentTabId, usedPrevious: true };
+  const detail = tabPlacementDetail(state, tab, info);
+  assert.match(detail, /父级 (T\d+) .*地址补齐 · 前台 · 采用上一页 · 上一页 \1 · 原生组 G\d+/);
+  node.parentTabId = null;
+  const blocked = tabPlacementDetail(state, { ...tab, openerTabId: 876545 }, { ...info, usedPrevious: false });
+  assert.match(blocked, /父级 — .*浏览器来源 T\d+ · 上一页 T\d+/);
+  const navigation = tabPlacementDetail(state, tab, { ...info, event: '导航', sourceTabId: 876546, usedPrevious: false });
+  assert.match(navigation, /导航来源 T\d+/);
+  assert.doesNotMatch(detail + blocked + navigation, /87654|private|secret|https?:/);
 });
 
 test('rejects malformed submissions and oversized attachments before storage', () => {
@@ -79,7 +95,6 @@ test('screenshot capability expires even if the cleanup alarm runs late',async()
 
 test('distinguishes common failure reasons without echoing URLs, keys or object contents', () => {
   for (const [message, code] of [
-    ['此操作会影响固定标签页', '固定标签保护'],
     ['工作区已不存在', '对象不存在'],
     ['浏览器未能移动工作区', '浏览器移动失败'],
     ['快照保存失败：QUOTA_BYTES', '存储空间不足'],

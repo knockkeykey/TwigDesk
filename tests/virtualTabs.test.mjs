@@ -92,12 +92,10 @@ test('blank blocks persist immediately and wrap selected roots and nested branch
   }
 });
 
-test('fixed descendants and stale cross-window selections reject atomically', () => {
+test('stale cross-window selections reject atomically', () => {
   const { state, tabs, create } = fixture(null);
-  tabs[3].positionPinned = true;
   tabs[4].windowId = 2;
   const original = structuredClone(state);
-  assert.throws(() => create({ mode: 'wrap', tabIds: [1] }), /固定/);
   assert.throws(() => create({ mode: 'wrap', tabIds: [1,4] }), /位置/);
   assert.deepEqual(state, original);
 });

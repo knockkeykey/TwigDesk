@@ -20,8 +20,8 @@ test('no local rewrite, stale AI rows cannot replace titles after navigation', (
   const page = Object.freeze({ ...tab, title: 'test - Google 搜索' });
   const rows = { 1: { identity: pageIdentity(page), display: 'AI 结果' } };
   assert.equal(displayTitles([page]).size, 0);
-  assert.equal(displayTitles([page], { config: titleConfig(), rows }).size, 0);
-  const view = { config: titleConfig({ enabled: true }), rows };
+  assert.equal(displayTitles([page], { config: titleConfig({ enabled: false }), rows }).size, 0);
+  const view = { config: titleConfig(), rows };
   assert.equal(displayTitles([page], view).get(1), 'AI 结果');
   assert.equal(displayTitles([{ ...page, url: 'https://new.test/' }], view).size, 0);
   assert.equal(page.title, 'test - Google 搜索');
@@ -34,9 +34,9 @@ test('fingerprints ignore counts, playback and tracking but separate content and
     assert.notEqual(pageIdentity(tab), pageIdentity({ ...tab, ...other }));
 });
 
-test('sources default on without authorizing network and respect individual switches and 600-character budget', () => {
+test('sources and enabled default on and respect individual switches and 600-character budget', () => {
   const cfg = titleConfig({ budget: 9999 });
-  assert.equal(cfg.enabled, false);
+  assert.equal(cfg.enabled, true);
   assert.equal(Object.values(cfg.sources).filter(Boolean).length, 10);
   const fields = contextFor(tab, state, cfg, { h1: 'Project SF-1234', description: '摘要', excerpt: '正文' });
   assert.equal(fields.h1, undefined);

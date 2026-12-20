@@ -1,10 +1,11 @@
+import { aiConfigSignature, resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
 import { realTabCount } from '../../shared/virtualTabs';
 import { nextTrace, tabAlias } from '../operationLog';
 import { aiHttpFailure, failureCode, logEvent, type LogRow } from '../../shared/diagnostics';
 import { allowedUrl, pageIdentity, stableTitle, titleConfig, unread, TITLE_REFRESH,
   type TitleAction, type TitleBackup, type TitleRecord, type TitleView } from '../../shared/tabTitles';
 import type { AppState, TabNode } from '../../shared/types';
-import { MODEL, contextFor, readFields, requestTitles, RequestFailure, TitleResponseFailure, type Fields } from './generate';
+import { effectiveTitleExcluded, MODEL, contextFor, readFields, requestTitles, RequestFailure, TitleResponseFailure, type Fields } from './generate';
 import { type SavedPoint, TitleStore, emptyProgress, fresh, newUsage, prune, today, validRecord, type Job } from './store';
 
 type Page = { id: number; identity: string; key: string; ready: number };
@@ -34,7 +35,8 @@ export class TitleService {
   private storageError = '';
   private writeBlocked = false;
   private damaged = false;
-  private apiKey = '';
+  private aiSig = '';
+  private aiConfig: ResolvedAiConfig = resolveAiConfig();
   private variant = '';
   private lastReport = '';
   private queue = Promise.resolve();
@@ -43,7 +45,10 @@ export class TitleService {
   private batches = 0;
   private hits = new Set<string>();
 
-  constructor(private state: () => AppState) {}
+  constructor(
+    private state: () => AppState,
+    private onManualBatch?: (result: 'paused' | 'saved' | 'save_failed', generated: number, skipped: number) => void,
+  ) {}
 
   private serialize<T>(fn: () => Promise<T>) {
     const result = this.queue.then(fn);
@@ -68,7 +73,7 @@ export class TitleService {
       this.lastReport = '';
       this.hits.clear();
       this.measure();
-      this.meta = this.damaged ? fresh() : saved.meta;
+      this.meta = this.damaged ? { ...fresh(), config: titleConfig({ enabled: false }) } : saved.meta;
       // Older workers persisted one generic error for both interrupted reads and
       // invalid replies. Keep the pause and queued jobs until the user resumes.
       if (this.meta.error === 'AI 返回格式异常') {
@@ -77,7 +82,8 @@ export class TitleService {
         log('恢复旧版暂停状态', '待处理 ' + this.meta.queue.length + ' · 未发送请求');
       }
       this.variant = await this.version();
-      this.apiKey = (this.state().settings.deepseekApiKey || '').trim();
+      this.aiConfig = resolveAiConfig(this.state().settings);
+      this.aiSig = aiConfigSignature(this.state().settings);
       this.initialized = true;
       if (this.damaged) this.storageError = '标题设置或队列损坏，已停止写入。请恢复标题快照或导入完整备份。';
       else if (this.writeBlocked) this.meta.progress.paused = true;
@@ -141,10 +147,13 @@ export class TitleService {
   private active(job: Job) {
     return this.meta.config.enabled && !this.meta.progress.paused && this.meta.queue.includes(job);
   }
+  private excluded() {
+    return effectiveTitleExcluded(this.meta.config, this.state().settings);
+  }
   private samePage(page: Page) {
     const tab = this.state().tabs[page.id];
     return tab && this.pages.get(page.id) === page && pageIdentity(tab) === page.identity &&
-      allowedUrl(tab.url, this.meta.config.excluded) ? tab : undefined;
+      allowedUrl(tab.url, this.excluded()) ? tab : undefined;
   }
   private async current(page: Page) {
     const live = await chrome.tabs.get(page.id).catch(() => null);
@@ -204,17 +213,19 @@ export class TitleService {
       this.hits.clear();
       force = true;
     }
-    const key = (state.settings.deepseekApiKey || '').trim();
-    if (this.apiKey !== key) {
+    const nextAiSig = aiConfigSignature(state.settings);
+    if (this.aiSig !== nextAiSig) {
       this.abort();
-      this.apiKey = key;
+      this.aiSig = nextAiSig;
+      this.aiConfig = resolveAiConfig(state.settings);
       if (this.meta.error) { this.meta.error = ''; this.meta.progress.paused = false; }
       force = true;
     }
+    const excluded = this.excluded();
     const next = new Map<number, Page>();
     const changed: Promise<void>[] = [];
     for (const tab of Object.values(state.tabs)) {
-      if (!allowedUrl(tab.url, cfg.excluded)) continue;
+      if (!allowedUrl(tab.url, excluded)) continue;
       const identity = pageIdentity(tab), prev = this.pages.get(tab.tabId);
       if (prev?.identity === identity) next.set(tab.tabId, prev);
       else changed.push(fingerprint(identity).then(hash => {
@@ -240,7 +251,7 @@ export class TitleService {
       if (!cfg.enabled || r?.custom || r?.original) continue;
       if (r?.ai && r.variant === this.variant) {
         if (!this.hits.has(id)) { this.hits.add(id); hits++; }
-      } else if (cfg.automatic && key && !this.meta.ignored.includes(id)) this.enqueue({ key: id, mode: 'auto' });
+      } else if (cfg.automatic && this.aiConfig.ready && !this.meta.ignored.includes(id)) this.enqueue({ key: id, mode: 'auto' });
     }
     if (now - this.lastPrune >= 86400000) {
       const expired = prune(this.records, live, 'expired');
@@ -275,7 +286,10 @@ export class TitleService {
     }
     const total = realTabCount(Object.values(state.tabs));
     const points = this.points.map(({ data, ...summary }) => summary);
-    return { points, config, rows, decided, error: this.storageError || error || (config.enabled && !this.apiKey ? '请配置 AI API Key' : ''),
+    const missingKeyError = config.enabled && !this.aiConfig.ready && (this.records.size > 0 || this.meta.queue.length > 0)
+      ? '请配置 AI 服务'
+      : '';
+    return { points, config, rows, decided, error: this.storageError || error || missingKeyError,
       usage, progress, pending, total, excluded: total - this.pages.size, cached: this.records.size,
       bytes: this.recordBytes };
   }
@@ -318,7 +332,7 @@ export class TitleService {
       } else if (action.kind === 'settings') {
         const next = titleConfig(action.config);
         if (next.enabled && !m.config.enabled) {
-          if (!action.confirm || !(this.state().settings.deepseekApiKey || '').trim()) throw new Error('请先配置密钥并确认启用');
+          if (!action.confirm || !resolveAiConfig(this.state().settings).ready) throw new Error('请先配置 AI 服务并确认启用');
           m.decided = true;
         }
         if (JSON.stringify(m.config) !== JSON.stringify(next)) this.checkpoint('settings');
@@ -352,7 +366,7 @@ export class TitleService {
         }
         for (const id of prune(this.records, live, action.kind === 'clear' ? 'all' : 'idle')) this.dirty.add(id);
       } else if (action.kind === 'batch') {
-        if (!m.config.enabled || !this.apiKey) throw new Error('请先开启 AI 标题精简');
+        if (!m.config.enabled || !this.aiConfig.ready) throw new Error('请先开启 AI 标题精简');
         for (const page of this.pages.values()) {
           const t = this.samePage(page), r = this.records.get(page.key);
           if (!t || r?.custom || r?.original || (r?.ai && r.variant === this.variant)) continue;
@@ -365,7 +379,7 @@ export class TitleService {
         if (!m.config.enabled || !page || action.identity !== page.identity || !await this.current(page))
           throw new Error('页面已变化或被排除，请重新打开菜单');
         if (action.kind === 'edit' && (!action.text?.trim() || /[\x00-\x1f]/.test(action.text))) throw new Error('请输入标题');
-        if (action.kind === 'generate' && !this.apiKey) throw new Error('请先配置密钥');
+        if (action.kind === 'generate' && !this.aiConfig.ready) throw new Error('请先配置 AI 服务');
         this.checkpoint(action.kind);
         const record = this.records.get(page.key) ?? { key: page.key, lastUsed: Date.now() };
         for (const j of [...m.queue]) if (j.key === page.key) this.finish(j);
@@ -386,7 +400,7 @@ export class TitleService {
   }
 
   private kick(delay = 50) {
-    if (this.batches >= 2 || !this.apiKey || !this.meta.config.enabled || !this.meta.queue.length ||
+    if (this.batches >= 2 || !this.aiConfig.ready || !this.meta.config.enabled || !this.meta.queue.length ||
         this.meta.progress.paused || this.storageError) return;
     clearTimeout(this.pumpTimer);
     this.pumpTimer = setTimeout(() => {
@@ -396,7 +410,7 @@ export class TitleService {
 
   private async pump() {
     const m = this.meta;
-    if (m.progress.paused || !m.config.enabled || !this.apiKey || this.batches >= 2 || this.storageError) return;
+    if (m.progress.paused || !m.config.enabled || !this.aiConfig.ready || this.batches >= 2 || this.storageError) return;
     const score = (job: Job, page: Page, tab: TabNode) => job.mode === 'single' ? 0 :
       tab.active ? 1 : this.visible.has(page.id) ? 2 : tab.workspaceId &&
         !this.state().workspaces.find(w => w.id === tab.workspaceId)?.collapsed ? 3 : 4;
@@ -443,9 +457,10 @@ export class TitleService {
     const controller = new AbortController();
     this.controllers.add(controller);
     const config = m.config;
-    const key = this.apiKey;
+    const ai = this.aiConfig;
+    const sig = this.aiSig;
     // Keep jobs durable until their result has passed the final live-page check.
-    void this.process(batch, config, key, controller.signal)
+    void this.process(batch, config, ai, sig, controller.signal)
       .catch(error => log('处理失败', failureCode(error), true))
       .finally(() => {
         this.controllers.delete(controller);
@@ -456,7 +471,7 @@ export class TitleService {
     this.kick();
   }
 
-  private async process(batch: { job: Job; page: Page }[], cfg: TitleView['config'], key: string, signal: AbortSignal) {
+  private async process(batch: { job: Job; page: Page }[], cfg: TitleView['config'], ai: ResolvedAiConfig, sig: string, signal: AbortSignal) {
     const trace = nextTrace();
     const started = Date.now();
     const report = (action: string, detail: string, failed = false, warning = false, reason?: string, phase?: LogRow['phase']) =>
@@ -469,8 +484,8 @@ export class TitleService {
     let failurePhase: LogRow['phase'] = '读取页面';
     let failedTokens = 0;
     let attempts = 0;
-    const requestDetail = () => MODEL + ' · ' + work.length + ' 页 · 第 ' + attempts + ' 次';
-    const valid = () => !signal.aborted && this.meta.config === cfg && key === (this.state().settings.deepseekApiKey || '').trim();
+    const requestDetail = () => (ai.model || MODEL) + ' · ' + work.length + ' 页 · 第 ' + attempts + ' 次';
+    const valid = () => !signal.aborted && this.meta.config === cfg && sig === aiConfigSignature(this.state().settings);
     try {
       const collected = await Promise.all(batch.map(async ({ job, page }) => {
         const node = await this.current(page);
@@ -492,7 +507,7 @@ export class TitleService {
           try {
             attempts++;
             report('发起请求', requestDetail());
-            result = await requestTitles(work.map(w => w.fields), cfg, key, signal, trace);
+            result = await requestTitles(work.map(w => w.fields), cfg, ai, signal, trace);
             break;
           } catch (e) {
             if (e instanceof TitleResponseFailure) failedTokens += e.tokens;
@@ -513,6 +528,9 @@ export class TitleService {
       if (!valid()) return;
       const m = this.meta;
       if (failure && !work.some(w => this.active(w.job)) && work.length) return;
+      const manual = batch.some(({ job }) => job.mode !== 'auto');
+      const generated = m.usage.generated;
+      const skipped = m.progress.failed;
       m.usage.tokens += failedTokens + (result?.tokens ?? 0);
       if (failure) {
         m.error = failure;
@@ -521,6 +539,7 @@ export class TitleService {
         report('暂停', (attempts ? requestDetail() : '尚未请求模型') + ' · 待处理 ' + m.queue.length, true, false,
           reason, failurePhase);
         await this.save(trace);
+        if (manual) this.onManualBatch?.('paused', 0, 0);
         return;
       }
       const accepted = await Promise.all(batch.map(async ({ job, page }) => {
@@ -573,6 +592,8 @@ export class TitleService {
         this.finish(job);
       }
       await this.save(trace);
+      if (manual) this.onManualBatch?.(this.storageError ? 'save_failed' : 'saved',
+        m.usage.generated - generated, m.progress.failed - skipped);
       if (!this.storageError) report('缓存提交', '累计完成 ' + m.progress.done + ' · 跳过 ' + m.progress.failed);
     });
   }

@@ -9,6 +9,10 @@ const profile = await mkdtemp(join(tmpdir(), 'tabspace-expansion-'));
 const executable = process.argv[2] || process.env.CHROME_BIN;
 const field = '[aria-label="同时展开的工作区上限"]';
 const toggle = '[aria-label="限制同时展开的工作区数量"]';
+const resetWorkspace = '[aria-label="恢复同时展开的工作区上限默认值"]';
+const treeField = '[aria-label="同时展开的树上限"]';
+const treeToggle = '[aria-label="限制同时展开的树数量"]';
+const resetTree = '[aria-label="恢复同时展开的树上限默认值"]';
 let browser;
 try {
   browser = await launchExtension(executable, profile, ['--window-size=1280,920']);
@@ -42,14 +46,16 @@ try {
     await until(async () => (await send('GET_STATE')).state.settings.maxExpandedWorkspaces === n, 'limit saved');
   };
   await until(() => options.run(sel => document.querySelector(sel)?.value === '3', field), 'default limit');
+  assert.equal(await options.run(sel => document.querySelector(sel)?.disabled, resetWorkspace), true, 'workspace reset disabled at default');
+  assert.equal(await options.run(sel => document.querySelector(sel)?.disabled, resetTree), true, 'tree reset disabled at default');
   const visibleSettings = () => options.run(() => ({
     category: document.querySelector('.opt-nav-item[aria-selected=true] .opt-nav-label')?.textContent,
-    sections: [...document.querySelectorAll('.opt-cat-panel:not([hidden]) > section')].map(section => section.id),
+    sections: [...document.querySelectorAll('#opt-panel-settings .opt-cat-panel:not([hidden]) > section')].map(section => section.id),
   }));
-  const general = { category: '常规', sections: ['general', 'dedup', 'todo-reminders'] };
+  const general = { category: '常规', sections: ['general', 'dedup', 'todo-reminders', 'privacy'] };
   assert.deepEqual(await visibleSettings(), general);
   await click(options, '.opt-nav-item:nth-child(2)');
-  assert.deepEqual(await visibleSettings(), { category: '外观', sections: ['appearance', 'toolbar', 'tree-colors'] });
+  assert.deepEqual(await visibleSettings(), { category: '外观与侧边栏', sections: ['appearance', 'toolbar', 'tree-colors'] });
   await click(options, '.opt-nav-item:first-child');
   assert.deepEqual(await visibleSettings(), general);
   await panel.cdp('Page.bringToFront');
@@ -78,14 +84,17 @@ try {
   await send('REDO');
   await expectOpen('ACD');
   await setLimit(2);
+  await until(() => options.run(sel => document.querySelector(sel)?.disabled === false, resetWorkspace), 'workspace reset enabled after change');
   await expectOpen('AD');
   await click(options, toggle);
   await until(async () => !(await send('GET_STATE')).state.settings.limitExpandedWorkspaces, 'unlimited mode');
+  assert.equal(await options.run(sel => document.querySelector(sel)?.disabled, resetWorkspace), true, 'workspace reset disabled when switch is off');
   await expand('B');
   await expectOpen('ABD');
   await expand('C');
   await expectOpen('ABCD');
   await click(options, toggle);
+  await until(() => options.run(sel => document.querySelector(sel)?.disabled === false, resetWorkspace), 'workspace reset re-enabled when switch is on');
   await expectOpen('BC');
   await expand('A');
   await expectOpen('AC');
@@ -206,11 +215,11 @@ try {
       assert.ok(tops.every((y, i) => !i || y <= tops[i - 1] + 1), 'heading bounced: ' + tops);
     }
     // Measure the actual layout, not just a declared transition duration.
-    assert.ok(frames.some(f => f.time > 0.1 && f.time < 0.4 && f.height > f.time * 1.25),
-      'missing responsive ease-out launch: ' + JSON.stringify(frames));
+    assert.ok(frames.some(f => f.time > 0.1 && f.time < 0.4 && f.height < f.time * 0.9),
+      'missing smooth ease-in launch: ' + JSON.stringify(frames));
     assert.ok(frames.some(f => f.height > 0.25 && f.height < 0.85), 'missing middle of toggle');
-    assert.ok(frames.some(f => f.time > 0.6 && f.time < 0.92 && 1 - f.height < (1 - f.time) * 0.5),
-      'missing gentle ease-out stop: ' + JSON.stringify(frames));
+    assert.ok(frames.some(f => f.time > 0.6 && f.time < 0.92 && f.height > f.time * 1.05),
+      'missing smooth ease-out stop: ' + JSON.stringify(frames));
     return { ...await position(name), tops };
   };
   // The click helper centers the *folded heading*, leaving too little room for the tree.
@@ -297,7 +306,8 @@ try {
   await until(() => options.run(() => location.hash === '#dedup' &&
     document.querySelector('#dedup').getBoundingClientRect().bottom <= innerHeight), 'jump to duplicate tabs');
   const auto = '#dedup [role=switch]';
-  const match = (scope, value) => `#dedup input[name="dedup-${scope}"][value="${value}"]`;
+  const matchOpen = value => `#dedup input[name="dedup-open"][value="${value}"]`;
+  const matchCleanup = value => `#organize-rules input[name="dedup-cleanup"][value="${value}"]`;
   const checkRules = async (enabled, open, cleanup) => {
     await until(async () => {
       const settings = (await send('GET_STATE')).state.settings;
@@ -307,22 +317,30 @@ try {
     assert.deepEqual(await options.run(() => [
       document.querySelectorAll('#dedup [role=switch]').length,
       document.querySelector('#dedup [role=switch]').ariaChecked,
-      document.querySelector('[name=dedup-open]:checked')?.value ?? null,
-      document.querySelector('[name=dedup-cleanup]:checked')?.value,
+      document.querySelector('#dedup [name=dedup-open]:checked')?.value ?? null,
+      document.querySelector('#organize-rules [name=dedup-cleanup]:checked')?.value,
     ]), [1, String(enabled), enabled ? (open ? 'normalized' : 'exact') : null, cleanup ? 'normalized' : 'exact']);
   };
   await checkRules(false, true, true);
-  await click(options, '#dedup summary');
-  const example = () => options.run(() => document.querySelector('#dedup [aria-live]').innerText);
-  assert.match(await example(), /两个标签页都会保留/);
-  await click(options, match('cleanup', 'exact'));
+  await options.run(() => document.querySelector('#dedup summary').click());
+  await until(() => options.run(() => document.querySelector('#dedup details')?.open === true), 'open duplicate example');
+  const openExample = () => options.run(() => document.querySelector('#dedup [aria-live]').innerText);
+  assert.match(await openExample(), /两个标签页都会保留/);
+  await click(options, '#opt-tab-organize');
+  await options.run(() => document.querySelector('#organize-rules .dedup-example summary').click());
+  await until(() => options.run(() => document.querySelector('#organize-rules .dedup-example')?.open === true), 'open cleanup example');
+  const cleanupExample = () => options.run(() => document.querySelector('#organize-rules .dedup-example [aria-live]').innerText);
+  await click(options, matchCleanup('exact'));
   await checkRules(false, true, false);
-  assert.match(await example(), /不会列为重复页/);
+  assert.match(await cleanupExample(), /不会列为重复页/);
+  await click(options, '#opt-tab-general');
   await click(options, auto);
   await checkRules(true, true, false);
-  assert.match(await example(), /切回原页/);
-  await click(options, match('open', 'exact'));
-  await click(options, match('cleanup', 'normalized'));
+  assert.match(await openExample(), /切回原页/);
+  await click(options, matchOpen('exact'));
+  await click(options, '#opt-tab-organize');
+  await click(options, matchCleanup('normalized'));
+  await click(options, '#opt-tab-general');
   await click(options, auto);
   await checkRules(false, false, true);
   await options.cdp('Page.reload');
@@ -330,10 +348,35 @@ try {
     'duplicate example collapsed after reload');
   await click(options, auto);
   await checkRules(true, false, true);
-  await click(options, match('open', 'normalized'));
+  await click(options, matchOpen('normalized'));
   await click(options, auto);
   await checkRules(false, true, true);
   console.log('PASS duplicate tab settings, live example and independent rules after reload');
+
+  await click(options, '.opt-jump-links a[href="#general"]');
+  await click(options, resetWorkspace);
+  await until(async () => (await send('GET_STATE')).state.settings.maxExpandedWorkspaces === 3, 'workspace limit restored to default');
+  await until(() => options.run((inputSel, btnSel) =>
+    document.querySelector(inputSel)?.value === '3' && document.querySelector(btnSel)?.disabled === true,
+    field, resetWorkspace), 'workspace input and reset button reflect default');
+
+  await click(options, treeField);
+  await options.run(sel => document.querySelector(sel).select(), treeField);
+  await options.cdp('Input.insertText', { text: '1' });
+  for (const type of ['keyDown', 'keyUp']) await options.cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await until(async () => (await send('GET_STATE')).state.settings.maxExpandedTrees === 1, 'tree limit saved');
+  await until(() => options.run(sel => document.querySelector(sel)?.disabled === false, resetTree), 'tree reset enabled after change');
+  await click(options, treeToggle);
+  await until(async () => !(await send('GET_STATE')).state.settings.limitExpandedTrees, 'tree limit disabled');
+  assert.equal(await options.run(sel => document.querySelector(sel)?.disabled, resetTree), true, 'tree reset disabled when switch is off');
+  await click(options, treeToggle);
+  await until(() => options.run(sel => document.querySelector(sel)?.disabled === false, resetTree), 'tree reset re-enabled');
+  await click(options, resetTree);
+  await until(async () => (await send('GET_STATE')).state.settings.maxExpandedTrees === 3, 'tree limit restored to default');
+  await until(() => options.run((inputSel, btnSel) =>
+    document.querySelector(inputSel)?.value === '3' && document.querySelector(btnSel)?.disabled === true,
+    treeField, resetTree), 'tree input and reset button reflect default');
+  console.log('PASS restore default buttons for workspace and tree expansion limits');
 } finally {
   await browser?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });

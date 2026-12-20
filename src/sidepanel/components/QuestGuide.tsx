@@ -1,3 +1,4 @@
+import { trackUiEvent } from '../../shared/analytics';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { createQuestTour } from '../../shared/questTour';
@@ -21,7 +22,7 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
     const item = find(`${openMenu} [data-create="${kind}"]`);
     const button = find(addButton);
     return item ? action(item, 1, labels) : action(button, 0, labels,
-      button ? undefined : '请在设置的「外观」中恢复「＋」');
+      button ? undefined : '请在设置的「外观与侧边栏」中恢复「＋」');
   };
   if (id === 'workspace' || id === 'widget') return add(steps);
 
@@ -68,7 +69,7 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
     playing: '先播放一段有声音的视频',
     recent: '先在这个窗口切换一次标签页',
   };
-  return action(null, 0, steps, hints[id] ?? '请在设置的「外观」中恢复这个按钮');
+  return action(null, 0, steps, hints[id] ?? '请在设置的「外观与侧边栏」中恢复这个按钮');
 }
 
 export function QuestGuide({ windowId }: { windowId: number }) {
@@ -123,6 +124,7 @@ export function QuestGuide({ windowId }: { windowId: number }) {
 
   function stop() {
     if (!session) return;
+    trackUiEvent('quest_stopped', { quest_id: session.id });
     channel.current?.send({ type: 'stop', token: session.token });
     setSession(undefined);
   }

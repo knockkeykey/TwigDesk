@@ -1,12 +1,22 @@
-import { DEEPSEEK_API_BASE } from '../../shared/deepseekOrganize';
-import { allowedUrl, stableTitle, type TitleConfig } from '../../shared/tabTitles';
-import type { AppState, TabNode } from '../../shared/types';
+import { resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
+import { recordAiUsage } from '../../shared/aiUsage';
+import { parseExcludedSites } from '../../shared/excludedSites';
+import { allowedUrl, normalizeDomain, stableTitle, type TitleConfig } from '../../shared/tabTitles';
+import type { AppState, Settings, TabNode } from '../../shared/types';
 import { getEffectiveTag } from '../../shared/tagEngine';
 import { readTitleContext } from '../../content/titleContext';
 import { logEvent } from '../../shared/diagnostics';
 
 export const MODEL = 'deepseek-flash';
 export type Fields = Record<string, string>;
+
+export function effectiveTitleExcluded(cfg: TitleConfig, settings?: Partial<Settings>): string[] {
+  const globalSites = parseExcludedSites(settings?.aiExcludedSites)
+    .map(normalizeDomain)
+    .filter(Boolean);
+  if (!globalSites.length) return cfg.excluded;
+  return [...new Set([...cfg.excluded, ...globalSites])];
+}
 export function clean(value = '') {
   return value.replace(/https?:\/\/[^\s]+/gi, ' ')
     .replace(/(?:Bearer\s+|sk-|gh[pousr]_|eyJ)[\w.=-]{8,}|[a-z\d_-]{36,}/gi, ' ')
@@ -16,7 +26,8 @@ export function clean(value = '') {
 
 // Prioritize identifying text. Keep metadata/paragraphs only if they add evidence.
 export function contextFor(node: TabNode, state: AppState, cfg: TitleConfig, dom: Fields, avoid?: string): Fields {
-  const url = allowedUrl(node.url, cfg.excluded);
+  const excluded = effectiveTitleExcluded(cfg, state.settings);
+  const url = allowedUrl(node.url, excluded);
   if (!url) return {};
   const result: Fields = {};
   let left = cfg.budget;
@@ -49,7 +60,7 @@ export function contextFor(node: TabNode, state: AppState, cfg: TitleConfig, dom
     add('excerpt', dom.excerpt, 300);
   if (s.workspace) add('workspace', state.workspaces.find(ws => ws.id === node.workspaceId)?.name, 40);
   const parent = node.parentTabId == null ? undefined : state.tabs[node.parentTabId];
-  if (s.parent && parent && allowedUrl(parent.url, cfg.excluded)) add('parent', stableTitle(parent.title), 80);
+  if (s.parent && parent && allowedUrl(parent.url, excluded)) add('parent', stableTitle(parent.title), 80);
   if (s.tag) add('tag', getEffectiveTag(node)?.label, 40);
   return result;
 }
@@ -124,7 +135,16 @@ export function validateTitles(content: string, items: Fields[], tokens = 0) {
   return result;
 }
 
-export async function requestTitles(items: Fields[], cfg: TitleConfig, key: string, stop: AbortSignal, trace?: number) {
+export async function requestTitles(
+  items: Fields[],
+  cfg: TitleConfig,
+  keyOrConfig: string | ResolvedAiConfig,
+  stop: AbortSignal,
+  trace?: number,
+) {
+  const ai = typeof keyOrConfig === 'string'
+    ? resolveAiConfig({ aiProvider: 'deepseek', deepseekApiKey: keyOrConfig })
+    : keyOrConfig;
   const start = Date.now();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -132,16 +152,22 @@ export async function requestTitles(items: Fields[], cfg: TitleConfig, key: stri
   stop.addEventListener('abort', abort);
   try {
     if (stop.aborted) throw new RequestFailure('已取消');
-    const res = await fetch(DEEPSEEK_API_BASE + '/chat/completions', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (ai.apiKey) headers.Authorization = 'Bearer ' + ai.apiKey;
+    const body: Record<string, unknown> = {
+      model: ai.model || MODEL,
+      temperature: 0.15,
+      max_tokens: 1400,
+      response_format: { type: 'json_object' },
+      messages: [{ role: 'system', content: rules }, { role: 'user', content: JSON.stringify({
+        preference: clean(cfg.preference), pages: items.map((fields, i) => ({ id: i + 1, ...fields })),
+      }) }],
+    };
+    if (ai.isDeepSeek) body.thinking = { type: 'disabled' };
+    const res = await fetch(ai.baseUrl + '/chat/completions', {
       method: 'POST', signal: controller.signal, redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.trim() },
-      body: JSON.stringify({
-        model: MODEL, thinking: { type: 'disabled' }, temperature: 0.15, max_tokens: 1400,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: rules }, { role: 'user', content: JSON.stringify({
-          preference: clean(cfg.preference), pages: items.map((fields, i) => ({ id: i + 1, ...fields })),
-        }) }],
-      }),
+      headers,
+      body: JSON.stringify(body),
     });
     if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 AI API Key', false, res.status);
     if (res.status === 402) throw new RequestFailure('AI 余额不足', false, res.status);
@@ -151,6 +177,7 @@ export async function requestTitles(items: Fields[], cfg: TitleConfig, key: stri
       throw error;
     });
     const tokens = Number.isSafeInteger(data?.usage?.total_tokens) && data.usage.total_tokens >= 0 ? data.usage.total_tokens : 0;
+    void recordAiUsage('titles', tokens, 1).catch(() => {});
     const choice = data?.choices?.[0];
     if (choice?.finish_reason === 'length') throw new TitleResponseFailure('AI 回复被截断', tokens);
     if (choice?.finish_reason === 'content_filter') throw new TitleResponseFailure('AI 回复被过滤', tokens, false);

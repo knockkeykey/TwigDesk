@@ -100,9 +100,6 @@ try {
     const created = await send('CREATE_WORKSPACE_TAB', {workspaceId:null});
     const tabId = created.tabId;
     assert.equal(created.ok, true);
-    assert.ok((await send('SET_TAB_POSITION_PINNED', {tabId,pinned:true})).ok);
-    assert.equal((await send('CLOSE_TAB', {tabId})).ok,false);
-    assert.ok((await send('SET_TAB_POSITION_PINNED', {tabId,pinned:false})).ok);
     await worker.run(() => { globalThis.rejectKey = 'tabspace_snapshots_v1'; });
     // Force a new safety snapshot even when the previous one matches the layout.
     const blocked = await send('CLOSE_TAB', {tabId});
@@ -138,7 +135,7 @@ try {
     assert.ok(report.environment.includes('TwigDesk'));
     assert.doesNotMatch(JSON.stringify(report),/SENSITIVE|SECRET|synthetic|https?:|chrome-extension:/);
     assert.ok(report.rows.every(row=>Buffer.byteLength(JSON.stringify(row)) <= 500));
-    for (const [action,phase,reason] of [['关闭标签页','校验','固定标签保护'],['关闭标签页','安全快照','存储空间不足'],['重新保存','保存','保存失败']]) {
+    for (const [action,phase,reason] of [['关闭标签页','安全快照','存储空间不足'],['重新保存','保存','保存失败']]) {
       const row = report.rows.find(r => r.failed && r.action===action && r.phase===phase);
       assert.ok(row, JSON.stringify(report.overview));
       assert.equal(row.source,'侧栏');
@@ -153,19 +150,7 @@ try {
     const recovered = report.rows.find(r=>r.action==='保存已恢复');
     assert.ok(recovered && !recovered.failed);
     assert.ok(recovered.detail.includes('上次失败 S'));
-    await page.run(() => {
-      const input = document.querySelector('input[aria-label="搜索日志"]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'固定标签保护');
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-    });
-    await clickButton('复制首条');
-    const copied = await until(()=>page.run(()=>window.copiedText),'copied diagnostic context');
-    assert.match(copied,/选中记录 · .*关闭标签页 · 校验 · 固定标签保护/);
-    assert.match(copied,/子树是否有固定项/);
-    assert.match(copied,/正常 设置标签固定/);
-    assert.doesNotMatch(copied,/SECRET|SENSITIVE|https?:/);
-    if (process.env.TABSPACE_DIAGNOSTIC_SAMPLE) await writeFile(process.env.TABSPACE_DIAGNOSTIC_SAMPLE,copied);
-    console.log('Verified pinned tab, safety snapshot, failed save, recovery, correlated export and contextual copy');
+    console.log('Verified safety snapshot, failed save, recovery and correlated diagnostics');
 
     // Drive the real diagnostics transaction in this disposable profile.
     // Avoid adding test-only runtime messages to the shipped worker.
@@ -294,6 +279,7 @@ try {
     chrome.runtime.sendMessage = (msg,...args) => msg.type === 'GET_STATE'
       ? Promise.reject(new Error('Could not establish connection. SENSITIVE')) : send(msg,...args);
   `});
+  await click('.fb-nav button:first-child');
   await page.cdp('Page.reload');
   await until(() => page.run(() => document.body.textContent.includes('未能加载设置')).catch(() => false), 'settings failure');
   await wait('textarea.fb-input');
@@ -303,7 +289,7 @@ try {
   assert.match(disconnected,/读取状态 .*通信 · 后台未连接/);
   assert.doesNotMatch(disconnected,/SENSITIVE/);
   await page.run(() => { window.fetch = async () => new Response(null,{status:503}); });
-  await click('.fb-nav button:nth-child(2)');
+  await click('#fb-subtab-history');
   await wait('.fb-record');
   await page.run(async () => {
     const db = await new Promise((resolve,reject) => {

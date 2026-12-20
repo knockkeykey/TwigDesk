@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowLeftToLine, ChevronsDownUp, Inbox, LocateFixed, Minus, PanelTop, Plus, Redo2,
+  ArrowLeft, ChevronsDownUp, Inbox, LocateFixed, Minus, PanelTop, Plus, Redo2,
   RotateCcw, Search, Undo2, Volume2,
 } from 'lucide-react';
 import { useFlipList } from '../shared/motion';
@@ -14,7 +14,7 @@ export const toolbarButtons = {
   collapse: { label: '折叠', Icon: ChevronsDownUp },
   playing: { label: '静音', Icon: Volume2 },
   locate: { label: '定位', Icon: LocateFixed },
-  recent: { label: '返回', Icon: ArrowLeftToLine },
+  recent: { label: '返回', Icon: ArrowLeft },
   add: { label: '新建', Icon: Plus },
 };
 

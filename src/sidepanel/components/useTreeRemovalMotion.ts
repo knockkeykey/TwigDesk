@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { MOTION_EASE_OUT, triggerArrivalFlash } from '../../shared/motion';
+import { MOTION_EASE_SMOOTH, triggerArrivalFlash } from '../../shared/motion';
 import type { TreeTabItem, WorkspaceTreeRow } from '../../shared/tree';
 
 type RowSnapshot = {
@@ -73,6 +73,7 @@ export function useTreeRemovalMotion(
   dragLayout = ''
 ): void {
   const previous = useRef(new Map<string, RowSnapshot>());
+  const prevTabIds = useRef(new Set<string>());
   const prevCollapsed = useRef(new Map<number, boolean>());
   const previousDragLayout = useRef('');
   const prevIndent = useRef(indent);
@@ -112,6 +113,7 @@ export function useTreeRemovalMotion(
     const current = new Map<string, RowSnapshot>();
     for (const element of tree.querySelectorAll<HTMLElement>('[data-tree-motion]')) {
       if (dragLayout && element.closest('.is-lifted')) continue;
+      if (element.closest('.tree-children[data-state="closing"]')) continue;
       const style = getComputedStyle(element);
       current.set(element.dataset.treeMotion!, {
         element,
@@ -130,6 +132,7 @@ export function useTreeRemovalMotion(
     if (!hasHydrated.current || !motionEnabled) {
       hasHydrated.current = true;
       previous.current = current;
+      prevTabIds.current = tabIds;
       prevCollapsed.current = collapsedMap;
       prevIndent.current = indent;
       prevHeightRef.current = nextHeight;
@@ -165,15 +168,23 @@ export function useTreeRemovalMotion(
       return animation;
     };
 
+    let hasCollapseToggle = false;
     const expandedChildKeys = new Set<string>();
     for (const [tabId, isCollapsedNow] of collapsedMap) {
-      if (prevCollapsed.current.get(tabId) === true && !isCollapsedNow) {
-        const descendants = descendantsByParent.get(tabId);
-        if (descendants) {
-          for (const key of descendants) expandedChildKeys.add(key);
+      const wasCollapsed = prevCollapsed.current.get(tabId);
+      if (wasCollapsed !== undefined && wasCollapsed !== isCollapsedNow) {
+        hasCollapseToggle = true;
+        if (wasCollapsed && !isCollapsedNow) {
+          const descendants = descendantsByParent.get(tabId);
+          if (descendants) {
+            for (const key of descendants) expandedChildKeys.add(key);
+          }
         }
       }
     }
+    const hasActiveBranchMotion = Boolean(
+      tree.querySelector('.tree-children:is([data-state="opening"], [data-state="closing"])')
+    );
 
     const added: Array<[string, RowSnapshot, boolean]> = [];
     const moved: Array<[string, RowSnapshot, number, number]> = [];
@@ -199,17 +210,17 @@ export function useTreeRemovalMotion(
           const animation = play(
             snapshot.element,
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-            { duration: 200, easing: MOTION_EASE_OUT, fill: 'backwards' }
+            { duration: 360, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
           );
           snapshot.motion = { animation, dx, dy };
         }
       }
       for (const [, snapshot] of added) {
         play(snapshot.element, [{ opacity: 0 }, { opacity: snapshot.opacity }],
-          { duration: 140, easing: MOTION_EASE_OUT });
+          { duration: 260, easing: MOTION_EASE_SMOOTH });
       }
     } else if (removed.length && canAnimate) {
-      // Exact removal contract: responsive ease-out ghost dismissal + staged FLIP for surviving rows.
+      // Exact removal contract: smooth ghost dismissal + staged FLIP for surviving rows.
       removed.forEach(([key, snapshot], index) => {
         const ghost = snapshot.element.cloneNode(true) as HTMLElement;
         ghost.removeAttribute('id');
@@ -242,9 +253,9 @@ export function useTreeRemovalMotion(
           ghost,
           exitFrames,
           {
-            duration: reduceMotion ? 90 : 180,
+            duration: reduceMotion ? 90 : 360,
             delay: stagger,
-            easing: reduceMotion ? 'ease-out' : MOTION_EASE_OUT,
+            easing: reduceMotion ? 'ease-out' : MOTION_EASE_SMOOTH,
             fill: 'forwards',
           },
           () => ghost.remove()
@@ -255,7 +266,7 @@ export function useTreeRemovalMotion(
           const animation = play(
             snapshot.element,
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-            { duration: 210, delay: 75, easing: MOTION_EASE_OUT, fill: 'backwards' }
+            { duration: 420, delay: 110, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
           );
           snapshot.motion = { animation, dx, dy };
         }
@@ -264,7 +275,7 @@ export function useTreeRemovalMotion(
           const hAnim = play(
             tree,
             [{ height: `${startHeight}px` }, { height: `${nextHeight}px` }],
-            { duration: 210, delay: 75, easing: MOTION_EASE_OUT, fill: 'backwards' },
+            { duration: 420, delay: 110, easing: MOTION_EASE_SMOOTH, fill: 'backwards' },
             () => {
               if (heightAnimRef.current === hAnim) heightAnimRef.current = null;
             }
@@ -282,7 +293,7 @@ export function useTreeRemovalMotion(
                 { opacity: 0.01, transform: 'translateY(-5px) scale(0.98)' },
                 { opacity: 1, transform: 'none' },
               ],
-              { duration: 190, delay: 55, easing: MOTION_EASE_OUT, fill: 'backwards' }
+              { duration: 320, delay: 90, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
             );
           }
           if (!isFromExpand) {
@@ -291,90 +302,101 @@ export function useTreeRemovalMotion(
         }
       }
     } else if (canAnimate && !indentChanged) {
-      // Non-removal structural changes: insertion/restore, reorder/reparent, subtree expand/collapse.
-      const totalChanged = added.length + moved.length;
-      if (reduceMotion) {
-        // Reduced motion: skip spatial FLIP, keep arrival highlight on genuinely added/restored tabs.
-        if (added.length <= BATCH_ROW_THRESHOLD) {
+      // TreeChildrenPanel owns smooth height/opacity collapse & expand motion for subtrees.
+      // Never fight it with conflicting per-row FLIPs, tree height animations, or batch opacity blinks.
+      if (hasCollapseToggle || hasActiveBranchMotion) {
+        for (const [key, snapshot] of added) {
+          if (!prevTabIds.current.has(key)) {
+            triggerArrivalFlash(snapshot.element);
+          }
+        }
+      } else {
+        // Non-removal structural changes: insertion/restore, reorder/reparent.
+        const totalChanged = added.length + moved.length;
+        if (reduceMotion) {
+          // Reduced motion: skip spatial FLIP, keep arrival highlight on genuinely added/restored tabs.
+          if (added.length <= BATCH_ROW_THRESHOLD) {
+            for (const [, snapshot, isFromExpand] of added) {
+              if (!isFromExpand) {
+                triggerArrivalFlash(snapshot.element);
+              }
+            }
+          }
+        } else if (totalChanged > BATCH_ROW_THRESHOLD) {
+          // Batch degradation: calm container fade instead of chaotic per-row flying.
+          play(
+            tree,
+            [{ opacity: 0.72 }, { opacity: 1 }],
+            { duration: 300, easing: MOTION_EASE_SMOOTH }
+          );
+        } else {
+          for (const [, snapshot, dx, dy] of moved) {
+            const animation = play(
+              snapshot.element,
+              [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+              { duration: 420, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+            );
+            snapshot.motion = { animation, dx, dy };
+          }
+
+          // Highlight the primary moved row on reorder/reparent so the user sees which row landed where.
+          if (added.length === 0 && moved.length > 0) {
+            const reparented = moved.filter(([key, , dx]) => key.startsWith('tab:') && Math.abs(dx) >= 4);
+            if (reparented.length > 0 && reparented.length <= 3) {
+              for (const [, snapshot] of reparented) {
+                triggerArrivalFlash(snapshot.element);
+              }
+            } else if (moved.length >= 2) {
+              const tabMoves = moved.filter(([key]) => key.startsWith('tab:'));
+              const positives = tabMoves.filter(([, , , dy]) => dy > 0.5);
+              const negatives = tabMoves.filter(([, , , dy]) => dy < -0.5);
+              // A single row jumping across siblings moves opposite to all neighbors it crossed.
+              const primary =
+                positives.length === 1 && negatives.length >= 1
+                  ? positives[0]
+                  : negatives.length === 1 && positives.length >= 1
+                    ? negatives[0]
+                    : null;
+              if (primary) {
+                triggerArrivalFlash(primary[1].element);
+              }
+            }
+          }
+
           for (const [, snapshot, isFromExpand] of added) {
+            play(
+              snapshot.element,
+              [
+                {
+                  opacity: 0.01,
+                  transform: isFromExpand ? 'translateY(-5px)' : 'translateY(-5px) scale(0.98)',
+                },
+                { opacity: 1, transform: 'none' },
+              ],
+              { duration: isFromExpand ? 320 : 360, easing: MOTION_EASE_SMOOTH }
+            );
+            // Genuine new/moved-in/restored tab gets a soft single arrival flash (never on subtree expand).
             if (!isFromExpand) {
               triggerArrivalFlash(snapshot.element);
             }
           }
-        }
-      } else if (totalChanged > BATCH_ROW_THRESHOLD) {
-        // Batch degradation: calm container fade instead of chaotic per-row flying.
-        play(
-          tree,
-          [{ opacity: 0.72 }, { opacity: 1 }],
-          { duration: 160, easing: MOTION_EASE_OUT }
-        );
-      } else {
-        for (const [, snapshot, dx, dy] of moved) {
-          const animation = play(
-            snapshot.element,
-            [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-            { duration: 220, easing: MOTION_EASE_OUT, fill: 'backwards' }
-          );
-          snapshot.motion = { animation, dx, dy };
-        }
-
-        // Highlight the primary moved row on reorder/reparent so the user sees which row landed where.
-        if (added.length === 0 && moved.length > 0) {
-          const reparented = moved.filter(([key, , dx]) => key.startsWith('tab:') && Math.abs(dx) >= 4);
-          if (reparented.length > 0 && reparented.length <= 3) {
-            for (const [, snapshot] of reparented) {
-              triggerArrivalFlash(snapshot.element);
-            }
-          } else if (moved.length >= 2) {
-            const tabMoves = moved.filter(([key]) => key.startsWith('tab:'));
-            const positives = tabMoves.filter(([, , , dy]) => dy > 0.5);
-            const negatives = tabMoves.filter(([, , , dy]) => dy < -0.5);
-            // A single row jumping across siblings moves opposite to all neighbors it crossed.
-            const primary =
-              positives.length === 1 && negatives.length >= 1
-                ? positives[0]
-                : negatives.length === 1 && positives.length >= 1
-                  ? negatives[0]
-                  : null;
-            if (primary) {
-              triggerArrivalFlash(primary[1].element);
-            }
+          if (startHeight !== null && Math.abs(startHeight - nextHeight) >= 1) {
+            const hAnim = play(
+              tree,
+              [{ height: `${startHeight}px` }, { height: `${nextHeight}px` }],
+              { duration: 420, easing: MOTION_EASE_SMOOTH },
+              () => {
+                if (heightAnimRef.current === hAnim) heightAnimRef.current = null;
+              }
+            );
+            heightAnimRef.current = hAnim;
           }
-        }
-
-        for (const [, snapshot, isFromExpand] of added) {
-          play(
-            snapshot.element,
-            [
-              {
-                opacity: 0.01,
-                transform: isFromExpand ? 'translateY(-5px)' : 'translateY(-5px) scale(0.98)',
-              },
-              { opacity: 1, transform: 'none' },
-            ],
-            { duration: isFromExpand ? 160 : 190, easing: MOTION_EASE_OUT }
-          );
-          // Genuine new/moved-in/restored tab gets a soft single arrival flash (never on subtree expand).
-          if (!isFromExpand) {
-            triggerArrivalFlash(snapshot.element);
-          }
-        }
-        if (startHeight !== null && Math.abs(startHeight - nextHeight) >= 1) {
-          const hAnim = play(
-            tree,
-            [{ height: `${startHeight}px` }, { height: `${nextHeight}px` }],
-            { duration: 210, easing: MOTION_EASE_OUT },
-            () => {
-              if (heightAnimRef.current === hAnim) heightAnimRef.current = null;
-            }
-          );
-          heightAnimRef.current = hAnim;
         }
       }
     }
 
     previous.current = current;
+    prevTabIds.current = tabIds;
     prevCollapsed.current = collapsedMap;
     prevIndent.current = indent;
     prevHeightRef.current = nextHeight;
@@ -383,17 +405,25 @@ export function useTreeRemovalMotion(
   useLayoutEffect(() => {
     const tree = treeRef.current;
     if (!tree) return;
-    const observer = new ResizeObserver(() => {
+    const syncGeometry = () => {
       if (running.current.size) return;
+      if (tree.querySelector('.tree-children:is([data-state="opening"], [data-state="closing"])')) return;
       const geometry = treeGeometry(tree);
       prevHeightRef.current = geometry.height;
-      for (const snapshot of previous.current.values()) {
+      for (const [key, snapshot] of previous.current) {
+        if (!snapshot.element.isConnected) {
+          previous.current.delete(key);
+          continue;
+        }
         Object.assign(snapshot, geometry.row(snapshot.element));
       }
-    });
+    };
+    const observer = new ResizeObserver(syncGeometry);
     observer.observe(tree);
+    tree.addEventListener('tree-motion-end', syncGeometry);
     return () => {
       observer.disconnect();
+      tree.removeEventListener('tree-motion-end', syncGeometry);
       for (const [animation, cleanup] of running.current) {
         animation.cancel();
         cleanup();

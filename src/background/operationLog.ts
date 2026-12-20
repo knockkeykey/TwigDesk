@@ -45,6 +45,26 @@ export function locationOf(state: AppState, id: number) {
     '位置 ' + order, ...(node.windowId == null ? [] : [alias('N', node.windowId)])].join(' · ');
 }
 
+// The native group is the input snapshot. The location is the tree decision
+// before any asynchronous grouping or deduplication can change it.
+export function tabPlacementDetail(state: AppState, tab: chrome.tabs.Tab, info: {
+  event: '创建' | '更新先到' | '地址补齐' | '导航';
+  wake: boolean;
+  sourceTabId?: number;
+  previousActiveId?: number;
+  usedPrevious: boolean;
+}) {
+  const source = info.sourceTabId !== undefined ? '导航来源 ' + alias('T', info.sourceTabId)
+    : tab.openerTabId !== undefined ? '浏览器来源 ' + alias('T', tab.openerTabId)
+    : info.usedPrevious ? '采用上一页' : '无明确来源';
+  return [
+    locationOf(state, tab.id!), info.event, info.wake && '唤醒补位',
+    tab.active ? '前台' : '后台', source,
+    '上一页 ' + alias('T', info.previousActiveId ?? null),
+    '原生组 ' + alias('G', tab.groupId != null && tab.groupId >= 0 ? tab.groupId : null),
+  ].filter(Boolean).join(' · ');
+}
+
 function position(msg: RuntimeMessage, state: AppState) {
   if ('tabId' in msg && msg.tabId != null) return locationOf(state, msg.tabId);
   if (msg.type === 'CREATE_SIBLING_TAB') return locationOf(state, msg.sourceTabId);
@@ -90,7 +110,6 @@ function intent(msg: RuntimeMessage) {
       return '目标 ' + target + (msg.position === 'before' ? '前' : '后');
     }
     case 'MOVE_WORKSPACE_TO_WINDOW': return '目标 ' + alias('N', msg.targetWindowId);
-    case 'SET_TAB_POSITION_PINNED': return msg.pinned ? '固定' : '解除';
     case 'CREATE_VIRTUAL_TAB': return msg.placement?.mode === 'wrap' && Array.isArray(msg.placement.tabIds)
       ? '归组 ' + msg.placement.tabIds.length + ' 项' : '根级';
     case 'CLOSE_TAB': return msg.includeSubtree ? '包含子树' : '仅当前';

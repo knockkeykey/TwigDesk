@@ -306,15 +306,6 @@ try {
       });
     }
   });
-  await scenario('D08', 'sidebar fixed position protects close and can be released', 'sidebar pointer', async () => {
-    await menu(duplicate, 'P');
-    await check('fixed', data => {
-      assert.equal(data.model.tabs[duplicate].positionPinned, true);
-      assert.equal(data.rows.find(row => row.id === duplicate)?.closeDisabled, true);
-    });
-    await menu(duplicate, 'P');
-    await check('unfixed', data => assert.equal(data.model.tabs[duplicate].positionPinned, false));
-  });
   await scenario('D09', 'sidebar closes a background tab without closing its companion', 'sidebar pointer', async () => {
     await panel.cdp('Page.bringToFront');
     await click(panel, `#tab-row-${duplicate} [aria-label="关闭标签"]`);
@@ -474,12 +465,15 @@ try {
   });
   await scenario('D17', 'worker termination and wake-up preserve all metadata', 'CDP worker stop + real extension wake', async () => {
     const before = await state();
-    const worker = (await browser.targets()).find(target => target.type === 'service_worker' && target.url === browser.worker.url);
-    assert.ok(worker);
-    await panel.cdp('ServiceWorker.enable');
-    await panel.cdp('ServiceWorker.stopAllWorkers');
-    // Stop only the isolated profile's workers and require actual termination.
-    await until(async () => !(await browser.targets()).some(target => target.targetId === worker.targetId), 'worker stopped');
+    async function stopWorker() {
+      const worker = (await browser.targets()).find(target => target.type === 'service_worker' && target.url === browser.worker.url);
+      assert.ok(worker);
+      await panel.cdp('ServiceWorker.enable');
+      await panel.cdp('ServiceWorker.stopAllWorkers');
+      // Stop only the isolated profile's workers and require actual termination.
+      await until(async () => !(await browser.targets()).some(target => target.targetId === worker.targetId), 'worker stopped');
+    }
+    await stopWorker();
     await check('worker wakes from message', data => {
       for (const tab of Object.values(before.tabs).filter(tab => tab.url.startsWith(fixture.origin))) {
         const current = data.model.tabs[tab.tabId];
@@ -489,6 +483,35 @@ try {
       }
       assert.deepEqual(workspace(data.model, source.id).rootOrder, workspace(before, source.id).rootOrder);
     });
+
+    await native(id => chrome.tabs.update(id, { active: true }), root);
+    await check('source active before sleep', data => assert.ok(data.model.tabs[root].active));
+    await stopWorker();
+    const url = fixture.url('external-wake');
+    await browser.cdp('Target.createTarget', { url });
+    await check('foreground URL wakes worker under the previous active tab', data => {
+      const link = data.native.find(tab => tab.url === url);
+      assert.ok(link?.active);
+      assert.equal(data.model.tabs[link.id].parentTabId, root);
+      assert.equal(data.model.tabs[link.id].workspaceId, source.id);
+      assert.equal(link.groupId, workspace(data.model, source.id).chromeGroupId);
+      const ids = data.rows.map(row => row.id);
+      assert.equal(ids[ids.indexOf(root) + 1], link.id);
+    });
+    const placement = await until(() => native(async () => {
+      const read = request => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const db = await read(indexedDB.open('tabspace-diagnostics'));
+      const rows = await read(db.transaction('events').objectStore('events').getAll());
+      db.close();
+      return rows.findLast(row => row.action === '新标签归属' && row.detail.includes('唤醒补位'));
+    }), 'placement decision in local diagnostics');
+    assert.equal(placement.reason, '插入首个子页');
+    assert.match(placement.detail, /父级 (T\d+) .*前台 · (?:采用上一页|浏览器来源 \1) · 上一页 \1\b/);
+    assert.doesNotMatch(JSON.stringify(placement), /external-wake|Daily|127\.0\.0\.1|https?:/);
+    assert.ok(Buffer.byteLength(JSON.stringify(placement)) <= 500);
   });
   await scenario('D18', 'URL tag rules follow SPA navigation and can be disabled', 'page pointer + settings command', async () => {
     const { tabId } = await ok('CREATE_WORKSPACE_TAB', { workspaceId: source.id });

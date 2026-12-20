@@ -173,8 +173,8 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
     <section className="tg-settings" id="auto-tags" data-ws-color="blue">
       <header className="tg-hero">
         <div>
-          <h2>标签规则</h2>
-          <p>从上到下匹配，第一条命中的规则生效。单页手动标签始终优先。</p>
+          <h2>自动标签规则</h2>
+          <p>按网址或标题自动给网页打标签，从上到下优先命中第一条。单页手动标签始终优先。</p>
         </div>
         <TagIllustration />
       </header>

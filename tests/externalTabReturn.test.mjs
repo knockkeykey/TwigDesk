@@ -37,9 +37,12 @@ function setup({ cold = false, tabs, session = {}, beforeGet } = {}) {
     windows: Object.assign(Object.create(inert), {
       getAll: async () => [1, 2].map(id => ({ id, type: 'normal', incognito: false })),
     }),
-    tabGroups: Object.assign(Object.create(inert), { query: async () => [] }),
+    tabGroups: Object.assign(Object.create(inert), { TAB_GROUP_ID_NONE: -1, query: async () => [] }),
     storage: {
-      local: { get: async () => copy(local), set: async data => Object.assign(local, copy(data)) },
+      local: {
+        get: async () => copy(local), set: async data => Object.assign(local, copy(data)),
+        remove: async keys => { for (const key of [keys].flat()) delete local[key]; },
+      },
       session: { get: async () => copy(saved), set: async data => Object.assign(saved, copy(data)) },
     },
     tabs: {
@@ -371,13 +374,12 @@ test('a title/loading refresh during native lookup does not skip duplicate handl
   assert.equal(s.h.state.tabs[2], undefined);
 });
 
-for (const change of ['workspace', 'parent', 'pin', 'setting']) {
+for (const change of ['workspace', 'parent', 'setting']) {
   test(`a ${change} change during duplicate lookup prevents closing the page`, async () => {
     const s = setup({ beforeGet(id, state) {
       if (id !== 2) return;
       if (change === 'workspace') state.tabs[2] = { ...state.tabs[2], workspaceId: 'moved' };
       if (change === 'parent') state.tabs[2] = { ...state.tabs[2], parentTabId: 1 };
-      if (change === 'pin') state.tabs[2] = { ...state.tabs[2], positionPinned: true };
       if (change === 'setting') state.settings.dedupEnabled = false;
     } });
     s.h.state.settings.dedupEnabled = true;
@@ -388,3 +390,48 @@ for (const change of ['workspace', 'parent', 'pin', 'setting']) {
     assert.ok(s.live.has(1) && s.live.has(2));
   });
 }
+
+for (const timing of ['before', 'after', 'concurrent']) {
+  test(`external link opens as a child of the previous active tab (activation ${timing})`, async () => {
+    const s = setup();
+    await s.create(3, {}, timing);
+    assert.equal(s.h.state.tabs[3].parentTabId, 1);
+  });
+}
+
+for (const first of [true, false]) {
+  test(`external link follows child order under a nested active tab (first=${first})`, async () => {
+    const s = setup();
+    const { tabs, settings, workspaces } = s.h.state;
+    settings.newChildFirst = first;
+    workspaces.push({ id: 'ws', windowId: 1, chromeGroupId: 7, rootOrder: [], dividers: [] });
+    Object.assign(tabs[1], { workspaceId: 'ws', parentTabId: 2, collapsed: true });
+    tabs[2].workspaceId = 'ws';
+    tabs[4] = { ...tabs[1], tabId: 4, active: false, parentTabId: 1, order: 5 };
+    await s.create(3, { groupId: 7, url: '', pendingUrl: 'https://external.test/' });
+    assert.equal(tabs[3].workspaceId, 'ws');
+    assert.equal(tabs[3].parentTabId, 1);
+    assert.equal(tabs[1].collapsed, false);
+    assert.ok(first ? tabs[3].order < tabs[4].order : tabs[3].order > tabs[4].order);
+  });
+}
+
+test('an external URL arriving after creation still attaches to the original active page', async () => {
+  const s = setup();
+  await s.create(3, { url: '', status: 'loading' });
+  await s.update(3, { url: 'https://external.test/' });
+  assert.equal(s.h.state.tabs[3].parentTabId, 1);
+});
+
+test('external placement respects native sources, window boundaries and manual new tabs', async () => {
+  for (const [patch, expected] of [
+    [{ openerTabId: 2 }, 2], [{ openerTabId: 20 }, null], [{ windowId: 2 }, 20],
+    [{ active: false }, null], [{ groupId: 99 }, null], [{ url: 'chrome://newtab/' }, null],
+    [{ url: 'chrome-extension://test/options.html' }, null],
+  ]) {
+    const s = setup();
+    await s.create(3, patch);
+    await s.update(3, { url: 'https://another.test/' });
+    assert.equal(s.h.state.tabs[3].parentTabId, expected, JSON.stringify(patch));
+  }
+});

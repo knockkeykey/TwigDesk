@@ -43,6 +43,8 @@ function setup({ saved, tabs = [], groups = [], windows = [{ id: 10, type: 'norm
         if (values.tabspace_state_v1 && browser.failStateSave) throw new Error('QUOTA_BYTES');
         if (values.tabspace_state_v1 && browser.waitForStateSave) await browser.waitForStateSave;
         Object.assign(storage, copy(values));
+      }, remove: async keys => {
+        for (const key of [keys].flat()) delete storage[key];
       } },
       session: { get: async () => copy(session), set: async values => Object.assign(session, copy(values)) },
     },
@@ -156,7 +158,6 @@ test('same-session sync never resurrects a closed tab as a pending recovery reco
 
 test('same-session restore maps newly assigned IDs of discarded tabs back into the existing group layout', async () => {
   const saved = fixture();
-  saved.tabs[1].positionPinned = true;
   saved.tabs[3].createdFrom = { tabId: 1, title: 'Source' };
   saved.tabs[4] = { ...saved.tabs[2], tabId: 4, order: 3, parentTabId: 2, manualTag: { label: 'Duplicate', tone: 'soft' } };
   const env = setup({ saved, session: { tabspace_layout_session: true },
@@ -164,7 +165,6 @@ test('same-session restore maps newly assigned IDs of discarded tabs back into t
     tabs: [1, 3, 2, 4].map((id, index) => ({ ...live(10 + id, saved.tabs[id].url, index, 7, 1), discarded: true })) });
   await env.h.initialize();
   assert.deepEqual(rows(env.h), [11, 'line', 12]);
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
   assert.equal(env.h.state.tabs[13].parentTabId, 11);
   assert.equal(env.h.state.tabs[13].createdFrom.tabId, 11);
   assert.equal(env.h.state.tabs[14].parentTabId, 12);
@@ -180,7 +180,6 @@ test('same-session restore maps newly assigned IDs of discarded tabs back into t
 for (const timing of ['awake', 'wake', 'update-first', 'batch', 'replace-only']) {
   test(`discard replacement keeps one saved slot and never auto-opens a copy (${timing})`, async () => {
     const saved = fixture();
-    saved.tabs[1].positionPinned = true;
     saved.tabs[3].createdFrom = { tabId: 1, title: 'source' };
     // A deliberate same-URL copy must survive, with its own identity.
     saved.tabs[2].url = saved.tabs[1].url;
@@ -207,7 +206,6 @@ for (const timing of ['awake', 'wake', 'update-first', 'batch', 'replace-only'])
     for (const state of [env.h.state, env.storage.tabspace_state_v1]) {
       assert.deepEqual(Object.keys(state.tabs).map(Number), [2, childId, 11].sort((a, b) => a - b));
       assert.equal(state.tabs[11].discarded, true);
-      assert.equal(state.tabs[11].positionPinned, true);
       assert.equal(state.tabs[11].manualTag.label, 'tag1');
       assert.equal(state.tabs[2].manualTag.label, 'tag2');
       assert.equal(state.tabs[childId].parentTabId, 11);
@@ -224,12 +222,10 @@ for (const timing of ['awake', 'wake', 'update-first', 'batch', 'replace-only'])
 
 test('ordinary same-session closes and revisits do not transfer a workspace layout to new tabs', async () => {
   const saved = fixture();
-  saved.tabs[1].positionPinned = true;
   const env = setup({ saved, session: { tabspace_layout_session: true },
     windows: [{ id: 1, type: 'normal' }], groups: [{ ...group, id: 7, windowId: 1 }],
     tabs: [1, 3, 2].map((id, index) => ({ ...live(10 + id, saved.tabs[id].url, index, 7, 1), discarded: id === 1 })) });
   await env.h.initialize();
-  assert.ok(!env.h.state.tabs[11].positionPinned);
   assert.equal(env.h.state.tabs[13].parentTabId, null);
   assert.equal(env.h.state.workspaces[0].recoveryTabs, undefined);
   assert.equal(env.createdTabs.length, 0);
@@ -572,7 +568,7 @@ test('closing one of multiple windows removes the workspace without creating an 
 
 for (const eventTiming of ['before', 'after']) {
   test(`startup automatically restores missing pages and categories once (${eventTiming})`, async () => {
-    const saved = fixture(); saved.tabs[1].positionPinned = true;
+    const saved = fixture();
     const env = setup({ saved, tabs: [], groups: [], eventTiming });
     await env.h.initialize();
     assert.equal(env.h.state.workspaces[0].recoveryTabs.length, 3);
@@ -585,7 +581,6 @@ for (const eventTiming of ['before', 'after']) {
     assert.equal(env.browser.groups.length, 1);
     assert.deepEqual(rows(env.h), [100, 'line', 102]);
     assert.equal(env.h.state.tabs[101].parentTabId, 100);
-    assert.equal(env.h.state.tabs[100].positionPinned, true);
     assert.equal(env.h.state.tabs[102].manualTag.label, 'tag2');
     assert.equal(env.h.state.workspaces[0].recoveryTabs, undefined);
     await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
@@ -1031,7 +1026,6 @@ function looseFixture() {
   const saved = fixture();
   saved.workspaces = [];
   for (const tab of Object.values(saved.tabs)) tab.workspaceId = null;
-  saved.tabs[1].positionPinned = true;
   saved.tabs[1].tagEmoji = 'pushpin';
   return saved;
 }
@@ -1166,14 +1160,12 @@ test('ungrouped cold restart remaps pins, labels, emoji, collapse, order and par
   const env = setup({ saved, tabs: [live(11, saved.tabs[1].url, 0, -1),
     live(13, saved.tabs[3].url, 1, -1), live(12, saved.tabs[2].url, 2, -1)] });
   await env.h.initialize();
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
   assert.equal(env.h.state.tabs[11].manualTag.label, 'tag1');
   assert.equal(env.h.state.tabs[11].tagEmoji, 'pushpin');
   assert.equal(env.h.state.tabs[11].collapsed, true);
   assert.equal(env.h.state.tabs[13].parentTabId, 11);
   assert.equal(env.h.state.tabs[13].createdFrom.tabId, 11);
   assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
-  assert.equal(env.storage.tabspace_state_v1.tabs[11].positionPinned, true);
 });
 
 test('ungrouped duplicate URLs and reused IDs match one-to-one without overwriting metadata', async () => {
@@ -1183,34 +1175,28 @@ test('ungrouped duplicate URLs and reused IDs match one-to-one without overwriti
   // IDs are only reserved with matching window identity on a cold start; new windows use saved order.
   assert.equal(env.h.state.tabs[2].manualTag.label, 'tag2');
   assert.equal(env.h.state.tabs[11].manualTag.label, 'tag1');
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
 });
 
 test('workspace ownership anchors identical ungrouped URLs to the correct new window', async () => {
   const saved = fixture();
   saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', name: '另一组', chromeGroupId: 8, windowId: 2 });
   saved.tabs[4] = { ...copy(saved.tabs[1]), tabId: 4, workspaceId: 'other', windowId: 2, url: 'https://anchor.test/' };
-  saved.tabs[5] = { ...copy(saved.tabs[1]), tabId: 5, workspaceId: null, url: 'https://shared.test/', positionPinned: true };
-  saved.tabs[6] = { ...copy(saved.tabs[5]), tabId: 6, windowId: 2, positionPinned: false, manualTag: { label: 'window2', tone: 'soft' } };
+  saved.tabs[5] = { ...copy(saved.tabs[1]), tabId: 5, workspaceId: null, url: 'https://shared.test/' };
+  saved.tabs[6] = { ...copy(saved.tabs[5]), tabId: 6, windowId: 2, manualTag: { label: 'window2', tone: 'soft' } };
   const env = setup({ saved, windows: [{ id: 10, type: 'normal' }, { id: 20, type: 'normal' }],
     groups: [group, { ...group, id: 80, title: '另一组', windowId: 20 }], tabs: [live(11, saved.tabs[1].url, 0),
       live(14, saved.tabs[4].url, 0, 80, 20), live(15, saved.tabs[5].url, 1, -1), live(16, saved.tabs[6].url, 1, -1, 20)] });
   await env.h.initialize();
-  assert.equal(env.h.state.tabs[15].positionPinned, true);
-  assert.equal(env.h.state.tabs[16].positionPinned, false);
   assert.equal(env.h.state.tabs[16].manualTag.label, 'window2');
 });
 
 test('ambiguous identical windows retain ungrouped records instead of exchanging pins', async () => {
   const saved = looseFixture(); delete saved.tabs[3];
-  saved.tabs[2] = { ...saved.tabs[1], tabId: 2, windowId: 2, positionPinned: false };
+  saved.tabs[2] = { ...saved.tabs[1], tabId: 2, windowId: 2 };
   const env = setup({ saved, windows: [{ id: 10, type: 'normal' }, { id: 20, type: 'normal' }],
     tabs: [live(11, saved.tabs[1].url, 0, -1), live(12, saved.tabs[1].url, 0, -1, 20)] });
   await env.h.initialize();
-  assert.equal(env.h.state.tabs[11].positionPinned, false);
-  assert.equal(env.h.state.tabs[12].positionPinned, false);
   assert.equal(env.h.state.ungroupedRecoveryTabs.length, 2);
-  assert.equal(env.h.state.ungroupedRecoveryTabs.filter(t => t.positionPinned).length, 1);
   await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
   assert.equal(env.createdTabs.length, 0);
   assert.equal(env.h.state.ungroupedRecoveryTabs.length, 2);
@@ -1230,20 +1216,19 @@ test('five stale blank records disappear without opening tabs or affecting live 
   assert.equal(env.createdTabs.length, 0);
 });
 
-test('blank pages with a tree, pin, emoji or manual label still recover automatically', async () => {
+test('blank pages with a tree, emoji or manual label still recover automatically', async () => {
   const saved = looseFixture();
-  const blank = { ...saved.tabs[1], url: 'chrome://newtab/', manualTag: null, positionPinned: false, tagEmoji: null, collapsed: false };
+  const blank = { ...saved.tabs[1], url: 'chrome://newtab/', manualTag: null, tagEmoji: null, collapsed: false };
   saved.tabs = { 1: blank, 2: { ...blank, tabId: 2, parentTabId: 1 }, 3: { ...blank, tabId: 3, tagEmoji: 'pushpin' },
-    4: { ...blank, tabId: 4, positionPinned: true }, 5: { ...blank, tabId: 5, manualTag: { label: 'label' } },
+    4: { ...blank, tabId: 4 }, 5: { ...blank, tabId: 5, manualTag: { label: 'label' } },
     6: { ...blank, tabId: 6 } };
   const env = setup({ saved });
   await env.h.initialize();
   await env.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
-  assert.equal(env.createdTabs.length, 5);
+  assert.equal(env.createdTabs.length, 4);
   assert.equal(env.h.state.tabs[101].parentTabId, 100);
   assert.equal(env.h.state.tabs[102].tagEmoji, 'pushpin');
-  assert.equal(env.h.state.tabs[103].positionPinned, true);
-  assert.equal(env.h.state.tabs[104].manualTag.label, 'label');
+  assert.equal(Object.values(env.h.state.tabs).find(t => t.manualTag?.label === 'label')?.manualTag.label, 'label');
 });
 
 test('legacy ungrouped records recover in the focused normal window after a previous alarm finished', async () => {
@@ -1291,7 +1276,6 @@ test('startup restores missing ungrouped tabs automatically and reuses native ta
   await resumed.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
   await resumed.lateEvents();
   assert.deepEqual(resumed.createdTabs.map(t => t.url), [saved.tabs[3].url, saved.tabs[2].url]);
-  assert.equal(resumed.h.state.tabs[11].positionPinned, true);
   assert.equal(resumed.h.state.tabs[100].parentTabId, 11);
   assert.equal(resumed.h.state.tabs[100].createdFrom.tabId, 11);
   assert.equal(resumed.h.state.tabs[101].manualTag.label, 'tag2');
@@ -1344,14 +1328,12 @@ test('late native ungrouped restore including blank URL and late parent keeps sa
   const parent = { ...placeholder, url: saved.tabs[1].url, status: 'complete' };
   env.browser.tabs[1] = parent;
   await env.listeners.tabUpdated(11, { url: parent.url, status: 'complete' }, parent);
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
   assert.equal(env.h.state.tabs[13].parentTabId, 11);
   const second = live(12, saved.tabs[2].url, 2, -1);
   env.browser.tabs.push(second); await env.listeners.tabCreated(second);
   assert.equal(env.h.state.tabs[12].manualTag.label, 'tag2');
   assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
   await env.listeners.tabUpdated(11, { title: 'loaded' }, parent);
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
 });
 
 for (const eventTiming of ['before', 'after']) {
@@ -1364,7 +1346,6 @@ for (const eventTiming of ['before', 'after']) {
     assert.equal(second.createdTabs.length, 0);
     const result = await second.h.message({ type: 'RECOVER_UNGROUPED_TABS' }); await second.lateEvents();
     assert.equal(result.ok, true); assert.equal(result.restored, 3);
-    assert.equal(second.h.state.tabs[100].positionPinned, true);
     assert.equal(second.h.state.tabs[101].parentTabId, 100);
     assert.equal(second.h.state.tabs[100].workspaceId, null);
     assert.equal(second.h.state.ungroupedRecoveryTabs, undefined);
@@ -1395,7 +1376,6 @@ test('ungrouped last-window shutdown keeps metadata on disk and recovers it afte
   assert.equal(first.storage.tabspace_state_v1.ungroupedRecoveryTabs.length, 3);
   const second = setup({ saved: first.storage.tabspace_state_v1, tabs: [live(11, saved.tabs[1].url, 0, -1)] });
   await second.h.initialize();
-  assert.equal(second.h.state.tabs[11].positionPinned, true);
   assert.equal(second.h.state.ungroupedRecoveryTabs.length, 2);
   await second.listeners.onAlarm({ name: 'tabspace_recover_workspaces' });
   assert.equal(second.createdTabs.length, 2);
@@ -1428,7 +1408,7 @@ test('a missing same-session ungrouped tab is a closed tab, not another pending 
 });
 
 test('window-close snapshot includes pending tabs, pins, collapse, hierarchy and dividers; restore retains them', async () => {
-  const saved = fixture(); saved.tabs[1].positionPinned = true; saved.tabs[2].positionPinned = true;
+  const saved = fixture();
   const env = setup({ saved, windows: [{ id: 10, type: 'normal' }, { id: 20, type: 'normal' }],
     groups: [group], tabs: [live(11, saved.tabs[1].url, 0)] });
   await env.h.initialize();
@@ -1441,12 +1421,10 @@ test('window-close snapshot includes pending tabs, pins, collapse, hierarchy and
   const ws = point.data.workspaces[0];
   const tabs = [...Object.values(point.data.tabs), ...ws.recoveryTabs];
   assert.equal(tabs.length, 3);
-  assert.equal(tabs.filter(t => t.positionPinned).length, 2);
   assert.equal(tabs.find(t => t.url === saved.tabs[3].url).parentTabId, tabs.find(t => t.url === saved.tabs[1].url).tabId);
   assert.deepEqual(copy(ws.rootOrder.map(t => t.kind)), ['tab', 'divider', 'tab']);
   const result = await env.h.message({ type: 'RESTORE_SNAPSHOT', snapshotId: point.id, workspaceIds: [ws.id], windowId: 20 });
   assert.equal(result.ok, true);
-  assert.equal(Object.values(env.h.state.tabs).filter(t => t.positionPinned).length, 2);
   assert.equal(Object.values(env.h.state.tabs).find(t => t.url === saved.tabs[1].url).collapsed, true);
 });
 
@@ -1460,36 +1438,6 @@ test('window-close snapshot preserves a workspace containing only pending tabs',
   assert.equal(env.h.state.archives, undefined);
 });
 
-test('storage rejection is reported; reads retain the unsaved warning and retry saves the latest pin', async () => {
-  const saved = fixture();
-  const env = setup({ saved, groups: [group], tabs: [live(11, saved.tabs[1].url, 0)] });
-  await env.h.initialize(); await env.flush();
-  env.browser.failStateSave = true;
-  const result = await env.h.message({ type: 'SET_TAB_POSITION_PINNED', tabId: 11, pinned: true });
-  assert.equal(result.ok, false); assert.match(result.error, /尚未保存/);
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
-  assert.notEqual(env.storage.tabspace_state_v1.tabs[11].positionPinned, true);
-  assert.match((await env.h.message({ type: 'GET_STATE' })).state.persistenceError, /保存失败/);
-  env.browser.failStateSave = false;
-  assert.equal((await env.h.message({ type: 'RETRY_SAVE' })).ok, true);
-  assert.equal(env.storage.tabspace_state_v1.tabs[11].positionPinned, true);
-  assert.equal(env.h.state.persistenceError, undefined);
-  assert.equal(env.storage.tabspace_state_v1.persistenceError, undefined);
-});
-
-test('a successful pin response waits for local storage to finish', async () => {
-  const saved = fixture();
-  const env = setup({ saved, groups: [group], tabs: [live(11, saved.tabs[1].url, 0)] });
-  await env.h.initialize(); await env.flush();
-  let release, done = false;
-  env.browser.waitForStateSave = new Promise(resolve => { release = resolve; });
-  const request = env.h.message({ type: 'SET_TAB_POSITION_PINNED', tabId: 11, pinned: true }).then(value => { done = true; return value; });
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-  assert.equal(done, false);
-  release(); assert.equal((await request).ok, true);
-  assert.equal(env.storage.tabspace_state_v1.tabs[11].positionPinned, true);
-});
-
 test('several blank ungrouped placeholders arriving after startup do not block URL restoration', async () => {
   const saved = looseFixture();
   const env = setup({ saved }); await env.h.initialize();
@@ -1501,18 +1449,16 @@ test('several blank ungrouped placeholders arriving after startup do not block U
     env.browser.tabs[index] = tab;
     await env.listeners.tabUpdated(tab.id, { url: tab.url, status: 'complete' }, tab);
   }
-  assert.equal(env.h.state.tabs[11].positionPinned, true);
   assert.equal(env.h.state.tabs[13].parentTabId, 11);
   assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
 });
 
 test('reused window/tab IDs cannot bypass ambiguous cold-start ownership checks', async () => {
   const saved = looseFixture(); delete saved.tabs[3];
-  saved.tabs[2] = { ...saved.tabs[1], tabId: 2, windowId: 2, positionPinned: false };
+  saved.tabs[2] = { ...saved.tabs[1], tabId: 2, windowId: 2 };
   const env = setup({ saved, windows: [{ id: 1, type: 'normal' }, { id: 2, type: 'normal' }],
     tabs: [live(1, saved.tabs[1].url, 0, -1, 1), live(2, saved.tabs[1].url, 0, -1, 2)] });
   await env.h.initialize();
-  assert.equal(env.h.state.tabs[1].positionPinned, false);
   assert.equal(env.h.state.ungroupedRecoveryTabs.length, 2);
 });
 
@@ -1520,14 +1466,12 @@ test('restored workspace groups merged into one window cannot exchange identical
   const saved = fixture();
   saved.workspaces.push({ ...copy(saved.workspaces[0]), id: 'other', name: '另一组', chromeGroupId: 8, windowId: 2 });
   saved.tabs[4] = { ...saved.tabs[1], tabId: 4, workspaceId: 'other', windowId: 2, url: 'https://anchor.test/' };
-  saved.tabs[5] = { ...saved.tabs[1], tabId: 5, workspaceId: null, url: 'https://shared.test/', positionPinned: true };
-  saved.tabs[6] = { ...saved.tabs[5], tabId: 6, windowId: 2, positionPinned: false };
+  saved.tabs[5] = { ...saved.tabs[1], tabId: 5, workspaceId: null, url: 'https://shared.test/' };
+  saved.tabs[6] = { ...saved.tabs[5], tabId: 6, windowId: 2 };
   const env = setup({ saved, groups: [group, { ...group, id: 80, title: '另一组' }],
     tabs: [live(11, saved.tabs[1].url, 0), live(14, saved.tabs[4].url, 1, 80),
       live(15, saved.tabs[5].url, 2, -1), live(16, saved.tabs[6].url, 3, -1)] });
   await env.h.initialize();
-  assert.equal(env.h.state.tabs[15].positionPinned, false);
-  assert.equal(env.h.state.tabs[16].positionPinned, false);
   assert.equal(env.h.state.ungroupedRecoveryTabs.length, 2);
 });
 
@@ -2087,7 +2031,6 @@ test('manual tag, emoji, position pin and domain tag updates persist independent
   } } } });
   await successful(env, 'SET_TAB_TAG', { tabId: 11, tag });
   await successful(env, 'SET_TAB_EMOJI', { tabId: 11, emoji: 'pushpin' });
-  await successful(env, 'SET_TAB_POSITION_PINNED', { tabId: 11, pinned: true });
   env.browser.tabs[0].url = 'https://two.example/path';
   await env.listeners.tabUpdated(11, { url: env.browser.tabs[0].url, title: 'New title' },
     { ...env.browser.tabs[0], title: 'New title' });
@@ -2098,10 +2041,8 @@ test('manual tag, emoji, position pin and domain tag updates persist independent
   assert.deepEqual(copy(tab.manualTag), tag);
   assert.equal(tab.autoTag.label, 'two');
   assert.equal(tab.tagEmoji, 'pushpin');
-  assert.equal(tab.positionPinned, true);
   await successful(restarted, 'SET_TAB_TAG', { tabId: 11, tag: null });
   await successful(restarted, 'SET_TAB_EMOJI', { tabId: 11, emoji: null });
-  await successful(restarted, 'SET_TAB_POSITION_PINNED', { tabId: 11, pinned: false });
   const settings = restarted.h.state.settings;
   await successful(restarted, 'UPDATE_SETTINGS', { settings: { ...settings,
     tagRules: settings.tagRules.filter(rule => rule.urlPattern !== 'two.example') } });
@@ -2109,7 +2050,6 @@ test('manual tag, emoji, position pin and domain tag updates persist independent
   assert.equal(after.manualTag, null);
   assert.equal(after.autoTag, null);
   assert.equal(after.tagEmoji, null);
-  assert.equal(Boolean(after.positionPinned), false);
   assert.equal(after.url, env.browser.tabs[0].url);
   assert.equal(restarted.storage.tabspace_state_v1.settings.tagRules[0].name, 'one');
 });
@@ -2120,7 +2060,6 @@ test('imported settings reapply tag rules to live tabs without changing titles, 
   await env.h.initialize();
   const ownTag = { label: 'Manual override', tone: 'medium' };
   await successful(env, 'SET_TAB_TAG', { tabId: 12, tag: ownTag });
-  await successful(env, 'SET_TAB_POSITION_PINNED', { tabId: 11, pinned: true });
   const before = copy(env.storage.tabspace_state_v1);
   await successful(env, 'IMPORT_STATE', { payload: { settings: {
     tagRules: [{ id: 'new-rule', name: 'Imported rule', enabled: true, tone: 'soft', urlPattern: 'rule\\.example' }],
@@ -2130,7 +2069,6 @@ test('imported settings reapply tag rules to live tabs without changing titles, 
   assert.equal(tabs[11].autoTag.label, 'Imported rule');
   assert.equal(tabs[11].url, before.tabs[11].url);
   assert.equal(tabs[11].title, before.tabs[11].title);
-  assert.equal(tabs[11].positionPinned, true);
   assert.deepEqual(tabs[12].manualTag, ownTag);
   assert.equal(tabs[12].autoTag, null);
 });
@@ -2183,7 +2121,6 @@ test('a new-tab page created by manual ungrouped recovery cannot block the rest 
   await env.lateEvents();
   assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
   assert.equal(env.h.state.tabs[101].parentTabId, 100);
-  assert.equal(env.h.state.tabs[100].positionPinned, true);
 });
 
 test('a partially refused cross-window subtree move restores native membership, divider order and tags', async () => {
@@ -2567,4 +2504,36 @@ test('AI cleanup distinguishes a failed final save from a failure before closing
   assert.equal(result.closedCount, 2);
   assert.match(result.error, /已关闭 2 个.*工作区.*保存失败.*重试保存/);
   assert.deepEqual(env.browser.tabs, []);
+});
+
+async function wakeWithExternalLink({ openerTabId, duplicate = false }) {
+  const saved = fixture();
+  saved.settings.dedupEnabled = duplicate;
+  const url = duplicate ? saved.tabs[2].url : 'https://external.test/';
+  const link = { ...live(4, url, 3, -1, 1), active: true, openerTabId };
+  const env = setup({ saved, session: { tabspace_layout_session: true, tabspace_recent_tabs_v2: { mru: { 1: [1, 2] } } },
+    windows: [{ id: 1, type: 'normal' }], groups: [{ ...group, id: 7, windowId: 1 }],
+    tabs: [...[1, 3, 2].map((id, index) => live(id, saved.tabs[id].url, index, 7, 1)), link] });
+  await env.listeners.tabCreated({ ...link, url: '', pendingUrl: url });
+  return { env, link };
+}
+
+for (const openerTabId of [1, undefined]) {
+  test(`external link waking the worker inherits the active branch (opener ${openerTabId})`, async () => {
+    const { env, link } = await wakeWithExternalLink({ openerTabId });
+    const { tabs } = env.h.state;
+    assert.equal(tabs[4].parentTabId, 1);
+    assert.equal(tabs[4].workspaceId, 'ws');
+    assert.equal(link.groupId, 7);
+    assert.equal(tabs[1].collapsed, false);
+    assert.ok(tabs[4].order < tabs[3].order);
+    assert.deepEqual(rows(env.h), [1, 'line', 2]);
+  });
+}
+
+test('an external link waking the worker still reuses a duplicate in the source workspace', async () => {
+  const { env } = await wakeWithExternalLink({ duplicate: true });
+  assert.ok(env.h.state.tabs[2]);
+  assert.ok(!env.h.state.tabs[4]);
+  assert.ok(!env.browser.tabs.some(tab => tab.id === 4));
 });

@@ -8,12 +8,13 @@ import { TabPopover } from './TabPopover';
 export const TreeColorContext = React.createContext<{
   settings: typeof DEFAULT_TREE_COLORS;
   originRailEnabled: boolean;
+  tabHoverDetailsEnabled?: boolean;
   counts?: Map<number, number>;
   titles?: Map<number, string>;
   titleView?: import('../../shared/tabTitles').TitleView;
   runTitle?: (action: import('../../shared/tabTitles').TitleAction) => Promise<boolean>;
   search?: ReturnType<typeof indexTreeRoots>;
-}>({ settings: DEFAULT_TREE_COLORS, originRailEnabled: true });
+}>({ settings: DEFAULT_TREE_COLORS, originRailEnabled: true, tabHoverDetailsEnabled: true });
 
 export function TreeColorPicker({ root, anchor, onClose }: {
   root: TabNode;

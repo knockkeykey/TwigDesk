@@ -1,7 +1,8 @@
 import { setUngroupedCollapsed } from './workspaceExpansion';
+import { revealTabInTree, setTabExpansionOrder } from './treeExpansion';
+import { revealDefaultTree } from './defaultWorkspace';
 import type { AppState, TabNode, WorkspaceRootEntry, WorkspaceTarget } from './types';
 import { buildTabTree, type TreeTabItem, buildWorkspaceRootRows, releaseUngroupedDividers } from './tree';
-import { positionLockedTabIds, TAB_PINNED_ERROR } from './tabProtection';
 import { getEffectiveTag } from './tagEngine';
 
 export type VirtualPlacement =
@@ -67,6 +68,9 @@ export function replaceTreeSlot(state: AppState, source: TabNode, replacement: T
   for (const child of [...Object.values(state.tabs), ...pending]) {
     if (child.parentTabId === source.tabId) child.parentTabId = node.tabId;
   }
+  if (state.expandedTreeIds) {
+    state.expandedTreeIds = state.expandedTreeIds.map(id => id === source.tabId ? node.tabId : id);
+  }
   delete state.tabs[source.tabId];
   state.tabs[node.tabId] = node;
   return node;
@@ -92,8 +96,6 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
     node.parentTabId = children[0].parentTabId;
     node.order = children[0].order;
   }
-  const locked = positionLockedTabIds(state.tabs);
-  if (children.some(child => locked.has(child.tabId))) throw new Error(TAB_PINNED_ERROR);
   if (ws) {
     if (node.parentTabId === null) {
       const reference = children[0]?.tabId;
@@ -106,7 +108,7 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
     ws.collapsed = false;
     ws.updatedAt = Date.now();
   } else {
-    setUngroupedCollapsed(state, windowId, false);
+    revealDefaultTree(state, windowId);
   }
   for (const [index, child] of children.entries()) {
     releaseUngroupedDividers(state.tabs, child, index === 0 ? [node] : []);
@@ -114,6 +116,10 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
     child.parentTabId = tabId;
   }
   state.tabs[tabId] = node;
+  if (children.length > 0) {
+    if (node.parentTabId === null) setTabExpansionOrder(state, node);
+    else revealTabInTree(state, tabId);
+  }
   return node;
 }
 

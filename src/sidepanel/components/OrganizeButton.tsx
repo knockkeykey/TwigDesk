@@ -1,7 +1,7 @@
 import { AiMenu } from './AiPlanning';
 import React, { useState } from 'react';
 import { Broom } from '@phosphor-icons/react';
-import { CircleHelp, Sparkles, Zap } from 'lucide-react';
+import { CircleHelp, FolderPlus, Sparkles, Zap } from 'lucide-react';
 import { useWorkspaceMenu } from './useWorkspaceMenu';
 import type { CleanupTarget } from '../../shared/types';
 import { useWorkspaceCleanup } from './WorkspaceCleanupDialog';
@@ -13,6 +13,7 @@ interface OrganizeButtonProps {
   onOpen?: () => void;
   onSmart: () => void;
   smartBusy?: boolean;
+  onGroupByRule?: () => void;
 }
 
 export function OrganizeButton(props: OrganizeButtonProps) {
@@ -47,11 +48,14 @@ export function OrganizeButton(props: OrganizeButtonProps) {
             reopen={reopen}
             onSmart={() => run(onSmart)}
             smartBusy={smartBusy}
-            loose={loose}
             onAi={() => run(() => start(false))}
             onCleanup={() => run(ai.cleanupUseAi ? () => start(true) : cleanup.preview)}
             cleanupDisabled={!target || cleanup.busy}
           />
+          {props.onGroupByRule && <button type="button" className="popover-item" disabled={smartBusy}
+            onClick={() => run(props.onGroupByRule!)}>
+            <FolderPlus size={13} />按规则移入新工作区
+          </button>}
         </div>
       )}
       {cleanup.dialog}
@@ -62,7 +66,6 @@ export function OrganizeButton(props: OrganizeButtonProps) {
 type MenuProps = Pick<OrganizeButtonProps, 'onSmart' | 'smartBusy'> & {
   target?: CleanupTarget;
   reopen: () => void;
-  loose: boolean;
   onAi: () => void;
   onCleanup: () => void;
   cleanupDisabled: boolean;
@@ -70,7 +73,7 @@ type MenuProps = Pick<OrganizeButtonProps, 'onSmart' | 'smartBusy'> & {
 
 type HelpKey = 'organize' | 'cleanup';
 
-function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, loose, onCleanup, cleanupDisabled }: MenuProps) {
+function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cleanupDisabled }: MenuProps) {
   const { organizeUseAi: aiActive, cleanupUseAi, toggle } = React.useContext(AiMenu);
   const [hovered, setHovered] = useState<HelpKey | null>(null);
   const [pinned, setPinned] = useState<HelpKey | null>(null);
@@ -78,9 +81,8 @@ function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, loose, onClean
 
   const helpText: Record<HelpKey, string> = {
     organize: aiActive
-      ? loose ? '默认在未分组内分类。可在预览中开启「移入已有或新建工作区」。' : '先预览 AI 分组和父子关系。仅整理本工作区，保留手动分隔线和已有树。'
-      : loose ? '本机整理按规则或域名归类。先预览，确认后新建工作区。'
-        : '当前使用本机整理：依次按分组规则、标签和网站归类。点击后直接生效，保留手动命名的分隔线。',
+      ? '默认在当前工作区内分类。先预览，再选择是否移入已有或新建工作区。'
+      : '本机整理按规则、标签和网站在当前工作区内分类，保留手动命名的分隔线。选择「按规则移入新工作区」可先预览再移入。',
     cleanup: cleanupUseAi ? 'AI 会列出建议关闭的页面和理由，确认后只关闭勾选的页面。'
       : '查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。',
   };

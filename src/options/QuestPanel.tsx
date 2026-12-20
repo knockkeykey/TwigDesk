@@ -1,3 +1,4 @@
+import { trackUiEvent } from '../shared/analytics';
 import { SidePanelSettings } from './SidePanelSettings';
 import { createQuestTour } from '../shared/questTour';
 import { useEffect, useRef, useState } from 'react';
@@ -21,7 +22,7 @@ const steps: Record<Quest, [typeof Camera, string, string, string]> = {
   tag: [Tag, '#9760db', '给网页加个「稍后读」之类的标记，方便下次查找。', '去标记'],
   todo: [ListChecks, '#179895', '把要做的事记在对应的工作区里。', '去记录'],
   widget: [LayoutGrid, '#e07751', '把常用链接或休息提醒放在手边。', '去添加'],
-  snapshot: [Camera, '#427de0', '在「快照与备份」中点「立即快照」，为当前的工作区留一个恢复点。', '去保存'],
+  snapshot: [Camera, '#427de0', '在「快照与本地备份」中点「立即快照」，为当前的工作区留一个恢复点。', '去保存'],
   search: [Search, '#2480ec', '在侧边栏顶部的搜索框输入网页标题、网址或标签的一部分，按 Esc 清空。', '去搜索'],
   undo: [toolbarButtons.undo.Icon, '#9760db', '先给网页打个标签，再点顶部的「撤回」，取消刚才的修改。', '去撤回'],
   redo: [toolbarButtons.redo.Icon, '#9760db', '撤回后，直接点顶部的「重做」，把刚才的修改恢复回来。', '去重做'],
@@ -30,7 +31,7 @@ const steps: Record<Quest, [typeof Camera, string, string, string]> = {
   locate: [toolbarButtons.locate.Icon, '#2480ec', '点顶部的定位图标，在侧边栏找到当前正在看的网页。', '去定位'],
   recent: [toolbarButtons.recent.Icon, '#179895', '在同一窗口切换一次标签页，再点顶部的返回箭头，回到上一个网页。', '去返回'],
   add: [toolbarButtons.add.Icon, '#e07751', '点顶部的「＋」，看看可以新建哪些内容。', '去打开'],
-  settings: [Settings, '#427de0', '点侧边栏右下角的齿轮打开设置。在「外观」里可以调节搜索框宽度和按钮顺序。', '去打开'],
+  settings: [Settings, '#427de0', '点侧边栏右下角的齿轮打开设置。在「外观与侧边栏」里可以调节搜索框宽度和按钮顺序。', '去打开'],
   deepseek: [Sparkles, '#7357d2', '填入自己的 AI API Key，点击「测试连接」。连接成功即可解锁这颗星。', '去配置'],
 };
 const chapters = [
@@ -67,6 +68,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
 
   async function start(id: Quest) {
     setFailure(undefined);
+    if (guide !== id || id !== 'panel') trackUiEvent('quest_started', { quest_id: id });
     if (id === 'snapshot' || id === 'deepseek') {
       window.location.hash = 'quest-' + id;
       return;
@@ -90,6 +92,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
       }
       setGuide({ id, windowId, token: crypto.randomUUID() });
     } catch {
+      trackUiEvent('quest_open_failed', { quest_id: id });
       setGuide(undefined);
       setFailure({ id, text: '请点击浏览器工具栏「扩展程序」中的 TwigDesk 打开侧边栏。' });
     }
@@ -144,7 +147,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
               hidden ?
                 <a className="quest-action" href="#toolbar">恢复「{hidden === 'add' ? '＋' : toolbarButtons[hidden].label}」</a> :
               current && id !== 'panel' && progress ?
-                <button type="button" className="quest-action quest-stop" onClick={() => setGuide(undefined)}>结束引导</button> :
+                <button type="button" className="quest-action quest-stop" onClick={() => { trackUiEvent('quest_stopped', { quest_id: id }); setGuide(undefined); }}>结束引导</button> :
               <button type="button" className="quest-action" data-next={next === id} onClick={() => void start(id)}>
                 {current && id === 'panel' ? <><Check size={14}/>确认位置</> : current ? '重新打开' : action}
               </button>}
@@ -183,7 +186,10 @@ export function QuestReturn({ id, hasKey }: { id: 'snapshot' | 'deepseek'; hasKe
   const complete = done?.has(id);
   useEffect(() => {
     if (complete !== false) return;
-    const active = createQuestTour(id, () => { window.location.hash = 'quests'; });
+    const active = createQuestTour(id, () => {
+      trackUiEvent('quest_stopped', { quest_id: id });
+      window.location.hash = 'quests';
+    });
     tour.current = active;
     return () => { active.destroy(); tour.current = undefined; };
   }, [id, complete]);

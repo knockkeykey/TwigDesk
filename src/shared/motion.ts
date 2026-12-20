@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 export const MOTION_EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+// Structural motion needs a visible acceleration and deceleration phase.
+// Keep this curve symmetric so a collapse does not jump to its endpoint.
+export const MOTION_EASE_SMOOTH = 'cubic-bezier(0.65, 0, 0.35, 1)';
 export const MOTION_EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 export const MOTION_EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const MOTION_EASE_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -123,8 +126,8 @@ export function useFlipList(
   const {
     enabled = true,
     maxAnimatedItems = 12,
-    duration = 220,
-    easing = MOTION_EASE_OUT,
+    duration = 360,
+    easing = MOTION_EASE_SMOOTH,
     itemSelector = '[data-flip-key]',
     keyAttr = 'flipKey',
     exitAnimation = false,
@@ -215,9 +218,9 @@ export function useFlipList(
               { opacity: 0, transform: 'scale(0.97)' },
             ];
         const animation = ghost.animate(frames, {
-          duration: reduceMotion ? 90 : 140,
+          duration: reduceMotion ? 90 : 320,
           delay: stagger,
-          easing: reduceMotion ? 'ease-out' : MOTION_EASE_OUT,
+          easing: reduceMotion ? 'ease-out' : MOTION_EASE_SMOOTH,
           fill: 'forwards',
         });
         const cleanup = () => {
@@ -295,9 +298,9 @@ export function useFlipList(
               { opacity: 1, transform: 'none' },
             ];
         el.animate(enterFrames, {
-          duration: reduceMotion ? 120 : 200,
+          duration: reduceMotion ? 120 : 320,
           delay: stagger,
-          easing: reduceMotion ? 'ease-out' : MOTION_EASE_OUT,
+          easing: reduceMotion ? 'ease-out' : MOTION_EASE_SMOOTH,
           fill: 'backwards',
         });
         triggerArrivalFlash(el);

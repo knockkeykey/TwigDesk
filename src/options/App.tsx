@@ -1,47 +1,59 @@
+import { isOfficialStoreInstall, trackUiEvent } from '../shared/analytics';
 import { AiSetup, useAiSetup } from '../shared/aiSetup';
-import { completeQuest } from '../shared/quests';
-import { DeepSeekKeyLink, focusAiKey } from '../shared/AiKeyDialog';
+import { isAiConfigured } from '../shared/aiClient';
+import { completeQuest, quests } from '../shared/quests';
+import { useQuests } from '../shared/useQuests';
+import { focusAiKey } from '../shared/AiKeyDialog';
 import { SidePanelSettings } from './SidePanelSettings';
 import { QuestPanel, QuestReturn } from './QuestPanel';
 import { ToolbarSettings } from './ToolbarSettings';
+import { AiSettingsPanel, type AiSubTab } from './AiSettingsPanel';
 import { AiTitleSettings } from './AiTitleSettings';
+import { useAiTitles } from '../shared/useAiTitles';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
 import {
   clampPercent,
   DEFAULT_ORIGIN_RAIL_OPACITY,
   DEFAULT_VISIT_TRAIL_OPACITY,
 } from '../shared/treeColors';
-import { FeedbackPanel } from './FeedbackPanel';
+import { FeedbackPanel, type FeedbackTab } from './FeedbackPanel';
+import { receipts } from './feedback';
 import { StorageNotice } from '../shared/StorageNotice';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
+  ArrowRight,
+  ArrowUpToLine,
   Bell,
-  BookOpen,
+  Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
-  Database,
+  Columns2,
+  CornerUpLeft,
   Download,
-  Eye,
-  EyeOff,
   FileJson2,
+  FilePlus2,
+  FileText,
   FolderKanban,
   GitBranch,
   GitFork,
   GitPullRequest,
-  GlobeLock,
   HardDrive,
-  Heading1,
-  KeyRound,
+  Inbox,
   Layers,
   ListFilter,
+  LocateFixed,
   Maximize2,
+  Menu,
   MessageSquarePlus,
   Monitor,
   Moon,
+  MousePointerClick,
   Palette,
+  PanelTopOpen,
   Play,
   Route,
   ShieldCheck,
@@ -50,8 +62,9 @@ import {
   Sprout,
   Sun,
   Tag,
-  Trash2,
   Upload,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { CategoryHero, SettingRowLead } from './SettingsParts';
 import { fetchAppState, sendMessage } from '../shared/runtime';
@@ -59,11 +72,13 @@ import { collectStashedImages, deleteImageBlobs, exportImageBackup, prepareImage
 import { normalizeSnapshotBackup, type FullSnapshotBackup } from '../shared/snapshotBackup';
 import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
 import { applyTheme } from '../shared/theme';
+import { notifyOptionsPageReady } from '../shared/extensionPage';
 import type { Settings, ThemeMode } from '../shared/types';
-import { workspaceLimit } from '../shared/workspaceExpansion';
+import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from '../shared/workspaceExpansion';
+import { DEFAULT_EXPANDED_TREES, treeLimit } from '../shared/treeExpansion';
 import { SettingsEditor } from './settingsEditor';
 import { AutoTagRulesSection } from './AutoTagRulesSection';
-import { DedupSettingsSection } from './DedupSettingsSection';
+import { CleanupDedupRows, DedupSettingsSection } from './DedupSettingsSection';
 import { SmartGroupRulesSection } from './SmartGroupRulesSection';
 import { SnapshotSettings } from './SnapshotSettings';
 import './options.css';
@@ -81,6 +96,7 @@ function categoryFromHash(hash: string): SettingsCategory | null {
     case 'dedup':
     case 'todo-reminders':
     case 'links-reminders':
+    case 'privacy':
       return 'general';
     case 'auto-tags':
     case 'domain-tags':
@@ -89,6 +105,9 @@ function categoryFromHash(hash: string): SettingsCategory | null {
     case 'smart-groups':
       return 'organize';
     case 'ai-titles':
+    case 'ai-features':
+    case 'ai-usage':
+    case 'ai-privacy':
     case 'quest-deepseek':
     case 'ai-organize':
       return 'ai';
@@ -101,27 +120,83 @@ function categoryFromHash(hash: string): SettingsCategory | null {
   }
 }
 
+function aiSubTabFromHash(hash: string): AiSubTab | null {
+  switch (hash.replace(/^#/, '')) {
+    case 'ai-titles':
+      return 'titles';
+    case 'ai-usage':
+    case 'ai-privacy':
+      return 'privacy';
+    case 'ai-organize':
+    case 'ai-features':
+    case 'quest-deepseek':
+      return 'core';
+    default:
+      return null;
+  }
+}
+
+function feedbackTabFromHash(hash: string): FeedbackTab | null {
+  switch (hash.replace(/^#/, '')) {
+    case 'feedback':
+    case 'feedback/submit':
+      return '提交反馈';
+    case 'feedback/history':
+      return '我的反馈';
+    case 'feedback/logs':
+      return '诊断日志';
+    default:
+      return null;
+  }
+}
+
+function hashForFeedbackTab(tab: FeedbackTab): string {
+  if (tab === '我的反馈') return '#feedback/history';
+  if (tab === '诊断日志') return '#feedback/logs';
+  return '#feedback';
+}
+
+function isFeedbackHash(hash: string): boolean {
+  return hash === '#feedback' || hash.startsWith('#feedback/');
+}
+
 type ImportPoints = Awaited<ReturnType<typeof normalizeSnapshotBackup>>;
 
 export const App: React.FC = () => {
+  const [storeInstall, setStoreInstall] = useState(false);
+  useEffect(() => { void isOfficialStoreInstall().then(setStoreInstall); }, []);
   const [locationHash, setLocationHash] = useState(window.location.hash);
-  const activeTab = locationHash === '#feedback' ? 'feedback' : locationHash === '#quests' ? 'quests' : 'settings';
+  const activeTab = isFeedbackHash(locationHash) ? 'feedback' : locationHash === '#quests' ? 'quests' : 'settings';
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>(
     () => categoryFromHash(window.location.hash) ?? 'general'
   );
+  const [activeAiSubTab, setActiveAiSubTab] = useState<AiSubTab>(
+    () => aiSubTabFromHash(window.location.hash) ?? 'core'
+  );
+  const [feedbackTab, setFeedbackTab] = useState<FeedbackTab>(
+    () => feedbackTabFromHash(window.location.hash) ?? '提交反馈'
+  );
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [receiptCount, setReceiptCount] = useState(() => receipts().length);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [initialSettled, setInitialSettled] = useState(false);
+  const aiTitles = useAiTitles(true);
+  const aiTitlesEnabled = Boolean(aiTitles.view?.config.enabled);
+  const { done: questDone } = useQuests();
   const setup = useAiSetup(locationHash);
   const apiKey = setup.pending ? setup.draft : settings?.deepseekApiKey ?? '';
   const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState('');
   const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
   const [deepseekTesting, setDeepseekTesting] = useState(false);
-  const [deepseekTestResult, setDeepseekTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deepseekTestResult, setDeepseekTestResult] = useState<{ ok: boolean; text: string; models?: string[] } | null>(null);
   const [highlightAiSection, setHighlightAiSection] = useState(false);
   const [pendingImport, setPendingImport] = useState<{ data: ImportPoints; capacity: number } | null>(null);
   const [importSelection, setImportSelection] = useState<Set<string>>(new Set());
   const [importBusy, setImportBusy] = useState(false);
   const importDialog = useRef<HTMLDialogElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (pendingImport) importDialog.current?.showModal();
     return () => importDialog.current?.close();
@@ -130,15 +205,41 @@ export const App: React.FC = () => {
   const editor = useRef<SettingsEditor | null>(null);
   const statusTimer = useRef<ReturnType<typeof setTimeout>>();
 
+  const scrollToTop = () => {
+    mainRef.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  };
+
+  const section = activeTab === 'settings' ? activeCategory : activeTab;
+  const previousSection = useRef<string>();
+  useEffect(() => {
+    if (!previousSection.current) trackUiEvent('options_opened', { initial_tab: activeTab });
+    if (previousSection.current !== section) trackUiEvent('options_section_viewed', { section });
+    previousSection.current = section;
+  }, [activeTab, section]);
+
   useEffect(() => {
     const updateHash = () => {
       setLocationHash(window.location.hash);
       const mapped = categoryFromHash(window.location.hash);
       if (mapped) setActiveCategory(mapped);
+      const aiSub = aiSubTabFromHash(window.location.hash);
+      if (aiSub) setActiveAiSubTab(aiSub);
+      const fb = feedbackTabFromHash(window.location.hash);
+      if (fb) setFeedbackTab(fb);
     };
     window.addEventListener('hashchange', updateHash);
     return () => window.removeEventListener('hashchange', updateHash);
   }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   const flashStatus = (message: string, duration = 2400) => {
     clearTimeout(statusTimer.current);
@@ -153,8 +254,8 @@ export const App: React.FC = () => {
         if (cancelled) return;
         editor.current = new SettingsEditor(
           s.settings,
-          async (next) => {
-            const result = await sendMessage<{ ok: boolean }>({ type: 'UPDATE_SETTINGS', settings: next });
+          async (next, preserveAnalytics) => {
+            const result = await sendMessage<{ ok: boolean }>({ type: 'UPDATE_SETTINGS', settings: next, preserveAnalytics });
             if (!result?.ok) throw new Error('设置更新失败');
           },
           (next) => {
@@ -165,8 +266,14 @@ export const App: React.FC = () => {
         );
         setSettings(editor.current.current);
         applyTheme(s.settings.theme);
+        setInitialSettled(true);
       })
-      .catch(() => { if (!cancelled) setStatus('未能加载设置，请刷新重试'); });
+      .catch(() => {
+        if (!cancelled) {
+          setStatus('未能加载设置，请刷新重试');
+          setInitialSettled(true);
+        }
+      });
     return () => {
       cancelled = true;
       clearTimeout(statusTimer.current);
@@ -174,12 +281,18 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'quests') window.scrollTo(0, 0);
+    if (initialSettled) notifyOptionsPageReady();
+  }, [initialSettled]);
+
+  useEffect(() => {
+    if (activeTab === 'quests') scrollToTop();
     if (!settings || activeTab !== 'settings') return;
     const id = locationHash === '#domain-tags' ? 'auto-tags' : locationHash.slice(1);
     const mapped = categoryFromHash(locationHash);
     if (mapped) setActiveCategory(mapped);
-    if (!id) return;
+    const aiSub = aiSubTabFromHash(locationHash);
+    if (aiSub) setActiveAiSubTab(aiSub);
+    if (!id || id.startsWith('settings/')) return;
     const frame = requestAnimationFrame(() => {
       if (id === 'ai-organize') focusAiKey();
       else document.getElementById(id)?.scrollIntoView({ block: 'start' });
@@ -200,7 +313,22 @@ export const App: React.FC = () => {
     try {
       await editor.current.flush();
       if (!valid()) return;
-      const res = await sendMessage<{ ok: boolean; error?: string }>({ type: 'TEST_DEEPSEEK_CONNECTION', apiKey });
+      const isDefaultDeepSeek =
+        (settings.aiProvider ?? 'deepseek') === 'deepseek' &&
+        !settings.aiBaseUrl?.trim() &&
+        !settings.aiModel?.trim();
+      const res = isDefaultDeepSeek
+        ? await sendMessage<{ ok: boolean; error?: string; models?: string[] }>({
+            type: 'TEST_DEEPSEEK_CONNECTION',
+            apiKey,
+          })
+        : await sendMessage<{ ok: boolean; error?: string; models?: string[] }>({
+            type: 'TEST_AI_CONNECTION',
+            provider: settings.aiProvider,
+            baseUrl: settings.aiBaseUrl,
+            model: settings.aiModel,
+            apiKey,
+          });
       if (!valid()) return;
       if (res?.ok) {
         if (entry) {
@@ -211,7 +339,13 @@ export const App: React.FC = () => {
             setDeepseekTestResult({ ok: false, text: '其他页面已修改密钥，请刷新后重试' });
             return;
           }
-          editor.current.update({ ...latest, deepseekApiKey: apiKey.trim() });
+          editor.current.update({
+            ...latest,
+            aiProvider: settings.aiProvider,
+            aiBaseUrl: settings.aiBaseUrl,
+            aiModel: settings.aiModel,
+            deepseekApiKey: apiKey.trim(),
+          });
           await editor.current.flush();
           if (!valid()) return;
           if (editor.current.current.deepseekApiKey !== apiKey.trim()) {
@@ -220,11 +354,19 @@ export const App: React.FC = () => {
           }
           void completeQuest('deepseek').catch(() => {});
           setShowDeepSeekKey(false);
+          trackUiEvent('ai_setup_saved', { provider: settings.aiProvider ?? 'deepseek' });
           setup.end(true);
+        } else {
+          void completeQuest('deepseek').catch(() => {});
         }
-        setDeepseekTestResult({ ok: true, text: '连接成功，AI API 可用' });
+        const modelCount = res.models?.length ? `（检测到 ${res.models.length} 个模型）` : '';
+        setDeepseekTestResult({
+          ok: true,
+          text: `连接成功，AI 服务可用${modelCount}`,
+          models: res.models,
+        });
       } else {
-        setDeepseekTestResult({ ok: false, text: res?.error || '连接失败，请检查 API Key' });
+        setDeepseekTestResult({ ok: false, text: res?.error || '连接失败，请检查配置与网络' });
       }
     } catch {
       if (valid()) setDeepseekTestResult({ ok: false, text: '测试请求失败，请检查网络' });
@@ -263,9 +405,13 @@ export const App: React.FC = () => {
       a.href = url;
       a.download = `twigdesk-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
+      trackUiEvent('backup_exported', { full: true, partial: !!(res.titlesUnavailable || backup.missingImages.length) });
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       showBackupStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
-    } catch (error) { showBackupStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`); }
+    } catch (error) {
+      trackUiEvent('operation_failed', { operation: 'export', stage: 'execution' });
+      showBackupStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`);
+    }
   };
 
   const importPoints = async (normalized: ImportPoints) => {
@@ -326,133 +472,353 @@ export const App: React.FC = () => {
   };
 
   const expandedLimit = workspaceLimit(settings?.maxExpandedWorkspaces);
+  const expandedTreeLimit = treeLimit(settings?.maxExpandedTrees);
   const enabledTagCount = settings ? settings.tagRules.filter((r) => r.enabled).length : 0;
   const enabledGroupCount = settings ? settings.smartGroupRules.filter((g) => g.enabled).length : 0;
+  const appVersion = typeof chrome !== 'undefined' && chrome.runtime?.getManifest
+    ? chrome.runtime.getManifest().version
+    : '';
+  const questBadge = questDone ? `${questDone.size}/${quests.length}` : '';
+
+  const selectCategory = (id: SettingsCategory) => {
+    if (feedbackBusy) return;
+    setActiveCategory(id);
+    const hash = `#settings/${id}`;
+    history.replaceState(null, '', hash);
+    setLocationHash(hash);
+    setDrawerOpen(false);
+    scrollToTop();
+  };
+
+  const selectQuests = () => {
+    if (feedbackBusy) return;
+    const hash = '#quests';
+    history.replaceState(null, '', hash);
+    setLocationHash(hash);
+    setDrawerOpen(false);
+    scrollToTop();
+  };
+
+  const selectFeedbackTab = (next: FeedbackTab) => {
+    if (feedbackBusy) return;
+    setFeedbackTab(next);
+    const hash = hashForFeedbackTab(next);
+    history.replaceState(null, '', hash);
+    setLocationHash(hash);
+    setDrawerOpen(false);
+    scrollToTop();
+  };
+
+  const selectAiSubTab = (sub: AiSubTab, targetHash?: string) => {
+    setActiveAiSubTab(sub);
+    if (targetHash) {
+      history.replaceState(null, '', targetHash);
+      setLocationHash(targetHash);
+      requestAnimationFrame(() => {
+        const id = targetHash.replace(/^#/, '');
+        document.getElementById(id)?.scrollIntoView({ block: 'start' });
+      });
+    } else {
+      scrollToTop();
+    }
+  };
+
+  const navigateToAnchor = (hash: string) => {
+    window.location.hash = hash;
+  };
+
+  const handleToggleAiTitlesFromOverview = () => {
+    if (aiTitlesEnabled && aiTitles.view) {
+      void aiTitles.run({ kind: 'settings', config: { ...aiTitles.view.config, enabled: false } });
+    } else {
+      selectAiSubTab('titles', '#ai-titles');
+    }
+  };
+
+  const enabledAiCount = settings
+    ? [
+        settings.organizeUseAi,
+        settings.aiOrganizeVirtualFolder,
+        settings.cleanupUseAi,
+        settings.aiAutoNameVirtualTab,
+        settings.aiSemanticSearch,
+        aiTitlesEnabled,
+      ].filter(Boolean).length
+    : 0;
 
   const categories: Array<{
     id: SettingsCategory;
+    domId: string;
     label: string;
     Icon: typeof SlidersHorizontal;
-    hint: string;
+    badge?: string;
   }> = [
-    { id: 'general', label: '常规', Icon: SlidersHorizontal, hint: '标签页顺序、重复页、提醒' },
-    { id: 'appearance', label: '外观', Icon: Palette, hint: '主题、工具栏、标签树配色' },
-    { id: 'tags', label: '标签规则', Icon: Tag, hint: `标签规则已启用 ${enabledTagCount} 条` },
-    { id: 'organize', label: '分组与清扫', Icon: FolderKanban, hint: `已启用 ${enabledGroupCount} 条分组规则` },
-    { id: 'ai', label: 'AI 整理与标题', Icon: Sparkles, hint: '连接 AI、精简标题' },
-    { id: 'backup', label: '快照与备份', Icon: HardDrive, hint: '恢复工作区、导入和导出' },
+    { id: 'general', domId: 'opt-tab-general', label: '常规', Icon: SlidersHorizontal },
+    { id: 'appearance', domId: 'opt-tab-appearance', label: '外观与侧边栏', Icon: Palette },
+    { id: 'tags', domId: 'opt-tab-tags', label: '自动标签规则', Icon: Tag, badge: enabledTagCount > 0 ? String(enabledTagCount) : undefined },
+    { id: 'organize', domId: 'opt-tab-organize', label: '分组与清扫规则', Icon: FolderKanban, badge: enabledGroupCount > 0 ? String(enabledGroupCount) : undefined },
+    { id: 'ai', domId: 'opt-tab-ai', label: 'AI 管理', Icon: Sparkles, badge: enabledAiCount > 0 ? String(enabledAiCount) : undefined },
+    { id: 'backup', domId: 'opt-tab-backup', label: '快照与本地备份', Icon: HardDrive },
   ];
 
+  const feedbackNavItems: Array<{
+    id: FeedbackTab;
+    domId: string;
+    label: string;
+    Icon: typeof MessageSquarePlus;
+    badge?: string;
+    matches: (tab: FeedbackTab) => boolean;
+  }> = [
+    {
+      id: '提交反馈',
+      domId: 'opt-tab-feedback-submit',
+      label: '意见反馈',
+      Icon: MessageSquarePlus,
+      badge: receiptCount > 0 ? String(receiptCount) : undefined,
+      matches: (tab) => tab !== '诊断日志',
+    },
+    {
+      id: '诊断日志',
+      domId: 'opt-tab-feedback-logs',
+      label: '本地诊断日志',
+      Icon: FileText,
+      matches: (tab) => tab === '诊断日志',
+    },
+  ];
+
+  const allNavItems: Array<{ domId: string; selected: boolean; activate: () => void }> = [
+    ...categories.map((cat) => ({
+      domId: cat.domId,
+      selected: activeTab === 'settings' && activeCategory === cat.id,
+      activate: () => selectCategory(cat.id),
+    })),
+    {
+      domId: 'opt-tab-quests',
+      selected: activeTab === 'quests',
+      activate: selectQuests,
+    },
+    ...feedbackNavItems.map((item) => ({
+      domId: item.domId,
+      selected: activeTab === 'feedback' && item.matches(feedbackTab),
+      activate: () => selectFeedbackTab(item.id),
+    })),
+  ];
+
+  const handleSidebarKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (feedbackBusy) return;
+    const index = allNavItems.findIndex((item) => item.selected);
+    const next =
+      event.key === 'Home' ? 0
+      : event.key === 'End' ? allNavItems.length - 1
+      : event.key === 'ArrowDown' ? (index + 1) % allNavItems.length
+      : event.key === 'ArrowUp' ? (index - 1 + allNavItems.length) % allNavItems.length
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    const target = allNavItems[next];
+    target.activate();
+    document.getElementById(target.domId)?.focus();
+  };
+
+  const activeFeedbackDomId =
+    feedbackNavItems.find((item) => item.matches(feedbackTab))?.domId ?? 'opt-tab-feedback-submit';
+  const currentPageTitle =
+    activeTab === 'quests'
+      ? '新手任务'
+      : activeTab === 'feedback'
+        ? feedbackNavItems.find((item) => item.matches(feedbackTab))?.label ?? feedbackTab
+        : categories.find((cat) => cat.id === activeCategory)?.label ?? '常规';
+
   return (
-    <div className="opt-shell">
-      <div className="opt-container">
-        <StorageNotice />
-        <header className="opt-header">
+    <div className={`opt-shell ${drawerOpen ? 'is-drawer-open' : ''}`}>
+      <header className="opt-mobile-bar">
+        <button
+          type="button"
+          className="opt-menu-btn"
+          aria-label="打开导航菜单"
+          aria-expanded={drawerOpen}
+          aria-controls="opt-sidebar-nav"
+          onClick={() => setDrawerOpen((v) => !v)}
+        >
+          <Menu size={18} aria-hidden="true" />
+        </button>
+        <img
+          className="opt-mobile-brand-icon"
+          src="/icons/icon-48.png"
+          width={22}
+          height={22}
+          alt=""
+          draggable={false}
+        />
+        <span className="opt-mobile-title">{currentPageTitle}</span>
+      </header>
+
+      {drawerOpen && (
+        <div
+          className="opt-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+
+      <aside id="opt-sidebar-nav" className="opt-sidebar" aria-label="设置与帮助导航">
+        <div className="opt-sidebar-brand">
           <img
             className="opt-brand-icon"
             src="/icons/icon-48.png"
-            width={40}
-            height={40}
+            width={26}
+            height={26}
             alt=""
             draggable={false}
           />
-          <div className="opt-header-copy">
-            <h1 className="opt-title">TwigDesk 设置</h1>
-            <p className="opt-subtitle">{activeTab === 'settings' ? '选择要调整的功能，修改后会自动保存。' : activeTab === 'quests' ? '跟着任务熟悉侧边栏的常用操作。' : '提交使用反馈，查看诊断信息。'}</p>
-          </div>
-        </header>
+          <h1 className="opt-brand-name">TwigDesk</h1>
+          {appVersion && <span className="opt-brand-version">{appVersion}</span>}
+          <button
+            type="button"
+            className="opt-drawer-close"
+            aria-label="关闭导航菜单"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
 
-        <nav className="opt-tabs" role="tablist" aria-label="设置、新手任务与反馈"
-          onKeyDown={event => {
-            const ids = ['settings', 'quests', 'feedback'];
-            const index = ids.indexOf(activeTab);
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1
-              : event.key === 'ArrowRight' ? (index + 1) % ids.length
-              : event.key === 'ArrowLeft' ? (index + ids.length - 1) % ids.length : null;
-            if (next === null) return;
-            event.preventDefault();
-            window.location.hash = ids[next];
-            document.getElementById(`opt-tab-${ids[next]}`)?.focus();
-          }}>
-          <button type="button" role="tab" id="opt-tab-settings" aria-controls="opt-panel-settings"
-            aria-selected={activeTab === 'settings'} tabIndex={activeTab === 'settings' ? 0 : -1}
-            onClick={() => { window.location.hash = 'settings'; }}><SlidersHorizontal size={15} />设置</button>
-          <button type="button" role="tab" id="opt-tab-quests" aria-controls="opt-panel-quests"
-            aria-selected={activeTab === 'quests'} tabIndex={activeTab === 'quests' ? 0 : -1}
-            onClick={() => { window.location.hash = 'quests'; }}><Sprout size={16} />新手任务</button>
-          <button type="button" role="tab" id="opt-tab-feedback" aria-controls="opt-panel-feedback"
-            aria-selected={activeTab === 'feedback'} tabIndex={activeTab === 'feedback' ? 0 : -1}
-            onClick={() => { window.location.hash = 'feedback'; }}><MessageSquarePlus size={15} />反馈与诊断</button>
+        <nav
+          className="opt-sidebar-nav"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="设置、新手任务与反馈"
+          onKeyDown={handleSidebarKeyDown}
+        >
+          <div className="opt-nav-group">
+            <div className="opt-nav-group-title">设置</div>
+            <div className="opt-nav-list">
+              {categories.map(({ id, domId, label, Icon, badge }) => {
+                const selected = activeTab === 'settings' && activeCategory === id;
+                return (
+                  <button
+                    key={id}
+                    id={domId}
+                    type="button"
+                    role="tab"
+                    aria-controls="opt-panel-settings"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    disabled={feedbackBusy}
+                    className={`opt-nav-item ${selected ? 'active' : ''}`}
+                    onClick={() => selectCategory(id)}
+                  >
+                    <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
+                    <span className="opt-nav-label">{label}</span>
+                    {badge && <span className="opt-nav-badge">{badge}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="opt-nav-group">
+            <div className="opt-nav-group-title">帮助与反馈</div>
+            <div className="opt-nav-list">
+              <button
+                type="button"
+                role="tab"
+                id="opt-tab-quests"
+                aria-controls="opt-panel-quests"
+                aria-selected={activeTab === 'quests'}
+                tabIndex={activeTab === 'quests' ? 0 : -1}
+                disabled={feedbackBusy}
+                className={`opt-nav-item ${activeTab === 'quests' ? 'active' : ''}`}
+                onClick={selectQuests}
+              >
+                <Sprout size={15} className="opt-nav-icon" aria-hidden="true" />
+                <span className="opt-nav-label">新手任务</span>
+                {questBadge && <span className="opt-nav-badge">{questBadge}</span>}
+              </button>
+
+              <div className="fb-nav">
+                {feedbackNavItems.map(({ id, domId, label, Icon, badge, matches }) => {
+                  const selected = activeTab === 'feedback' && matches(feedbackTab);
+                  return (
+                    <button
+                      key={id}
+                      id={domId}
+                      type="button"
+                      role="tab"
+                      aria-controls="opt-panel-feedback"
+                      aria-selected={selected}
+                      tabIndex={selected ? 0 : -1}
+                      disabled={feedbackBusy}
+                      className={`opt-nav-item ${selected ? 'active' : ''}`}
+                      onClick={() => selectFeedbackTab(id)}
+                    >
+                      <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
+                      <span className="opt-nav-label">{label}</span>
+                      {badge && <span className="opt-nav-badge">{badge}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </nav>
 
-        <div className="opt-tab-panel" role="tabpanel" id="opt-panel-quests" aria-labelledby="opt-tab-quests"
-          hidden={activeTab !== 'quests'} tabIndex={0}>
-          {activeTab === 'quests' && <QuestPanel toolbar={settings?.toolbarOrder} searchHidden={settings?.toolbarSearchHidden} />}
-        </div>
+        <footer className="opt-sidebar-footer">
+          <button type="button" className="opt-demo-link" onClick={openDemoPage}>
+            <Play size={13} aria-hidden="true" />
+            <span>打开演示示例</span>
+          </button>
+        </footer>
+      </aside>
 
-        <div className="opt-tab-panel" role="tabpanel" id="opt-panel-feedback" aria-labelledby="opt-tab-feedback"
-          hidden={activeTab !== 'feedback'} tabIndex={0}>
-          <FeedbackPanel canReadLogs={activeTab === 'feedback' && (!!settings || !!status)} />
-        </div>
+      <main className="opt-main" ref={mainRef}>
+        <div className="opt-main-inner">
+          <StorageNotice />
+          <div className="opt-status" role="status">{status}</div>
 
-        {!settings ? (
-          <div role="status" hidden={activeTab !== 'settings'}>{status || '正在加载设置…'}</div>
-        ) : (
-          <div
-            className="opt-settings-panel opt-tab-panel"
-            role="tabpanel"
-            id="opt-panel-settings"
-            aria-labelledby="opt-tab-settings"
-            hidden={activeTab !== 'settings'}
-            tabIndex={0}
-          >
-            <div className="opt-status" role="status">{status}</div>
-            <div className="opt-layout">
-              {/* Left Category Navigation */}
-              <aside className="opt-sidebar" aria-label="设置分类">
-                <div className="opt-nav-list" role="tablist" aria-orientation="vertical">
-                  {categories.map(({ id, label, Icon, hint }) => {
-                    const selected = activeCategory === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        className={`opt-nav-item ${selected ? 'active' : ''}`}
-                        onClick={() => {
-                          setActiveCategory(id);
-                          const hash = `#settings/${id}`;
-                          history.replaceState(null, '', hash);
-                          setLocationHash(hash);
-                          window.scrollTo(0, 0);
-                        }}
-                      >
-                        <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
-                        <span className="opt-nav-copy">
-                          <span className="opt-nav-label">{label}</span>
-                          <span className="opt-nav-hint">{hint}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </aside>
+          <div className="opt-tab-panel" role="tabpanel" id="opt-panel-quests" aria-labelledby="opt-tab-quests"
+            hidden={activeTab !== 'quests'} tabIndex={0}>
+            {activeTab === 'quests' && <QuestPanel toolbar={settings?.toolbarOrder} searchHidden={settings?.toolbarSearchHidden} />}
+          </div>
 
-              {/* Right Focused Content Area (all panels stay mounted for hash links & tests) */}
-              <main className="opt-content">
+          <div className="opt-tab-panel" role="tabpanel" id="opt-panel-feedback" aria-labelledby={activeFeedbackDomId}
+            hidden={activeTab !== 'feedback'} tabIndex={0}>
+            <FeedbackPanel
+              canReadLogs={activeTab === 'feedback' && (!!settings || !!status)}
+              tab={feedbackTab}
+              receiptCount={receiptCount}
+              onTabChange={selectFeedbackTab}
+              onBusyChange={setFeedbackBusy}
+              onReceiptCountChange={setReceiptCount}
+            />
+          </div>
+
+          {!settings ? (
+            <div className="opt-loading-status" role="status" hidden={activeTab !== 'settings'}>{status || '正在加载设置…'}</div>
+          ) : (
+            <div
+              className="opt-settings-panel opt-tab-panel"
+              role="tabpanel"
+              id="opt-panel-settings"
+              aria-labelledby={`opt-tab-${activeCategory}`}
+              hidden={activeTab !== 'settings'}
+              tabIndex={0}
+            >
+              {/* All panels stay mounted for hash links & tests */}
+              <div className="opt-content">
                 {/* General */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'general'}>
                   <CategoryHero
                     art="general"
                     tint="blue"
                     title="常规设置"
-                    description="调整侧边栏里标签页的排列方式，决定重复打开网页时是否保留新标签页。"
+                    description="配置工作区和树的展开数量、标签页打开与关闭行为、重复网页自动去重，以及待办到期提醒。"
                   >
                     <nav className="opt-jump-links" aria-label="常规设置快捷导航">
                       <a href="#general">工作区与标签页<ArrowDown size={13} /></a>
-                      <a href="#dedup">重复标签页<ArrowDown size={13} /></a>
+                      <a href="#dedup">打开网页自动去重<ArrowDown size={13} /></a>
                       <a href="#todo-reminders">待办提醒<ArrowDown size={13} /></a>
+                      <a href="#privacy">隐私与匿名统计<ArrowDown size={13} /></a>
                     </nav>
                   </CategoryHero>
                   <section className="opt-section" id="general">
@@ -494,6 +860,16 @@ export const App: React.FC = () => {
                           <span className="opt-unit-label">个</span>
                           <button
                             type="button"
+                            className="btn-secondary opt-reset-btn"
+                            disabled={settings.limitExpandedWorkspaces === false || expandedLimit === DEFAULT_EXPANDED_WORKSPACES}
+                            aria-label="恢复同时展开的工作区上限默认值"
+                            title={`恢复默认（${DEFAULT_EXPANDED_WORKSPACES} 个）`}
+                            onClick={() => changeSettings({ ...settings, maxExpandedWorkspaces: DEFAULT_EXPANDED_WORKSPACES })}
+                          >
+                            恢复默认
+                          </button>
+                          <button
+                            type="button"
                             role="switch"
                             aria-label="限制同时展开的工作区数量"
                             aria-checked={settings.limitExpandedWorkspaces !== false}
@@ -501,6 +877,77 @@ export const App: React.FC = () => {
                             onClick={() => changeSettings({ ...settings, limitExpandedWorkspaces: settings.limitExpandedWorkspaces === false })}
                           />
                         </div>
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<GitBranch size={17} />}
+                          tint="blue"
+                          title="限制同时展开的树数量"
+                          description="每个工作区分别计数。超过上限会自动收起较早展开的树，网页和树结构都会保留。"
+                          descId="tree-limit-desc"
+                        />
+                        <div className="opt-inline-control">
+                          <input
+                            type="number"
+                            min={1}
+                            className="num-input"
+                            aria-label="同时展开的树上限"
+                            aria-describedby="tree-limit-desc"
+                            key={expandedTreeLimit}
+                            defaultValue={expandedTreeLimit}
+                            disabled={settings.limitExpandedTrees === false}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
+                            onBlur={e => {
+                              const value = e.currentTarget.valueAsNumber;
+                              if (!Number.isSafeInteger(value) || value < 1) {
+                                e.currentTarget.value = String(expandedTreeLimit);
+                                return;
+                              }
+                              changeSettings({ ...settings, maxExpandedTrees: value });
+                            }}
+                          />
+                          <span className="opt-unit-label">棵</span>
+                          <button
+                            type="button"
+                            className="btn-secondary opt-reset-btn"
+                            disabled={settings.limitExpandedTrees === false || expandedTreeLimit === DEFAULT_EXPANDED_TREES}
+                            aria-label="恢复同时展开的树上限默认值"
+                            title={`恢复默认（${DEFAULT_EXPANDED_TREES} 棵）`}
+                            onClick={() => changeSettings({ ...settings, maxExpandedTrees: DEFAULT_EXPANDED_TREES })}
+                          >
+                            恢复默认
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-label="限制同时展开的树数量"
+                            aria-checked={settings.limitExpandedTrees !== false}
+                            className={`apple-switch ${settings.limitExpandedTrees !== false ? 'on' : ''}`}
+                            onClick={() => changeSettings({ ...settings, limitExpandedTrees: settings.limitExpandedTrees === false })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<ArrowUpToLine size={17} />}
+                          tint="blue"
+                          title="新标签页排在工作区首位"
+                          description="点击工作区（含「未分组」）的「＋」或从顶部工具栏新建标签页时，新页排在最前面。关闭后排在末尾。"
+                          descId="new-workspace-tab-first-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="新标签页排在工作区首位"
+                          aria-describedby="new-workspace-tab-first-desc"
+                          aria-checked={settings.newWorkspaceTabFirst !== false}
+                          className={`apple-switch ${settings.newWorkspaceTabFirst !== false ? 'on' : ''}`}
+                          onClick={() => changeSettings({ ...settings, newWorkspaceTabFirst: settings.newWorkspaceTabFirst === false })}
+                        />
                       </div>
 
                       <div className="opt-row">
@@ -519,6 +966,30 @@ export const App: React.FC = () => {
                           aria-checked={settings.newChildFirst !== false}
                           className={`apple-switch ${settings.newChildFirst !== false ? 'on' : ''}`}
                           onClick={() => changeSettings({ ...settings, newChildFirst: settings.newChildFirst === false })}
+                        />
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<LocateFixed size={17} />}
+                          tint="blue"
+                          title="后台开子标签页时自动定位当前页"
+                          description="中键、⌘/Ctrl+点击或右键在后台打开子标签时，若当前页不在视野中则自动展开并滚到眼前。"
+                          descId="auto-locate-bg-child-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="后台开子标签页时自动定位当前页"
+                          aria-describedby="auto-locate-bg-child-desc"
+                          aria-checked={settings.autoLocateOnBackgroundChild !== false}
+                          className={`apple-switch ${settings.autoLocateOnBackgroundChild !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              autoLocateOnBackgroundChild: settings.autoLocateOnBackgroundChild === false,
+                            })
+                          }
                         />
                       </div>
 
@@ -543,21 +1014,71 @@ export const App: React.FC = () => {
 
                       <div className="opt-row">
                         <SettingRowLead
-                          icon={<Maximize2 size={17} />}
-                          tint="purple"
-                          title="全屏时自动隐藏侧边栏"
-                          description="看视频或全屏演示时自动收起侧边栏，不挡画面。"
+                          icon={<FilePlus2 size={17} />}
+                          tint="green"
+                          title="新建空白标签页自动归入当前工作区"
+                          description="按 ⌘T / Ctrl+T 新建空白页时留在当前工作区；关掉此选项则放进「未分组」，适合随手临时搜索。"
+                          descId="new-blank-tab-follow-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="全屏时自动隐藏侧边栏"
-                          aria-checked={Boolean(settings.autoHideSidePanelOnFullscreen)}
-                          className={`apple-switch ${settings.autoHideSidePanelOnFullscreen ? 'on' : ''}`}
+                          aria-label="新建空白标签页自动归入当前工作区"
+                          aria-describedby="new-blank-tab-follow-desc"
+                          aria-checked={settings.newBlankTabFollowWorkspace !== false}
+                          className={`apple-switch ${settings.newBlankTabFollowWorkspace !== false ? 'on' : ''}`}
                           onClick={() =>
                             changeSettings({
                               ...settings,
-                              autoHideSidePanelOnFullscreen: !settings.autoHideSidePanelOnFullscreen,
+                              newBlankTabFollowWorkspace: settings.newBlankTabFollowWorkspace === false,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<CornerUpLeft size={17} />}
+                          tint="indigo"
+                          title="关闭标签页后切回上次浏览的页面"
+                          description="关闭当前页时自动回到刚才看过的标签页；关掉此选项则跟随浏览器默认切换到相邻页。"
+                          descId="close-tab-return-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="关闭标签页后切回上次浏览的页面"
+                          aria-describedby="close-tab-return-desc"
+                          aria-checked={settings.closeTabReturnToPrevious !== false}
+                          className={`apple-switch ${settings.closeTabReturnToPrevious !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              closeTabReturnToPrevious: settings.closeTabReturnToPrevious === false,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<PanelTopOpen size={17} />}
+                          tint="orange"
+                          title="拖出侧边栏拆分为新窗口"
+                          description="把标签页拖出侧边栏边界时弹出预览并拆成独立窗口；担心误触可关掉此选项。"
+                          descId="drag-tab-new-window-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="拖出侧边栏拆分为新窗口"
+                          aria-describedby="drag-tab-new-window-desc"
+                          aria-checked={settings.dragTabToNewWindow !== false}
+                          className={`apple-switch ${settings.dragTabToNewWindow !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              dragTabToNewWindow: settings.dragTabToNewWindow === false,
                             })
                           }
                         />
@@ -568,12 +1089,10 @@ export const App: React.FC = () => {
                   <DedupSettingsSection
                     dedupEnabled={settings.dedupEnabled}
                     dedupNormalizeUrl={settings.dedupNormalizeUrl}
-                    cleanupNormalizeUrl={settings.cleanupNormalizeUrl}
                     onToggleDedup={() =>
                       changeSettings({ ...settings, dedupEnabled: !settings.dedupEnabled })
                     }
                     onDedupNormalizeChange={dedupNormalizeUrl => changeSettings({ ...settings, dedupNormalizeUrl })}
-                    onCleanupNormalizeChange={cleanupNormalizeUrl => changeSettings({ ...settings, cleanupNormalizeUrl })}
                   />
 
                   <section className="opt-section" id="todo-reminders">
@@ -620,6 +1139,38 @@ export const App: React.FC = () => {
                       </div>
                     </div>
                   </section>
+
+                  <section className="opt-section" id="privacy">
+                    <h2 className="opt-section-title-lg">
+                      <ShieldCheck size={16} aria-hidden="true" />
+                      隐私与匿名统计
+                    </h2>
+                    <div className="opt-card">
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<ShieldCheck size={17} />}
+                          tint="teal"
+                          title="发送匿名使用统计"
+                          description={storeInstall ? "使用随机安装编号，记录功能使用时间、操作结果、部分开关、数量和设备环境，经 Cloudflare Workers 转发至 PostHog。统计不含网址、标题、工作区名称、待办正文、搜索词或密钥。关闭后清空待发记录。"
+                            : "仅 Chrome 应用商店的 TwigDesk 正式版支持使用统计。当前安装不会记录或发送统计数据。"}
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="发送匿名使用统计"
+                          disabled={!storeInstall}
+                          aria-checked={storeInstall && settings.analyticsEnabled !== false}
+                          className={`apple-switch ${storeInstall && settings.analyticsEnabled !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              analyticsEnabled: settings.analyticsEnabled === false,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </section>
                 </div>
 
                 {/* Appearance */}
@@ -627,13 +1178,19 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="appearance"
                     tint="purple"
-                    title="侧边栏外观"
-                    description="切换明暗主题，调整顶部按钮的顺序和标签树的颜色。"
-                  />
+                    title="外观与侧边栏"
+                    description="切换明暗主题、调整侧边栏位置与显示行为、自定义顶部工具栏按钮和标签树配色间距。"
+                  >
+                    <nav className="opt-jump-links" aria-label="外观与侧边栏快捷导航">
+                      <a href="#appearance">主题与侧边栏<ArrowDown size={13} /></a>
+                      <a href="#toolbar">顶部工具栏<ArrowDown size={13} /></a>
+                      <a href="#tree-colors">标签树配色与间距<ArrowDown size={13} /></a>
+                    </nav>
+                  </CategoryHero>
                   <section className="opt-section" id="appearance">
                     <h2 className="opt-section-title-lg">
                       <Palette size={16} aria-hidden="true" />
-                      主题与界面线索
+                      主题与侧边栏
                     </h2>
                     <div className="opt-card">
                       <div className="opt-row">
@@ -665,6 +1222,76 @@ export const App: React.FC = () => {
                       </div>
 
                       {activeTab === 'settings' && activeCategory === 'appearance' && <SidePanelSettings />}
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<Maximize2 size={17} />}
+                          tint="purple"
+                          title="全屏时自动隐藏侧边栏"
+                          description="看视频或全屏演示时自动收起侧边栏，不挡画面。"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="全屏时自动隐藏侧边栏"
+                          aria-checked={Boolean(settings.autoHideSidePanelOnFullscreen)}
+                          className={`apple-switch ${settings.autoHideSidePanelOnFullscreen ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              autoHideSidePanelOnFullscreen: !settings.autoHideSidePanelOnFullscreen,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<Columns2 size={17} />}
+                          tint="blue"
+                          title="宽屏侧边栏自动多列排布"
+                          description="侧边栏拉宽时自动并排显示多列工作区卡片；关掉后始终单列，方便看清更长的网页标题。"
+                          descId="panel-auto-multicolumn-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="宽屏侧边栏自动多列排布"
+                          aria-describedby="panel-auto-multicolumn-desc"
+                          aria-checked={settings.panelAutoMultiColumn !== false}
+                          className={`apple-switch ${settings.panelAutoMultiColumn !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              panelAutoMultiColumn: settings.panelAutoMultiColumn === false,
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="opt-row">
+                        <SettingRowLead
+                          icon={<MousePointerClick size={17} />}
+                          tint="teal"
+                          title="悬停显示网页详情浮卡"
+                          description="鼠标停在标签页上时弹出完整标题、网址和来源路径；觉得遮挡视线可关掉。"
+                          descId="tab-hover-details-desc"
+                        />
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label="悬停显示网页详情浮卡"
+                          aria-describedby="tab-hover-details-desc"
+                          aria-checked={settings.tabHoverDetails !== false}
+                          className={`apple-switch ${settings.tabHoverDetails !== false ? 'on' : ''}`}
+                          onClick={() =>
+                            changeSettings({
+                              ...settings,
+                              tabHoverDetails: settings.tabHoverDetails === false,
+                            })
+                          }
+                        />
+                      </div>
 
                       <PercentSliderRow
                         icon={<Route size={17} />}
@@ -716,9 +1343,14 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="organize"
                     tint="green"
-                    title="整理与清扫"
-                    description="点「整理」时按规则给网页分组，点「清扫」时先预览可以关闭的标签页。"
-                  />
+                    title="分组与清扫规则"
+                    description="配置点「整理」时的自定义分组规则、点「清扫」时的重复页与久未访问阈值，以及 AI 增强入口。"
+                  >
+                    <nav className="opt-jump-links" aria-label="分组与清扫快捷导航">
+                      <a href="#smart-groups">自定义分组规则<ArrowDown size={13} /></a>
+                      <a href="#organize-rules">清扫规则与保护<ArrowDown size={13} /></a>
+                    </nav>
+                  </CategoryHero>
                   <SmartGroupRulesSection
                     groups={settings.smartGroupRules}
                     tagRules={settings.tagRules}
@@ -728,9 +1360,14 @@ export const App: React.FC = () => {
                   <section className="opt-section" id="organize-rules">
                     <h2 className="opt-section-title-lg">
                       <ListFilter size={16} aria-hidden="true" />
-                      清扫建议与保护范围
+                      清扫规则与保护范围
                     </h2>
                     <div className="opt-card">
+                      <CleanupDedupRows
+                        cleanupNormalizeUrl={settings.cleanupNormalizeUrl}
+                        onCleanupNormalizeChange={cleanupNormalizeUrl => changeSettings({ ...settings, cleanupNormalizeUrl })}
+                      />
+
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<Clock size={17} />}
@@ -754,6 +1391,27 @@ export const App: React.FC = () => {
                           <option value={14}>14 天</option>
                           <option value={30}>30 天</option>
                         </select>
+                      </div>
+
+                      <div className="opt-row opt-ai-link-row">
+                        <SettingRowLead
+                          icon={<Sparkles size={17} />}
+                          tint="indigo"
+                          title="AI 语义整理与清扫"
+                          description={
+                            settings.organizeUseAi || settings.cleanupUseAi
+                              ? `当前已开启：${[settings.organizeUseAi && 'AI 语义整理', settings.cleanupUseAi && 'AI 语义清扫'].filter(Boolean).join('、')}。可在 AI 管理中调整开关或模型。`
+                              : '默认使用本地规则。如需按任务语义跨站归类或由 AI 识别临时中转页，可在 AI 管理中开启。'
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => navigateToAnchor('#ai-features')}
+                        >
+                          去 AI 管理配置
+                          <ArrowRight size={13} aria-hidden="true" />
+                        </button>
                       </div>
 
                       <details className="opt-info-disclosure">
@@ -780,7 +1438,7 @@ export const App: React.FC = () => {
                             <ShieldCheck size={14} className="opt-info-item-icon" aria-hidden="true" />
                             <div>
                               <strong>自动保护</strong>
-                              <span>本地清扫会保留当前页、固定页、正在播放声音的页面、带手动标签、表情或命中清扫保护规则的页面，以及有子页的父标签页。</span>
+                              <span>本地清扫会保留当前页、固定页、正在播放声音的页面、带手动标签、表情或命中<a href="#auto-tags">自动标签清扫保护规则</a>的页面，以及有子页的父标签页。</span>
                             </div>
                           </div>
                         </div>
@@ -789,170 +1447,80 @@ export const App: React.FC = () => {
                   </section>
                 </div>
 
-                {/* AI Organize */}
+                {/* AI Management Center */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'ai'}>
-                  {locationHash === '#quest-deepseek' && <QuestReturn id="deepseek" hasKey={Boolean(settings.deepseekApiKey?.trim())} />}
+                  {locationHash === '#quest-deepseek' && (
+                    <QuestReturn id="deepseek" hasKey={isAiConfigured(settings)} />
+                  )}
                   <CategoryHero
                     art="ai"
                     tint="indigo"
-                    title="AI 整理与标题精简"
-                    description="填写 API Key 后，AI 可以帮你归类网页、精简标题。"
+                    title="AI 管理"
+                    description="统一配置 AI 模型服务、集中开关全部 AI 能力（含标题精简）、管理全局隐私边界与用量统计。"
                   />
-                  <section
-                    className="opt-section"
-                    id="ai-organize"
-                  >
-                    <h2 className="opt-section-title-lg">
-                      <Sparkles size={16} aria-hidden="true" />
-                      AI 助手
-                    </h2>
-
-                    <div className={`opt-card ${highlightAiSection ? 'is-highlighted' : ''}`}>
-                      <div className="opt-row opt-row-stack-mobile">
-                        <SettingRowLead
-                          icon={<KeyRound size={17} />}
-                          tint="indigo"
-                          title="AI API Key"
-                          description="密钥保存在本机，导出备份时不会包含密钥。"
-                          extra={<DeepSeekKeyLink />}
-                        />
-                        <div className="ai-key-controls">
-                          <div className="ai-key-input-wrap">
-                            <input
-                              id="deepseek-key"
-                              className="ai-key-input"
-                              type={showDeepSeekKey ? 'text' : 'password'}
-                              placeholder="sk-..."
-                              autoComplete="off"
-                              spellCheck={false}
-                              aria-label="AI API Key"
-                              value={apiKey}
-                              disabled={!!setup.pending && deepseekTesting}
-                              onChange={(e) => {
-                                setDeepseekTestResult(null);
-                                if (setup.pending) setup.setDraft(e.target.value);
-                                else changeSettings({ ...settings, deepseekApiKey: e.target.value });
-                              }}
-                            />
-                            <button
-                              type="button"
-                              className="inline-blank-icon-btn"
-                              title={showDeepSeekKey ? '隐藏 Key' : '显示 Key'}
-                              aria-label={showDeepSeekKey ? '隐藏 Key' : '显示 Key'}
-                              onClick={() => setShowDeepSeekKey((v) => !v)}
-                            >
-                              {showDeepSeekKey ? <EyeOff size={13} /> : <Eye size={13} />}
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            disabled={deepseekTesting || !apiKey.trim()}
-                            onClick={handleTestDeepSeek}
-                          >
-                            {deepseekTesting ? '测试中…' : '测试连接'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {setup.pending && (
-                        <div className="opt-row ai-setup-return">
-                          <span>测试成功后保存密钥，{setup.pending.label}。</span>
-                          <button className="btn-secondary" onClick={() => {
-                            setup.end();
-                            setDeepseekTestResult(null);
-                            setShowDeepSeekKey(false);
-                          }}>取消续接</button>
-                        </div>
-                      )}
-                      {deepseekTestResult && (
-                        <div className="opt-row ai-test-row">
-                          <div
-                            className={`deepseek-test-status ${deepseekTestResult.ok ? 'is-ok' : 'is-err'}`}
-                            role="status"
-                          >
-                            {deepseekTestResult.ok
-                              ? <CheckCircle2 size={15} aria-hidden="true" />
-                              : <AlertCircle size={15} aria-hidden="true" />}
-                            <span>{deepseekTestResult.text}</span>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="opt-row">
-                        <SettingRowLead
-                          icon={<Heading1 size={17} />}
-                          tint="blue"
-                          title="顺带读取网页大标题"
-                          description="帮 AI 看一眼未休眠页面的主标题（最多 80 字），判断主题更准。"
-                        />
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-label="读取页面主标题辅助识别"
-                          aria-checked={settings.aiReadPageHeading !== false}
-                          className={`apple-switch ${settings.aiReadPageHeading !== false ? 'on' : ''}`}
-                          onClick={() =>
-                            changeSettings({
-                              ...settings,
-                              aiReadPageHeading: settings.aiReadPageHeading === false,
-                            })
-                          }
-                        />
-                      </div>
-
-                      <div className="opt-row opt-row-stack-mobile">
-                        <SettingRowLead
-                          icon={<BookOpen size={17} />}
-                          tint="purple"
-                          title="AI 可以看多少内容"
-                          description="标准模式不读取正文。深度模式会按需提取部分网页正文供 AI 分析。"
-                        />
-                        <select className="opt-select" aria-label="数据读取范围" value={settings.aiReading ?? 'deep'}
-                          onChange={e => changeSettings({ ...settings, aiReading: e.target.value === 'standard' ? 'standard' : 'deep' })}>
-                          <option value="standard">标准模式</option>
-                          <option value="deep">深度模式（默认）</option>
-                        </select>
-                      </div>
-                      <div className="opt-row opt-row-stack-mobile">
-                        <SettingRowLead
-                          icon={<GlobeLock size={17} />}
-                          tint="orange"
-                          title="不让 AI 看的网站"
-                          description="用逗号隔开域名（自动包含子域名），仅对 AI 整理和清扫生效。"
-                        />
-                        <input className="ai-key-input ai-exclusions" aria-label="排除网站" placeholder="mail.example.com, bank.example.com"
-                          value={settings.aiExcludedSites ?? ''} onChange={e => changeSettings({ ...settings, aiExcludedSites: e.target.value })} />
-                      </div>
-                      <div className="opt-row">
-                        <SettingRowLead
-                          icon={<Database size={17} />}
-                          tint="teal"
-                          title="本地摘要缓存"
-                          description="分析过的摘要临时记 30 分钟，换模式或改排除名单会自动清掉。"
-                        />
-                        <button type="button" className="btn-secondary" onClick={async () => {
-                          try {
-                            const result = await sendMessage({ type: 'CLEAR_AI_CONTEXT' });
-                            flashStatus(result.ok ? '摘要缓存已清除' : '清除失败，请重试');
-                          } catch { flashStatus('清除失败，请重试'); }
-                        }}>
-                          <Trash2 size={13} aria-hidden="true" />
-                          清除缓存
-                        </button>
-                      </div>
-                      <div className="opt-privacy-note">
-                        <ShieldCheck size={16} className="opt-privacy-icon" aria-hidden="true" />
-                        <div className="opt-privacy-list">
-                          <strong>隐私说明</strong>
-                          <span>仅在你手动分析时，才把标题、精简网址、标签、工作区与近 7 天访问统计发给 AI。</span>
-                          <span>深度模式会额外附带每页最多 280 字正文片段；邮箱、网银等私人网站请先加到上方排除名单。</span>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                  <AiTitleSettings hasKey={Boolean(settings.deepseekApiKey?.trim())}
-                    flush={async () => { await editor.current?.flush(); }} />
+                  <div className="opt-subtabs ai-subtabs" role="tablist" aria-label="AI 管理分类">
+                    <button
+                      type="button"
+                      role="tab"
+                      id="ai-subtab-core"
+                      aria-selected={activeAiSubTab === 'core'}
+                      className={`opt-subtab ${activeAiSubTab === 'core' ? 'active' : ''}`}
+                      onClick={() => selectAiSubTab('core')}
+                    >
+                      <Bot size={14} aria-hidden="true" />
+                      <span>模型与开关</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      id="ai-subtab-privacy"
+                      aria-selected={activeAiSubTab === 'privacy'}
+                      className={`opt-subtab ${activeAiSubTab === 'privacy' ? 'active' : ''}`}
+                      onClick={() => selectAiSubTab('privacy')}
+                    >
+                      <ShieldCheck size={14} aria-hidden="true" />
+                      <span>隐私与用量</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      id="ai-subtab-titles"
+                      aria-selected={activeAiSubTab === 'titles'}
+                      className={`opt-subtab ${activeAiSubTab === 'titles' ? 'active' : ''}`}
+                      onClick={() => selectAiSubTab('titles')}
+                    >
+                      <Wand2 size={14} aria-hidden="true" />
+                      <span>AI 标题精简</span>
+                      {aiTitlesEnabled && <span className="opt-subtab-badge">已开</span>}
+                    </button>
+                  </div>
+                  <AiSettingsPanel
+                    settings={settings}
+                    apiKey={apiKey}
+                    setup={setup}
+                    activeSubTab={activeAiSubTab}
+                    aiTitlesEnabled={aiTitlesEnabled}
+                    onToggleAiTitles={handleToggleAiTitlesFromOverview}
+                    onOpenAiTitles={() => selectAiSubTab('titles', '#ai-titles')}
+                    highlightAiSection={highlightAiSection}
+                    showKey={showDeepSeekKey}
+                    setShowKey={setShowDeepSeekKey}
+                    testing={deepseekTesting}
+                    testResult={deepseekTestResult}
+                    onClearTestResult={() => setDeepseekTestResult(null)}
+                    onTestConnection={handleTestDeepSeek}
+                    onChangeSettings={changeSettings}
+                    onFlashStatus={flashStatus}
+                  />
+                  <div className="opt-subtab-panel" hidden={activeAiSubTab !== 'titles'}>
+                    <AiTitleSettings
+                      hasKey={isAiConfigured(settings)}
+                      globalExcludedSites={settings.aiExcludedSites ?? ''}
+                      flush={async () => { await editor.current?.flush(); }}
+                      titlesState={aiTitles}
+                      onJumpToPrivacy={() => selectAiSubTab('privacy', '#ai-privacy')}
+                    />
+                  </div>
                 </div>
 
                 </AiSetup.Provider>
@@ -1010,21 +1578,30 @@ export const App: React.FC = () => {
                           />
                         </div>
                       </div>
+                      <div className="opt-row opt-ai-link-row">
+                        <SettingRowLead
+                          icon={<Wand2 size={17} />}
+                          tint="indigo"
+                          title="AI 标题独立快照"
+                          description="导出 JSON 已包含 AI 标题缓存；如需单独恢复某次 AI 标题快照而不动工作区，请前往「AI 管理 → AI 标题精简」。"
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => navigateToAnchor('#ai-titles')}
+                        >
+                          查看标题快照
+                          <ArrowRight size={13} aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                     {backupNotice && !pendingImport && <p className="snapshot-error" role="alert">{backupNotice}</p>}
                   </section>
                 </div>
 
-                <footer className="opt-footer">
-                  <button type="button" className="opt-demo-link" onClick={openDemoPage}>
-                    <Play size={12} aria-hidden="true" />
-                    打开演示示例
-                  </button>
-                </footer>
-              </main>
-            </div>
+              </div>
 
-            {pendingImport && (
+              {pendingImport && (
               <dialog
                 ref={importDialog}
                 className="snapshot-dialog"
@@ -1098,8 +1675,9 @@ export const App: React.FC = () => {
               </dialog>
             )}
           </div>
-        )}
-      </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 };

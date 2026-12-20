@@ -73,7 +73,7 @@ export function SmartOrganizeDialog({ plan, tabsById, windowLabel, onClose, onCo
         <div className="dialog-title-stack">
           <h2 id="smart-dialog-title" className="dialog-title-with-icon">
             <Zap size={14} className="dialog-title-icon" aria-hidden="true" />
-            整理未分组标签页
+            按规则移入新工作区
           </h2>
           <p id="smart-dialog-summary" className="smart-dialog-summary">
             {windowLabel && <span className="smart-dialog-window-badge">{windowLabel}</span>}

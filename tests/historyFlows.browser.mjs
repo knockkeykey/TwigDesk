@@ -106,10 +106,10 @@ async function setup(t) {
     });
     return tabId;
   }
-  async function append(selector, workspaceId = null) {
+  async function clickPlus(selector, workspaceId = null, first = false) {
     const before = await check('before plus');
     await click(selector);
-    return check('one visible new root at the end', data => {
+    return check('one visible new root at the requested position', data => {
       const added = data.native.filter(tab => !before.tabs[tab.id]);
       assert.equal(added.length, 1);
       assert.equal(data.native.length, before.native.length + 1);
@@ -118,62 +118,112 @@ async function setup(t) {
       assert.equal(data.tabs[id].parentTabId, null);
       assert.equal(data.tabs[id].active, true);
       assert.equal(data.search, '');
-      assert.equal(rows(data, workspaceId).at(-1), id);
+      assert.equal(rows(data, workspaceId).at(first ? 0 : -1), id);
       assert.ok(data.rows.some(row => row.id === id && row.active && row.visible));
     });
   }
-  return { browser, panel, fixture, run, click, command, check, workspace, create, append };
+  return { browser, panel, fixture, run, click, command, check, workspace, create, clickPlus };
 }
 
-test('R01 删除前排标签后，未分组和工具栏加号都追加到树末尾', async t => {
-  const { create, workspace, run, check, click, append } = await setup(t);
+test('R01 未分组和工具栏加号默认插到首位，关闭工作区开关后追加到末尾', async t => {
+  const { browser, panel, create, workspace, run, check, click, clickPlus } = await setup(t);
   const anchor = await create('anchor', await workspace('Existing'));
-  const removed = [];
-  for (let i = 0; i < 5; i++) removed.push(await create('remove-' + i));
+  const tail = await create('tail');
   const parent = await create('parent');
   const child = await create('child', null, parent);
-  const tail = await create('tail');
-  await run(list => chrome.tabs.remove(list), removed);
-  const baseline = await check('saved order exceeds next Chrome index', data => {
-    assert.ok(removed.every(id => !data.tabs[id]));
-    assert.ok(data.tabs[tail].order > data.native.length);
-    assert.deepEqual(rows(data, null).slice(-3), [parent, child, tail]);
-  });
-  const expected = rows(baseline, null);
-  for (const toolbar of [false, false, true]) {
+  const plus = '[title="在未分组中新建标签页"]';
+  const expected = rows(await check('initial branch'), null);
+  assert.deepEqual(expected.slice(0, 3), [parent, child, tail]);
+  async function add(first, toolbar = false) {
     await run(id => chrome.tabs.update(id, { active: true }), anchor);
     if (toolbar) await click('[data-toolbar-key="add"] > button');
-    const after = await append(toolbar ? '.sp-add-menu button:first-child' : '[title="在未分组中新建标签页"]');
-    expected.push(after.native.find(tab => tab.active).id);
+    const after = await clickPlus(toolbar ? '.sp-add-menu button:first-child' : plus, null, first);
+    const created = after.native.find(tab => tab.active).id;
+    if (first) expected.unshift(created);
+    else expected.push(created);
     assert.deepEqual(rows(after, null), expected);
+    assert.equal(after.native.filter(tab => tab.groupId === -1).at(first ? 0 : -1).id, created);
     assert.equal(after.tabs[child].parentTabId, parent);
+    return created;
   }
+  await click('#ungrouped-card .ws-collapse-btn');
+  await check('collapsed', data => assert.equal(rows(data, null).length, 0));
+  await add(true);
+  await click('.sp-search-input');
+  await panel.cdp('Input.insertText', { text: 'parent' });
+  await check('filtered', data => assert.equal(data.search, 'parent'));
+  await add(true);
+  await add(true, true);
+
+  const options = await browser.page('options.html');
+  await options.cdp('Page.bringToFront');
+  await clickElement(options, '#general [role="switch"][aria-label="新标签页排在工作区首位"]');
+  await check('same preference, no reorder', data => {
+    assert.equal(data.stored.settings.newWorkspaceTabFirst, false);
+    assert.deepEqual(rows(data, null), expected);
+  });
+  const removed = [];
+  for (let i = 0; i < 5; i++) removed.push(await add(false));
+  const last = await add(false);
+  await run(list => chrome.tabs.remove(list), removed);
+  expected.splice(expected.indexOf(removed[0]), removed.length);
+  await check('saved order exceeds next Chrome index', data => {
+    assert.ok(removed.every(id => !data.tabs[id]));
+    assert.ok(data.tabs[last].order > data.native.length);
+    assert.deepEqual(rows(data, null), expected);
+  });
+  await add(false);
+  await add(false, true);
 });
 
 test('R02 折叠和搜索状态下工作区加号展开树并保留分隔线', async t => {
-  const { create, workspace, command, check, panel, click, append } = await setup(t);
+  const { browser, create, workspace, command, check, panel, click, clickPlus } = await setup(t);
   const id = await workspace('Target');
   const root = await create('searchable', id);
   const { divider } = await command('ADD_DIVIDER', { workspaceId: id, label: 'Keep' });
   const plus = `#${card(id)} [title="在工作区中新建标签页"]`;
   await click(`#${card(id)} .ws-collapse-btn`);
   await check('collapsed', data => assert.equal(rows(data, id).length, 0));
-  const first = await append(plus, id);
+  const first = await clickPlus(plus, id, true);
   const firstId = first.native.find(tab => tab.active).id;
-  assert.deepEqual(rows(first, id), [root, firstId]);
+  assert.deepEqual(rows(first, id), [firstId, root]);
   await click('.sp-search-input');
   await panel.cdp('Input.insertText', { text: 'searchable' });
   await check('filtered', data => {
     assert.equal(data.search, 'searchable');
     assert.deepEqual(rows(data, id), [root]);
   });
-  const second = await append(plus, id);
+  const second = await clickPlus(plus, id, true);
   const secondId = second.native.find(tab => tab.active).id;
-  assert.deepEqual(rows(second, id), [root, firstId, secondId]);
-  assert.deepEqual(second.workspaces.find(ws => ws.id === id).rootOrder, [
-    { kind: 'tab', tabId: root }, { kind: 'divider', id: divider.id },
-    { kind: 'tab', tabId: firstId }, { kind: 'tab', tabId: secondId },
-  ]);
+  const expected = [secondId, firstId, root];
+  const nativeOrder = data => data.native.filter(tab => data.tabs[tab.id].workspaceId === id).map(tab => tab.id);
+  assert.deepEqual(rows(second, id), expected);
+  assert.deepEqual(nativeOrder(second), expected);
+  const layout = [...expected.map(tabId => ({ kind: 'tab', tabId })), { kind: 'divider', id: divider.id }];
+  assert.deepEqual(second.workspaces.find(ws => ws.id === id).rootOrder, layout);
+
+  const options = await browser.page('options.html');
+  const toggle = '#general [role="switch"][aria-label="新标签页排在工作区首位"]';
+  const checked = value => options.run((sel, v) =>
+    document.querySelector(sel)?.getAttribute('aria-checked') === String(v), toggle, value).catch(() => false);
+  await options.cdp('Page.bringToFront');
+  await until(() => checked(true), 'workspace plus defaults to first');
+  await clickElement(options, toggle);
+  await check('switch saved without moving existing rows', data => {
+    assert.equal(data.stored.settings.newWorkspaceTabFirst, false);
+    assert.deepEqual(rows(data, id), expected);
+  });
+  await options.cdp('Page.reload');
+  await until(() => checked(false), 'workspace plus preference restored');
+  const last = await clickPlus(plus, id);
+  const lastId = last.native.find(tab => tab.active).id;
+  assert.deepEqual(nativeOrder(last), [...expected, lastId]);
+  assert.deepEqual(last.workspaces.find(ws => ws.id === id).rootOrder, [...layout, { kind: 'tab', tabId: lastId }]);
+  await options.cdp('Page.bringToFront');
+  await clickElement(options, toggle);
+  await check('switch back to first', data => assert.equal(data.stored.settings.newWorkspaceTabFirst, true));
+  const again = await clickPlus(plus, id, true);
+  assert.deepEqual(rows(again, id), [again.native.find(tab => tab.active).id, ...expected, lastId]);
 });
 
 test('R03 未分组智能整理仅在确认后创建工作区，保留原工作区和手动标签', async t => {
@@ -186,10 +236,10 @@ test('R03 未分组智能整理仅在确认后创建工作区，保留原工作�
   const before = await check('before organize');
   const icons = selector => run(sel => [...document.querySelector(sel).querySelectorAll(':scope > button > svg')]
     .map(svg => [svg.getAttribute('class'), svg.getAttribute('width')]), selector);
-  assert.deepEqual(await icons('.ungrouped-actions'), await icons('.ws-header-right'));
+  assert.deepEqual(await icons('.ungrouped-actions'), await icons('.ws-card .ws-header-right'));
   async function preview() {
     await click('[aria-label="智能整理未分组标签"]');
-    await click('.ungrouped-actions .ws-organize-menu .popover-item:has(.lucide-zap)');
+    await click('.ungrouped-actions .ws-organize-menu .popover-item:has(.lucide-folder-plus)');
     await until(() => run(() => !!document.querySelector('.smart-dialog[open]') &&
       !document.querySelector('.ws-organize-menu')), 'ungrouped preview');
     assert.match(await run(() => document.querySelector('#smart-dialog-summary').textContent),
@@ -231,7 +281,7 @@ test('R04 移至未分组子级后连续两次关闭、原生恢复，不回旧�
     assert.equal(data.tabs[moved].parentTabId, parent);
     assert.deepEqual(data.tabs[moved].manualTag, marker);
     assert.deepEqual(rows(data, old), [anchor]);
-    assert.deepEqual(rows(data, null).slice(-2), [parent, moved]);
+    assert.deepEqual(rows(data, null).slice(0, 2), [parent, moved]);
     assert.equal(data.native.filter(tab => tab.url === fixture.url('moved')).length, 1);
   }
   await check('moved out of original group', verify);
@@ -470,6 +520,8 @@ test('R09 紧凑工具栏和待办月历在窄侧栏内完整显示', async t =>
 
 test('R10 工作区整理与清理共用菜单，点击问号只切换说明', async t => {
   const { panel, run, workspace, click, command, create, check } = await setup(t);
+  const initial = await command('GET_STATE');
+  await command('UPDATE_SETTINGS', { settings: { ...initial.state.settings, organizeUseAi: false, cleanupUseAi: false } });
   const id = await workspace('整理说明');
   const root = '#' + card(id);
   const { state } = await command('GET_STATE');
@@ -478,7 +530,8 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
   const menu = root + ' .ws-organize-menu';
   await until(() => run(sel => document.querySelector(sel)?.dataset.presence === 'open', menu), 'organize menu');
   assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')]
-    .map(el => el.querySelector('span').textContent), menu), ['整理', '清扫']);
+    .map(el => el.querySelector('span')?.textContent).filter(Boolean), menu), ['整理', '清扫']);
+  assert.equal(await run(sel => !!document.querySelector(sel + ' .popover-item:last-child'), menu), true);
   assert.equal(await run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked'), menu), 'false');
   await click(menu + ' [aria-label="整理说明"]');
   await panel.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
@@ -518,7 +571,9 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
 });
 
 test('R11 合并入口的清理预览可取消，确认只关闭当前范围内的重复页', async t => {
-  const { workspace, create, check, click, run } = await setup(t);
+  const { workspace, create, check, click, run, command } = await setup(t);
+  const initial = await command('GET_STATE');
+  await command('UPDATE_SETTINGS', { settings: { ...initial.state.settings, organizeUseAi: false, cleanupUseAi: false } });
   const id = await workspace('测试清理');
   const inside = [await create('inside', id), await create('inside', id)];
   const outside = [await create('outside'), await create('outside')];
@@ -526,7 +581,7 @@ test('R11 合并入口的清理预览可取消，确认只关闭当前范围内�
   async function preview(scope, title) {
     const root = '#' + card(scope);
     await click(root + ' button:has(> .lucide-sparkles)');
-    await click(root + ' .ws-organize-menu .popover-item:has(.ws-cleanup-icon)');
+    await click(root + '  .ws-organize-menu .ws-organize-row:nth-child(2) .popover-item');
     await until(() => run(expected => {
       const dialog = document.querySelector('.ws-cleanup-dialog[open]');
       // The welcome and settings tabs may also be listed as duplicates before the fixture.
@@ -575,7 +630,7 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 220, height: 760, deviceScaleFactor: 1, mobile: false });
   await open();
   assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')].map(x => x.textContent), menu),
-    ['重命名', '新建虚拟标签页', '添加分隔线']);
+    ['重命名', '新建虚拟标签页', '添加分隔线', '待办', 'AI 精简全部标题']);
   await key('Escape', 27);
   await until(() => run(sel => !document.querySelector(sel), menu), 'menu dismissed');
   await open();
@@ -587,7 +642,10 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
   await panel.cdp('Input.insertText', { text: '临时收件箱' });
   await key('Enter', 13);
   await check('saved appearance', data => {
-    assert.deepEqual(data.stored.settings.ungroupedAppearance, { name: '临时收件箱', color: 'green' });
+    const saved = data.stored.defaultWorkspaces.find(ws => ws.windowId === data.tabs[root].windowId);
+    assert.equal(saved.name, '临时收件箱');
+    assert.equal(saved.color, 'green');
+    assert.deepEqual(data.stored.settings.ungroupedAppearance, {});
   });
   await click(section + ' .ungrouped-title');
   await until(() => run(sel => !document.querySelector(sel + ' .tab-row'), section), 'collapsed');
@@ -626,9 +684,9 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
 test('R13 拖动标签时按目标层级留出虚线框，松手后落在预览的位置', async t => {
   const { create, workspace, panel, run, check, command } = await setup(t);
   const id = await workspace('Reading');
+  const source = await create('notes', id);
   const root = await create('articles', id);
   const child = await create('chapter', id, root);
-  const source = await create('notes', id);
   const mouse = (type, x, y) => panel.cdp('Input.dispatchMouseEvent', {
     type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
   });
@@ -1043,10 +1101,10 @@ test('R21 AI 整理预览支持跨组拖动、边缘滚动和新建分组，应�
   const { panel, run, workspace, create, click, command, check } = await setup(t);
   const id = await workspace('AI 预览');
   const tabs = [];
-  for (let i = 0; i < 6; i++) tabs.push(await create('topic-' + i, id));
+  for (let i = 0; i < 6; i++) tabs.unshift(await create('topic-' + i, id));
   const [a, b, c, d, e, f] = tabs;
   const { state } = await command('GET_STATE');
-  await command('UPDATE_SETTINGS', { settings: { ...state.settings, deepseekApiKey: 'test-only' } });
+  await command('UPDATE_SETTINGS', { settings: { ...state.settings, deepseekApiKey: 'test-only', organizeUseAi: false } });
   // Stub only the preview response. Applying, persisting and undoing use the real extension.
   await run(sections => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
@@ -1057,7 +1115,7 @@ test('R21 AI 整理预览支持跨组拖动、边缘滚动和新建分组，应�
     { title: '设计', tabIds: [c, d, e] },
     { title: '开发', tabIds: [f] },
   ]);
-  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 480, deviceScaleFactor: 1, mobile: false });
+  await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 540, deviceScaleFactor: 1, mobile: false });
   const menu = '#' + card(id) + ' .ws-organize-menu';
   await click('#' + card(id) + ' [aria-label="整理工作区"]');
   await click(menu + ' [role="switch"]');
@@ -1208,7 +1266,6 @@ test('R24 虚拟父页与真实子页的颜色、表情、固定、手动标签�
   await command('SET_TREE_COLOR', { tabId: parent, color: 'purple' });
   await command('SET_TAB_EMOJI', { tabId: parent, emoji: 'fire' });
   await command('SET_TAB_TAG', { tabId: child, tag: marker });
-  await command('SET_TAB_POSITION_PINNED', { tabId: child, pinned: true });
   await command('UPDATE_WORKSPACE', { workspaceId: id, patch: { todosEnabled: true } });
   await command('ADD_TODO', { workspaceId: id, title: '保留待办' });
   await command('UPDATE_WORKSPACE', { workspaceId: id, patch: { todosEnabled: false }, confirmHideTodos: true });
@@ -1234,7 +1291,6 @@ test('R24 虚拟父页与真实子页的颜色、表情、固定、手动标签�
     assert.equal(root.treeColor, 'purple');
     assert.equal(root.tagEmoji, 'fire');
     assert.equal(leaf?.parentTabId, root.tabId);
-    assert.equal(leaf.positionPinned, true);
     assert.equal(leaf.manualTag.label, marker.label);
     assert.equal(leaf.url, before.tabs[child].url);
     assert.notEqual(ws.chromeGroupId, before.workspaces.find(w => w.id === id).chromeGroupId);
@@ -1281,16 +1337,21 @@ test('R25 子页开关两种状态下，新建同级标签和副本默认紧跟�
 
 test('R26 未分组虚拟标签的行内和菜单加号均在已有多层树前插入，明确新建同级仍在树后', async t => {
   const { create, command, click, check, run } = await setup(t);
+  const rest = rows(await check('existing ungrouped tabs'), null);
+  const last = await create('last');
   const first = await create('first');
   const leaf = await create('leaf', null, first);
-  const last = await create('last');
   const { id: windowId } = await run(() => chrome.windows.getCurrent());
   const { tabId: parent } = await command('CREATE_VIRTUAL_TAB', {
     workspaceId: null, windowId,
     title: '', placement: { mode: 'wrap', tabIds: [first, last] },
   });
   const row = '#tab-row-' + parent;
-  const branch = data => rows(data, null).slice(rows(data, null).indexOf(parent));
+  const branch = data => {
+    const tabs = rows(data, null);
+    assert.deepEqual(tabs.slice(tabs.length - rest.length), rest);
+    return tabs.slice(0, tabs.length - rest.length);
+  };
   const initial = await check('wrapped tree', data => assert.deepEqual(branch(data), [parent, first, leaf, last]));
   const expected = [parent, first, leaf, last];
   async function add(selector, index, sibling = false) {
@@ -1319,8 +1380,8 @@ test('R26 未分组虚拟标签的行内和菜单加号均在已有多层树前�
 test('R27 关闭同级开关后，同级标签和副本追加到同级末尾，重新开启不重排已有页面', async t => {
   const { browser, create, workspace, command, click, check } = await setup(t);
   const ws = await workspace('Placement');
-  const parent = await create('parent', ws);
   const tail = await create('tail', ws);
+  const parent = await create('parent', ws);
   const b = await create('B', ws, parent);
   const a = await create('A', ws, parent);
   const leaf = await create('leaf', ws, b);
@@ -1435,4 +1496,127 @@ test('R28 停靠侧栏配置 AI 后回到原网页，取消和原工作区消失
   await until(() => run(sel => document.querySelector(sel)?.ariaChecked === 'true',
     '#' + card(id) + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]'), 'docked menu restored');
   assert.equal(await worker.run(() => globalThis.models), 0);
+});
+
+test('R29 默认工作区待办、图片、搜索、隐藏确认、快照和撤销', async t => {
+  const { panel, run, click, check, command, create } = await setup(t);
+  const tabId = await create('parity');
+  const { windowId } = (await check('ready')).tabs[tabId];
+  const id = 'ungrouped:' + windowId;
+  const card = data => data.stored.defaultWorkspaces?.find(ws => ws.id === id);
+  const toggle = async () => {
+    await click('#ungrouped-card [aria-label="更多操作"]');
+    await click('#ungrouped-card .ws-todos-toggle');
+  };
+  await toggle();
+  await click('#ungrouped-card .todo-add-input');
+  await panel.cdp('Input.insertText', { text: 'DefaultInboxTask' });
+  await click('#ungrouped-card [title="添加待办"]');
+  await check('saved task', data => assert.equal(card(data)?.todos[0]?.title, 'DefaultInboxTask'));
+  await command('UNDO');
+  await check('undo task', data => assert.equal(card(data)?.todos.length, 0));
+  await command('REDO');
+  await check('redo task', data => assert.equal(card(data)?.todos.length, 1));
+  const { root } = await panel.cdp('DOM.getDocument');
+  const { nodeId } = await panel.cdp('DOM.querySelector', { nodeId: root.nodeId, selector: '#ungrouped-card .image-stash-file' });
+  await panel.cdp('DOM.setFileInputFiles', { nodeId, files: [join(process.cwd(), 'public/icons/icon-128.png')] });
+  const stored = await check('image saved', data => assert.equal(card(data)?.stashedImages?.length, 1));
+  const image = card(stored).stashedImages[0].id;
+  await toggle();
+  await click('#ungrouped-card .ws-hide-todos .smart-dialog-confirm');
+  await check('hide preserves both', data => {
+    assert.equal(card(data)?.todosEnabled, false);
+    assert.equal(card(data).stashedImages[0].id, image);
+  });
+  await toggle();
+  await until(() => run(() => !!document.querySelector('#ungrouped-card .image-stash-thumbnail:not(:disabled)')), 'image available');
+  await click('#ungrouped-card .ws-seg-btn:first-child');
+  await click('.sp-search-input');
+  await panel.cdp('Input.insertText', { text: 'DefaultInboxTask' });
+  await until(() => run(() => document.querySelector('#ungrouped-card .todo-list-view')?.textContent.includes('DefaultInboxTask')), 'todo search');
+  assert.equal(await run(() => !!document.querySelector('#ungrouped-card .ungrouped-actions > [title="整理与清扫标签页"]')), true);
+  await click('#ungrouped-card .ungrouped-actions > [title="更多操作"]');
+  await click('#ungrouped-card .ws-more-menu .popover-item:has(.lucide-separator-horizontal)');
+  await check('search divider', data => {
+    assert.equal(data.search, '');
+    assert.equal(data.native.find(tab => tab.id === tabId).groupId, -1);
+    assert.equal(data.tabs[tabId].ungroupedDividers?.after.length, 1);
+  });
+  const { snapshot } = await command('CREATE_SNAPSHOT');
+  const result = await command('RESTORE_SNAPSHOT', { snapshotId: snapshot.id, workspaceIds: [id] });
+  await check('default workspace restored as independent copy', data => {
+    const copy = data.workspaces.find(ws => ws.id === result.workspaceIds[0]);
+    assert.equal(copy?.todos[0].title, 'DefaultInboxTask');
+    assert.equal(copy.stashedImages[0].id, image);
+    assert.equal(copy.dividers.length, 1);
+    assert.equal(data.tabs[tabId].workspaceId, null);
+    assert.ok(data.native.every(tab => tab.groupId === -1 || tab.groupId === copy.chromeGroupId));
+  });
+});
+
+test('R30 默认工作区跨窗口名称和颜色互不覆盖，整组移动合并内容、撤销及重做', async t => {
+  const { run, click, check, command, panel, fixture } = await setup(t);
+  const home = await run(async () => (await chrome.windows.getCurrent()).id);
+  const other = await run(url => chrome.windows.create({ focused: false, url }), fixture.url('away'));
+  const moved = other.tabs[0].id;
+  const name = 'WindowTwo';
+  const source = 'ungrouped:' + other.id;
+  const target = 'ungrouped:' + home;
+  await check('new window', data => assert.equal(data.tabs[moved]?.windowId, other.id));
+  for (const [workspaceId, title, color] of [[source, name, 'green'], [target, 'Home', 'red']]) {
+    await command('UPDATE_WORKSPACE', { workspaceId, patch: { name: title, color, todosEnabled: true } });
+    await command('ADD_TODO', { workspaceId, title });
+  }
+  const { workspace } = await command('CREATE_WORKSPACE', { windowId: other.id, name: 'Keep', withNewTab: true });
+  const { tabId: child } = await command('CREATE_CHILD_TAB', { parentTabId: moved });
+  const all = await check('both cards', data => {
+    assert.equal(data.tabs[child]?.parentTabId, moved);
+    assert.equal(data.stored.defaultWorkspaces.length, 2);
+  });
+  await click('.sp-search-input');
+  await panel.cdp('Input.insertText', { text: name });
+  const selector = '#ungrouped-card-' + other.id;
+  await until(() => run(sel => document.querySelector(sel)?.dataset.wsColor === 'green', selector), 'other window card');
+  await click(selector + ' [aria-label="更多操作"]');
+  assert.equal(await run(sel => !!document.querySelector(sel + ' .ws-more-menu .danger'), selector), false);
+  await click(selector + ' .ws-more-menu .popover-item:has(.lucide-arrow-right-left)');
+  const verify = (data, merged) => {
+    const dest = data.stored.defaultWorkspaces.find(ws => ws.id === target);
+    assert.deepEqual(dest?.todos.map(td => td.title), merged ? ['Home', name] : ['Home']);
+    assert.equal(dest.color, 'red');
+    assert.equal(dest.name, 'Home');
+    assert.equal(data.tabs[child].parentTabId, moved);
+    assert.equal(data.tabs[child].windowId, merged ? home : other.id);
+    assert.equal(data.tabs[moved].windowId, merged ? home : other.id);
+    assert.deepEqual(ids(data.native), ids(all.native));
+    assert.equal(data.workspaces.find(ws => ws.id === workspace.id).windowId, other.id);
+    assert.equal(data.stored.defaultWorkspaces.find(ws => ws.id === source)?.name, merged ? undefined : name);
+  };
+  await check('move', data => verify(data, true));
+  await command('UNDO');
+  await check('undo', data => verify(data, false));
+  await command('REDO');
+  await check('redo', data => verify(data, true));
+});
+
+test('R31 默认工作区本地整理原位生成分隔线，子树、窗口和原生分组不变', async t => {
+  const { create, check, command, click } = await setup(t);
+  const a = await create('a');
+  const b = await create('b');
+  const child = await create('child', null, b);
+  const before = await check('before');
+  await command('UPDATE_SETTINGS', { settings: { ...before.settings, organizeUseAi: false } });
+  await click('#ungrouped-card [title="整理与清扫标签页"]');
+  await click('#ungrouped-card .ws-organize-menu .popover-item:has(.lucide-zap)');
+  await check('in-place', data => {
+    assert.deepEqual(data.workspaces, before.workspaces);
+    assert.ok([a,b].some(id => data.tabs[id].ungroupedDividers?.before.length));
+    assert.equal(data.tabs[child].parentTabId, b);
+    assert.deepEqual(ids(data.native), ids(before.native));
+  });
+  await command('UNDO');
+  await check('undo in-place', data => {
+    assert.deepEqual(rows(data, null), rows(before, null));
+    assert.ok(!data.tabs[a].ungroupedDividers && !data.tabs[b].ungroupedDividers);
+  });
 });

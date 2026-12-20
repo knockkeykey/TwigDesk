@@ -1,3 +1,4 @@
+import { trackUiEvent } from '../shared/analytics';
 import { AiSetup } from '../shared/aiSetup';
 import { AiKeyDialog } from '../shared/AiKeyDialog';
 import React, { useState } from 'react';
@@ -15,6 +16,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { pointLabels, normalizeDomain, titleConfig, titleSources, type Sources, type TitleConfig } from '../shared/tabTitles';
+import { parseExcludedSites } from '../shared/excludedSites';
 import { useAiTitles } from '../shared/useAiTitles';
 import { SettingRowLead, type IconTint } from './SettingsParts';
 
@@ -38,8 +40,22 @@ const groups: [string, (keyof Sources)[]][] = [
   ['工作区上下文', ['workspace','parent','tag']],
 ];
 
-export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () => Promise<void> }) {
-  const { view, run, error } = useAiTitles(true);
+export function AiTitleSettings({
+  hasKey,
+  globalExcludedSites = '',
+  flush,
+  titlesState,
+  onJumpToPrivacy,
+}: {
+  hasKey: boolean;
+  globalExcludedSites?: string;
+  flush: () => Promise<void>;
+  titlesState?: ReturnType<typeof useAiTitles>;
+  onJumpToPrivacy?: () => void;
+}) {
+  const globalExcluded = React.useMemo(() => parseExcludedSites(globalExcludedSites), [globalExcludedSites]);
+  const localTitles = useAiTitles(!titlesState);
+  const { view, run, error } = titlesState ?? localTitles;
   const [domain, setDomain] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [checked, setChecked] = useState(true);
@@ -65,6 +81,7 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
   const configure = () => {
     setPrompt(undefined);
     setup({ label: prompt === 'enable' ? '返回标题精简确认页' : '返回标题精简', resume: () => {
+      trackUiEvent('ai_setup', { feature: 'titles', action: 'resumed' });
       location.hash = 'ai-titles';
       if (prompt === 'enable') { setChecked(true); setReview(true); }
       if (prompt === 'batch') setConfirmBatch(true);
@@ -123,8 +140,9 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
         : <button className="btn-secondary" onClick={() => void run({ kind: 'resume' })}>重试</button>}</div>}
     <h3 className="opt-section-title">
       <BarChart3 size={15} aria-hidden="true" />
-      使用情况
+      标题精简进度与额度
     </h3>
+    <div className="opt-section-hint">今日 Token 也会同步汇总在「隐私与用量 → 全局 AI 用量统计」中。</div>
     <div className="opt-card">
       <div className="title-stats">
         {([['今日精简', usage.generated], ['缓存命中', usage.hits], ['今日 Token', usage.tokens]] as const).map(([label, n]) =>
@@ -157,17 +175,49 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
     </div>
     <h3 className="opt-section-title">
       <GlobeLock size={15} aria-hidden="true" />
-      不参与精简的网站
+      排除网站（已打通全局名单）
     </h3>
     <div className="opt-card title-consent">
-      <p className="opt-row-desc">填域名就行（自动排除子域名）。无痕窗口、浏览器设置页和本地地址默认不处理。</p>
-      <form className="title-controls" onSubmit={e => { e.preventDefault(); addDomain(); }}>
-        <input aria-label="排除域名" placeholder="example.com" value={domain} onChange={e => { setDomain(e.target.value); setInvalid(false); }} />
-        <button className="btn-secondary" disabled={!domain.trim()}>添加</button>
-      </form>
-      {invalid && <div role="alert">只填域名就好，不用带 https://、路径或端口号。</div>}
-      {c.excluded.length > 0 && <div className="title-controls">{c.excluded.map(host => <button className="btn-secondary"
-        aria-label={'移除 ' + host} key={host} onClick={() => void save({ excluded: c.excluded.filter(d => d !== host) })}>{host} ×</button>)}</div>}
+      <p className="opt-row-desc">
+        已自动继承上方「不让 AI 看的网站」全局名单（当前 {globalExcluded.length} 个域名），无需重复配置。无痕窗口、网银/支付、浏览器设置页和本地地址默认不处理。
+        {' '}
+        <a
+          href="#ai-privacy"
+          style={{ whiteSpace: 'nowrap' }}
+          onClick={(e) => {
+            e.preventDefault();
+            if (onJumpToPrivacy) onJumpToPrivacy();
+            else document.getElementById('ai-privacy')?.scrollIntoView({ block: 'start' });
+          }}
+        >
+          去管理全局排除名单
+        </a>
+      </p>
+      {c.excluded.length > 0 && (
+        <>
+          <p className="opt-row-desc">标题精简专属附加排除：</p>
+          <div className="title-controls">
+            {c.excluded.map(host => (
+              <button
+                className="btn-secondary"
+                aria-label={'移除 ' + host}
+                key={host}
+                onClick={() => void save({ excluded: c.excluded.filter(d => d !== host) })}
+              >
+                {host} ×
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <details className="title-extra-exclude">
+        <summary>添加仅针对标题精简的额外域名</summary>
+        <form className="title-controls" onSubmit={e => { e.preventDefault(); addDomain(); }}>
+          <input aria-label="排除域名" placeholder="example.com" value={domain} onChange={e => { setDomain(e.target.value); setInvalid(false); }} />
+          <button className="btn-secondary" disabled={!domain.trim()}>添加</button>
+        </form>
+        {invalid && <div role="alert">只填域名就好，不用带 https://、路径或端口号。</div>}
+      </details>
     </div>
     <h3 className="opt-section-title">
       <ListChecks size={15} aria-hidden="true" />
@@ -181,7 +231,7 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
     </div>)}</div>
     <h3 className="opt-section-title">
       <Database size={15} aria-hidden="true" />
-      缓存管理
+      标题精简缓存
     </h3>
     <div className="opt-card">
       <div className="opt-row opt-row-stack-mobile">
@@ -199,11 +249,11 @@ export function AiTitleSettings({ hasKey, flush }: { hasKey: boolean; flush: () 
     </div>
     <h3 className="opt-section-title">
       <History size={15} aria-hidden="true" />
-      标题快照
+      标题快照（独立于工作区快照）
     </h3>
     <div className="opt-card">
       <div className="opt-row opt-row-stack-mobile">
-        <div className="opt-row-desc">本机最多留最近 5 份（含手改、锁定和缓存）。恢复时只换标题、不动工作区，并暂停 AI。</div>
+        <div className="opt-row-desc">本机最多留最近 5 份（含手改、锁定和缓存）。恢复时只换标题、不动工作区，并暂停 AI。工作区完整快照请前往 <a href="#snapshots">快照与本地备份</a>。</div>
         <div className="title-controls">
           <button className="btn-secondary" onClick={() => void run({ kind: 'snapshot' })}>
             <Camera size={13} aria-hidden="true" />

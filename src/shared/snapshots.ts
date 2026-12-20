@@ -1,3 +1,4 @@
+import { ungroupedLayout } from './ungroupedDividers';
 import type { AppState, Settings, TabNode } from './types';
 import { createDefaultSettings, migrateSettings } from './storage';
 import { isStateBackup } from './stateBackup';
@@ -54,13 +55,29 @@ function savedTab(tab: TabNode): TabNode {
   return { ...saved, active: false, audible: false, muted: false, mutedByExtension: false, discarded: false, status: 'complete' };
 }
 export function snapshotData(state: AppState): SnapshotData {
-  return clone({ workspaces: state.workspaces.map(ws => ({ ...ws, recoveryTabs: ws.recoveryTabs?.map(savedTab) })),
+  const data: SnapshotData = clone({ workspaces: state.workspaces.map(ws => ({ ...ws, recoveryTabs: ws.recoveryTabs?.map(savedTab) })),
     tabs: Object.fromEntries(Object.entries(state.tabs).map(([id, tab]) => [id, savedTab(tab)])),
     ungroupedRecoveryTabs: state.ungroupedRecoveryTabs?.map(savedTab),
     widgets: state.widgets, panelOrder: state.panelOrder,
     domainTagging: state.domainTagging, recentTagEmojis: state.recentTagEmojis,
     settings: snapshotSettings(state.settings),
   });
+  // Materialize customized default cards as independent, selectable restore copies.
+  for (const ws of state.defaultWorkspaces ?? []) {
+    const tabs = Object.values(data.tabs).filter(t => t.workspaceId === null && t.windowId === ws.windowId);
+    const pending = data.ungroupedRecoveryTabs?.filter(t => t.windowId === ws.windowId) ?? [];
+    const layout = ungroupedLayout([...tabs, ...pending]);
+    for (const tab of [...tabs, ...pending]) {
+      tab.workspaceId = ws.id;
+      delete tab.ungroupedDividers;
+    }
+    data.ungroupedRecoveryTabs = data.ungroupedRecoveryTabs?.filter(t => t.windowId !== ws.windowId);
+    data.workspaces.push(clone({ ...ws, ...(layout.rootOrder.length ? layout : {}),
+      collapsed: !state.expandedWorkspaceIds?.includes(ws.id), recoveryTabs: pending }));
+    const index = data.panelOrder.findIndex(item => item.kind === 'ungrouped');
+    data.panelOrder.splice(index < 0 ? data.panelOrder.length : index, 0, { kind: 'workspace', id: ws.id });
+  }
+  return data;
 }
 // Preserve legacy records in full backups without copying them into every new snapshot.
 export function backupData(state: AppState): SnapshotData {
@@ -196,6 +213,15 @@ export class SnapshotStore {
     const snapshot = (await this.read()).snapshots.find(s => s.id === id);
     if (!snapshot) throw new Error('快照不存在、已损坏或已过期，请刷新列表');
     return clone(snapshot);
+  }
+  async recent(limit = 6): Promise<Snapshot[]> {
+    await this.queue;
+    try {
+      const store = await this.read();
+      return store.snapshots.slice(0, limit).map(clone);
+    } catch {
+      return [];
+    }
   }
   async configure(intervalMinutes: number): Promise<void> {
     return this.serialized(async () => {

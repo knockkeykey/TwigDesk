@@ -114,17 +114,23 @@ try {
   for (const width of [240, 280, 360, 420]) {
     await resizePanel(width);
     await until(() => panel.run(() => {
+      const footer = document.querySelector('.sp-footer')?.getBoundingClientRect();
       const rect = selector => document.querySelector('.sp-footer ' + selector)?.getBoundingClientRect();
       const quest = rect('.sp-quests');
-      const progress = document.querySelector('.sp-quests span');
+      const progress = document.querySelector('.sp-quests .sp-quests-text');
+      const ring = document.querySelector('.sp-quests .sp-quests-ring');
+      const feedbackEl = document.querySelector('.sp-feedback');
       const feedback = rect('.sp-feedback');
       const settings = rect('[aria-label="设置"]');
-      return progress?.textContent.startsWith('新手任务 ') && progress.scrollWidth <= progress.clientWidth &&
+      const centered = footer && feedback &&
+        Math.abs((feedback.left + feedback.right) / 2 - (footer.left + footer.right) / 2) <= 1.5;
+      return progress?.textContent === '新手任务' && progress.scrollWidth <= progress.clientWidth &&
+        !!ring && feedbackEl?.textContent === '反馈问题' && centered &&
         quest && feedback && settings && quest.right <= feedback.left && feedback.right <= settings.left &&
         settings.top < feedback.bottom && settings.bottom > feedback.top &&
         innerWidth - settings.right <= 10 && settings.right <= innerWidth &&
         innerHeight - settings.bottom <= 8 && settings.bottom <= innerHeight;
-    }), 'settings at bottom right, clear of footer links at ' + width);
+    }), 'settings at bottom right, feedback centered and quest ring clear at ' + width);
   }
   await check(defaults);
   assert.ok(await options.run(() =>

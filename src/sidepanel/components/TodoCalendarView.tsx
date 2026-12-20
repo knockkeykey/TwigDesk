@@ -212,10 +212,10 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
 
   const agendaSig = selectedDayTodos.map((t) => `${t.id}:${t.completed}`).join('|');
   const unscheduledSig = unscheduledTodos.map((t) => `${t.id}:${t.completed}`).join('|');
-  useFlipList(agendaListRef, agendaSig, { duration: 220, maxAnimatedItems: 12 });
+  useFlipList(agendaListRef, agendaSig, { duration: 320, maxAnimatedItems: 12 });
   useFlipList(unscheduledListRef, unscheduledSig, {
     enabled: unscheduledExpanded,
-    duration: 220,
+    duration: 320,
     maxAnimatedItems: 12,
   });
 

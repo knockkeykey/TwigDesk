@@ -1,3 +1,4 @@
+import { trackUiEvent } from '../../shared/analytics';
 import React, { useId, useLayoutEffect, useState, type RefObject } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { sendMessage } from '../../shared/runtime';
@@ -159,6 +160,7 @@ export function VisitTrail({ contentRef, visits, onReveal }: Props) {
             onFocus={() => setHot(rank)} onBlur={() => setHot(null)}
             onClick={() => {
               setHot(null);
+              trackUiEvent('visit_trail_clicked', { reveal });
               if (reveal) void onReveal(hidden ?? visit);
               else void sendMessage({ type: 'ACTIVATE_TAB', tabId: visit.tab.tabId });
             }}>

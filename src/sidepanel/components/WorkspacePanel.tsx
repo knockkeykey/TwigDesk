@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MOTION_EASE_OUT, prefersReducedMotion } from '../../shared/motion';
+import { MOTION_EASE_SMOOTH, prefersReducedMotion } from '../../shared/motion';
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
 
-const OPEN_DURATION = 260;
-const CLOSE_DURATION = 220;
-const MIN_REVERSAL_DURATION = 140;
-const REDUCED_FADE_DURATION = 120;
+const OPEN_DURATION = 500;
+const CLOSE_DURATION = 500;
+const MIN_REVERSAL_DURATION = 260;
+const REDUCED_FADE_DURATION = 180;
 const CONTENT_SHIFT_PX = 6;
 
 export const workspaceInset = 8;
@@ -20,8 +20,8 @@ interface ActiveMotion {
 function targetHeight(body: HTMLElement, inner: HTMLElement, opening: boolean): number {
   const contentHeight = inner.scrollHeight;
   const card = body.parentElement;
-  const list = card?.parentElement;
-  if (!card || !list?.matches('.sp-content')) return contentHeight;
+  const list = card?.closest<HTMLElement>('.sp-content');
+  if (!card || !list) return contentHeight;
 
   // A long tree can spend most of its expand/collapse below the viewport.
   // Animate just the visible portion, then let height: auto own below-the-fold rows.
@@ -115,7 +115,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
     let startShift: number;
 
     if (active) {
-      // Reverse smoothly from the exact current geometry with the same ease-out deceleration.
+      // Reverse smoothly from the exact current geometry with the same symmetric curve.
       const innerStyle = getComputedStyle(innerEl);
       startHeight = element.getBoundingClientRect().height;
       startOpacity = Number.parseFloat(innerStyle.opacity);
@@ -146,7 +146,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
     // Height clips on the shell while inner transform/opacity stay GPU-composited.
     const animation = element.animate(
       [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-      { duration, easing: MOTION_EASE_OUT, fill: 'both' }
+      { duration, easing: MOTION_EASE_SMOOTH, fill: 'both' }
     );
     const contentFrames: Keyframe[] = open
       ? [
@@ -161,7 +161,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
         ];
     const contentAnimation = innerEl.animate(contentFrames, {
       duration,
-      easing: MOTION_EASE_OUT,
+      easing: MOTION_EASE_SMOOTH,
       fill: 'both',
     });
 

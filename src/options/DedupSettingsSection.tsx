@@ -6,13 +6,11 @@ import { SettingRowLead } from './SettingsParts';
 interface DedupSettingsSectionProps {
   dedupEnabled: boolean;
   dedupNormalizeUrl: boolean;
-  cleanupNormalizeUrl: boolean;
   onToggleDedup: () => void;
   onDedupNormalizeChange: (normalize: boolean) => void;
-  onCleanupNormalizeChange: (normalize: boolean) => void;
 }
 
-function MatchRule({ scope, normalize, onChange }: {
+export function MatchRule({ scope, normalize, onChange }: {
   scope: 'open' | 'cleanup';
   normalize: boolean;
   onChange: (normalize: boolean) => void;
@@ -34,15 +32,13 @@ function MatchRule({ scope, normalize, onChange }: {
 export const DedupSettingsSection: React.FC<DedupSettingsSectionProps> = ({
   dedupEnabled,
   dedupNormalizeUrl,
-  cleanupNormalizeUrl,
   onToggleDedup,
   onDedupNormalizeChange,
-  onCleanupNormalizeChange,
 }) => (
   <section className="opt-section" id="dedup">
     <h2 className="opt-section-title-lg">
       <CopyCheck size={16} aria-hidden="true" />
-      重复标签页怎么处理
+      打开网页自动去重
     </h2>
     <div className="opt-card">
       <div className="opt-row dedup-scenario">
@@ -67,18 +63,6 @@ export const DedupSettingsSection: React.FC<DedupSettingsSectionProps> = ({
         />
       </div>
 
-      <div className="opt-row dedup-scenario">
-        <SettingRowLead
-          icon={<Broom size={18} />}
-          tint="teal"
-          title="手动清扫时，列出重复页"
-          description={
-            <>点工作区旁的 <Sparkles size={14} aria-label="整理与清扫" />，选「清扫」预览重复页。点「关闭所选」才会关闭勾选的页面。</>
-          }
-          extra={<MatchRule scope="cleanup" normalize={cleanupNormalizeUrl} onChange={onCleanupNormalizeChange} />}
-        />
-      </div>
-
       <details className="opt-info-disclosure dedup-example">
         <summary>
           <ChevronDown size={14} className="opt-info-chevron" aria-hidden="true" />
@@ -93,12 +77,47 @@ export const DedupSettingsSection: React.FC<DedupSettingsSectionProps> = ({
             <p><strong>打开链接时</strong>{!dedupEnabled
               ? '两个标签页都会保留，因为没有开启自动关闭。'
               : dedupNormalizeUrl ? '只差来源参数，会关闭新开的标签页并切回原页。' : '网址不同，两个标签页都会保留。'}</p>
-            <p><strong>手动清扫时</strong>{cleanupNormalizeUrl
-              ? '只差来源参数，会建议关闭其中一个。' : '网址不同，不会列为重复页。'}</p>
           </div>
           <p>选择「只差分享来源也算重复」时，比较网址会忽略常见来源参数、普通页内锚点、参数顺序和末尾斜杠。ONES 按工作项编号识别，Figma 按链接类型、文件和节点识别。原网址不会被修改。</p>
+          <p>需要单独调整手动清扫的重复判定？前往 <a href="#organize-rules">分组与清扫规则 → 清扫规则</a>。</p>
         </div>
       </details>
     </div>
   </section>
+);
+
+export const CleanupDedupRows: React.FC<{
+  cleanupNormalizeUrl: boolean;
+  onCleanupNormalizeChange: (normalize: boolean) => void;
+}> = ({ cleanupNormalizeUrl, onCleanupNormalizeChange }) => (
+  <>
+    <div className="opt-row dedup-scenario">
+      <SettingRowLead
+        icon={<Broom size={18} />}
+        tint="teal"
+        title="手动清扫时，如何判断重复页"
+        description={
+          <>点工作区旁的 <Sparkles size={14} aria-label="整理与清扫" />，选「清扫」预览重复页。点「关闭所选」才会关闭勾选的页面。</>
+        }
+        extra={<MatchRule scope="cleanup" normalize={cleanupNormalizeUrl} onChange={onCleanupNormalizeChange} />}
+      />
+    </div>
+    <details className="opt-info-disclosure dedup-example">
+      <summary>
+        <ChevronDown size={14} className="opt-info-chevron" aria-hidden="true" />
+        清扫时，只差分享来源的同一篇文章算重复吗？
+      </summary>
+      <div className="opt-info-body">
+        <div className="dedup-urls">
+          <code>example.com/post/123<mark>?from=home</mark></code>
+          <code>example.com/post/123<mark>?from=share</mark></code>
+        </div>
+        <div aria-live="polite">
+          <p><strong>手动清扫时</strong>{cleanupNormalizeUrl
+            ? '只差来源参数，会建议关闭其中一个。' : '网址不同，不会列为重复页。'}</p>
+        </div>
+        <p>选择「只差分享来源也算重复」时，比较网址会忽略常见来源参数、普通页内锚点、参数顺序和末尾斜杠。ONES 按工作项编号识别，Figma 按链接类型、文件和节点识别。打开网页时的自动去重在 <a href="#dedup">常规 → 打开网页自动去重</a> 中设置。</p>
+      </div>
+    </details>
+  </>
 );

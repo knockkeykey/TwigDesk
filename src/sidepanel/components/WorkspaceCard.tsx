@@ -1,3 +1,5 @@
+import { defaultWindow } from '../../shared/defaultWorkspace';
+import { buildUngroupedRows } from '../../shared/ungroupedDividers';
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { WorkspaceHeading } from './WorkspaceHeading';
@@ -18,8 +20,11 @@ import { TodoList } from './TodoList';
 import { OrganizeButton } from './OrganizeButton';
 
 interface WorkspaceCardProps {
-  positionLocks?: Set<number>;
   workspace: Workspace;
+  onGroupByRule?: (id: string | null, windowId?: number) => void;
+  smartBusy?: boolean;
+  primaryDefault?: boolean;
+  clearSearch?: () => void;
   tabs: TabNode[];
   totalTabCount?: number;
   currentWindowId?: number | null;
@@ -51,8 +56,11 @@ interface WorkspaceCardProps {
 }
 
 export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
-  positionLocks,
   workspace,
+  primaryDefault,
+  onGroupByRule,
+  smartBusy,
+  clearSearch,
   tabs,
   totalTabCount,
   currentWindowId = null,
@@ -92,11 +100,13 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   const [renaming, setRenaming] = useState(false);
   const [dragOverCard, setDragOverCard] = useState(false);
 
-  const rows = buildWorkspaceRootRows(
-    tabs,
-    hideDividers ? [] : workspace.dividers,
-    hideDividers ? [] : workspace.rootOrder
-  );
+  const windowId = defaultWindow(workspace.id);
+  const loose = windowId !== undefined;
+  const target = loose ? { workspaceId: null, windowId } : { workspaceId: workspace.id };
+  const rows = loose
+    ? (tabs.length ? buildUngroupedRows(tabs, hideDividers) : buildWorkspaceRootRows(tabs,
+      hideDividers ? [] : workspace.dividers, hideDividers ? [] : workspace.rootOrder))
+    : buildWorkspaceRootRows(tabs, hideDividers ? [] : workspace.dividers, hideDividers ? [] : workspace.rootOrder);
   const pendingTodos = workspace.todos.filter((t) => !t.completed).length;
 
   const handleSmartOrganize = async () => {
@@ -127,7 +137,10 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     }
   };
 
-  const addVirtual = () => void addVirtualTab({ workspaceId: workspace.id }, onShowToast);
+  const addVirtual = () => {
+    clearSearch?.();
+    void addVirtualTab(target, onShowToast);
+  };
   const isCollapsed = forceExpanded ? false : workspace.collapsed;
   const { todosEnabled, activeTab } = workspaceTodoView(workspace);
   const currentActiveTab = !todosEnabled ? 'tree' : forceActiveTab ?? activeTab;
@@ -171,10 +184,10 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   const isHeaderDraggable = canDragWorkspace && !renaming && !menuOpen;
   return (
     <section
-      id={`ws-card-${workspace.id}`}
+      id={loose ? (primaryDefault ? 'ungrouped-card' : 'ungrouped-card-' + windowId) : 'ws-card-' + workspace.id}
       data-flip-key={`ws:${workspace.id}`}
       className={[
-        'ws-card',
+        loose ? 'ungrouped-card' : 'ws-card',
         todosEnabled ? 'has-todos' : '',
         dragOverCard ? 'drag-over-card' : '',
         isDraggingSelf ? 'is-dragging-ws' : '',
@@ -200,7 +213,8 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           sendMessage({
             type: 'MOVE_TAB',
             tabId: sourceId,
-            targetWorkspaceId: workspace.id,
+            targetWorkspaceId: target.workspaceId,
+            targetWindowId: windowId,
             targetParentTabId: null,
           });
           onAbsorbWorkspace?.(workspace.id);
@@ -209,22 +223,23 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       }}
     >
       <div
-        className={`ws-header ${isHeaderDraggable ? 'is-draggable' : ''}`}
+        className={`ws-header ${loose ? 'ungrouped-header' : ''} ${isHeaderDraggable ? 'is-draggable' : ''}`}
         draggable={isHeaderDraggable}
         onDragStart={e => e.preventDefault()}
       >
         <WorkspaceHeading
+          ungrouped={loose}
           name={workspace.name}
           count={countLabel}
           windowBadge={windowBadge}
           collapsed={isCollapsed}
           searching={!!forceExpanded}
           renaming={renaming}
-          onToggle={() => sendMessage({
+          onToggle={() => !forceExpanded && (loose ? sendMessage({ type: 'SET_UNGROUPED_COLLAPSED', windowId, collapsed: !workspace.collapsed }) : sendMessage({
             type: 'UPDATE_WORKSPACE',
             workspaceId: workspace.id,
             patch: { collapsed: !workspace.collapsed },
-          })}
+          }))}
           onRename={() => setRenaming(true)}
           onFinish={name => {
             setRenaming(false);
@@ -233,23 +248,25 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             }
           }}
         />
-        <div className="ws-header-right">
+        <div className={loose ? 'ws-header-right ungrouped-actions' : 'ws-header-right'}>
           <button
             className="icon-btn icon-btn-sm"
-            title="在工作区中新建标签页" aria-description="右键新建虚拟标签页"
+            title={loose ? '在未分组中新建标签页' : '在工作区中新建标签页'} aria-description="右键新建虚拟标签页"
             onContextMenu={e => { e.preventDefault(); addVirtual(); }}
             onClick={onCreateTab}
           >
             <Plus size={14} />
           </button>
           <OrganizeButton
-            target={{ workspaceId: workspace.id }}
+            target={target}
             name={workspace.name}
             onShowToast={onShowToast}
             onOpen={() => setMenuOpen(false)}
             onSmart={handleSmartOrganize}
+            smartBusy={smartBusy}
+            onGroupByRule={() => onGroupByRule?.(target.workspaceId, workspace.windowId ?? undefined)}
           />
-          <WorkspaceMoreButton onAddVirtual={addVirtual} titleTarget={{ workspaceId: workspace.id }}
+          <WorkspaceMoreButton onAddVirtual={addVirtual} titleTarget={target}
             open={menuOpen || forceMenuOpen}
             setOpen={setMenuOpen}
             color={workspace.color}
@@ -262,9 +279,13 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                 else void setTodosEnabled(!todosEnabled);
               },
             }}
-            onAddDivider={() => sendMessage({ type: 'ADD_DIVIDER', workspaceId: workspace.id })}
+            onAddDivider={async () => {
+              const response = await sendMessage<{ ok: boolean; error?: string }>({ type: 'ADD_DIVIDER', ...target });
+              if (response?.ok) clearSearch?.();
+              else onShowToast(response?.error || '添加分隔线失败');
+            }}
             onMoveToCurrentWindow={onMoveToCurrentWindow}
-            onDissolve={() => {
+            onDissolve={loose ? undefined : () => {
               setDissolveCloseTabs(true);
               setDissolveError(null);
               setConfirmDissolve(true);
@@ -315,9 +336,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
               <>
                 <TabTree
                   onShowToast={onShowToast}
-                  positionLocks={positionLocks}
                   rows={rows}
-                  workspaceId={workspace.id}
+                  workspaceId={target.workspaceId}
+                  ungroupedWindowId={windowId}
                   workspaceName={workspace.name}
                   currentWindowId={currentWindowId}
                   windowLabelMap={windowLabelMap}

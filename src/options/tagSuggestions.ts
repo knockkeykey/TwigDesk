@@ -1,5 +1,6 @@
 import { allowedPage } from '../shared/aiPlan';
-import { DEEPSEEK_API_BASE, DEEPSEEK_MODEL } from '../shared/deepseekOrganize';
+import { resolveAiConfig } from '../shared/aiClient';
+import { recordAiUsage } from '../shared/aiUsage';
 import { aiHttpFailure, logEvent } from '../shared/diagnostics';
 import type { Settings, TagRule } from '../shared/types';
 import { anyPart, dateIndex, digits, explainScope, numbered, type Part } from './tagScope';
@@ -257,41 +258,45 @@ export async function suggest(settings: Settings, examples: Examples, note: stri
     suggestions: candidates(examples, []).suggestions,
     reason: note.trim() ? reason + '。本地建议只参考网址，请核对是否符合补充要求。' : reason,
   });
-  if (!settings.deepseekApiKey?.trim()) return fallback('未配置 AI，以下建议由浏览器根据网址生成');
+  const ai = resolveAiConfig(settings);
+  if (!ai.ready) return fallback('未配置 AI，以下建议由浏览器根据网址生成');
   if (![...examples.include, ...examples.exclude].every((u) => allowedPage(u.href, settings)))
     return fallback('包含已排除的网站，仅在本地处理');
   let reason = '网络连接失败';
   let phase: '模型请求' | '解析响应' | '校验' = '模型请求';
   const timeout = AbortSignal.timeout(20000);
   try {
-    const response = await fetch(DEEPSEEK_API_BASE + '/chat/completions', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (ai.apiKey) headers.Authorization = 'Bearer ' + ai.apiKey;
+    const body: Record<string, unknown> = {
+      model: ai.model,
+      temperature: 0.2,
+      max_tokens: 1200,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: system },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            include: examples.include.map(redact),
+            routeParts: routePrefix(examples.include)
+              ? examples.include.map((u) =>
+                  maskPath(u.hash.replace(/^#!?/, '').split('?')[0]).split('/').filter(Boolean),
+                )
+              : undefined,
+            exclude: examples.exclude.map(redact),
+            note: safeNote(note, settings),
+          }),
+        },
+      ],
+    };
+    if (ai.isDeepSeek) body.thinking = { type: 'disabled' };
+    const response = await fetch(ai.baseUrl + '/chat/completions', {
       method: 'POST',
       signal: AbortSignal.any([signal, timeout]),
       redirect: 'error',
-      headers: { Authorization: 'Bearer ' + settings.deepseekApiKey.trim(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        thinking: { type: 'disabled' },
-        temperature: 0.2,
-        max_tokens: 1200,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: system },
-          {
-            role: 'user',
-            content: JSON.stringify({
-              include: examples.include.map(redact),
-              routeParts: routePrefix(examples.include)
-                ? examples.include.map((u) =>
-                    maskPath(u.hash.replace(/^#!?/, '').split('?')[0]).split('/').filter(Boolean),
-                  )
-                : undefined,
-              exclude: examples.exclude.map(redact),
-              note: safeNote(note, settings),
-            }),
-          },
-        ],
-      }),
+      headers,
+      body: JSON.stringify(body),
     });
     if (!response.ok) {
       reason = aiHttpFailure(response.status);
@@ -299,7 +304,10 @@ export async function suggest(settings: Settings, examples: Examples, note: stri
     }
     phase = '解析响应';
     reason = '无法读取 AI 返回的规则格式';
-    const choice = (await response.json())?.choices?.[0];
+    const json = await response.json();
+    const tokens = Number.isSafeInteger(json?.usage?.total_tokens) && json.usage.total_tokens >= 0 ? json.usage.total_tokens : 0;
+    void recordAiUsage('tagRules', tokens, 1).catch(() => {});
+    const choice = json?.choices?.[0];
     if (choice?.finish_reason === 'length' || choice?.finish_reason === 'content_filter') {
       reason = choice.finish_reason === 'length' ? 'AI 回复被截断' : 'AI 回复被过滤';
       throw Error();

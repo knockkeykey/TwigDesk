@@ -19,8 +19,8 @@ interface Props {
 
 function panelCard(target: HTMLElement) {
   const card = target.closest('section');
-  const panel = card?.parentElement;
-  if (!card || !panel?.matches('.sp-content')) return;
+  const panel = card?.closest<HTMLElement>('.sp-content');
+  if (!card || !panel) return;
   return { panel, card };
 }
 
@@ -64,7 +64,18 @@ function followToggle(target: HTMLElement, expanding: boolean) {
     if (destination === undefined) {
       initialProgress = progress;
       const extra = (expanding ? body.firstElementChild.scrollHeight : 0) - body.offsetHeight;
-      const minTop = card.offsetTop + panel.clientHeight - panel.scrollHeight - extra;
+      const col = card.parentElement?.matches('.sp-column') ? card.parentElement : null;
+      const nextScrollHeight = col
+        ? (() => {
+            const cols = panel.querySelectorAll<HTMLElement>(':scope > .sp-columns > .sp-column');
+            const padBottom = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+            return Math.max(
+              panel.clientHeight,
+              ...[...cols].map(c => c.offsetTop + c.offsetHeight + (c === col ? extra : 0) + padBottom),
+            );
+          })()
+        : panel.scrollHeight + extra;
+      const minTop = card.offsetTop + panel.clientHeight - nextScrollHeight;
       if (expanding) {
         // Don't move a fully visible card or aim past the scroll limit.
         const spare = panel.clientHeight - card.offsetHeight - extra;

@@ -69,7 +69,7 @@ const motion = await page.evaluate(() => ({
     x: el.getBoundingClientRect().x, y: el.getBoundingClientRect().y, position: getComputedStyle(el).position,
   })),
 }));
-assert(motion.effects.some(effect => effect.key === 'exit' && effect.duration === 180));
+assert(motion.effects.some(effect => effect.key === 'exit' && effect.duration === 360));
 for (const key of ['tab:2', 'tab:3', 'tab:4', 'tab:20', 'divider:line']) {
   assert(motion.effects.some(effect => effect.key === key), `Movement exists for ${key}`);
   assert(Math.abs(motion.start[key].x - before[key].x) < 0.5 && Math.abs(motion.start[key].y - before[key].y) < 0.5,

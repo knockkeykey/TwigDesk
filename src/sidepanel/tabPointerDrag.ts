@@ -36,8 +36,9 @@ export function beginTabPointerDrag(
   scrollRegion: HTMLElement | null,
   onStart: () => void,
   onFinish: (point?: { screenX: number; screenY: number }) => void,
+  allowDetach = true,
 ): () => void {
-  const canDetach = !row.classList.contains('is-virtual');
+  const canDetach = allowDetach && !row.classList.contains('is-virtual');
   let point: { screenX: number; screenY: number } | undefined;
   return trackPointerDrag(initial, row, captureTarget, anchor => {
     const transfer = new DataTransfer();

@@ -189,11 +189,6 @@
   .quest-text h4 { margin: 0; }
   .quest-text p { grid-column: 1 / -1; }
   .quest-action, .quest-done { grid-area: 1 / 3; min-width: 0; padding: 7px 9px; }
-  .opt-tabs { gap: 14px; }
-  .opt-tabs button { gap: 4px; font-size: 13px; }
-}
-@media (max-width: 370px) {
-  .opt-tabs button svg { display: none; }
 }
 .quest-return, .quest-return span, .quest-reward:not(:empty) {
   display: flex;

@@ -114,7 +114,7 @@ export function SidePanelSettings({ compact = false, showQuestTip = false }: { c
   if (compact) return <>
     {actions}{error}
     {showQuestTip && <span className="quest-tip">
-      {ego ? '如需调整位置，请查看 TwigDesk「设置 → 外观」中的 EGO Lite 专用教程。' : chromePositionHint}
+      {ego ? '如需调整位置，请查看 TwigDesk「设置 → 外观与侧边栏」中的 EGO Lite 专用教程。' : chromePositionHint}
       回到这里点「确认位置」。
     </span>}
   </>;

@@ -15,7 +15,7 @@ export async function repairGroups(state: AppState, plans: GroupRepair[], save: 
     const roots = new Set<number>(), seen = new Set<number>();
     const valid = plan.members.every(({ tabId, url, parentTabId }) => {
       const node = state.tabs[tabId], tab = live.get(tabId);
-      if (!node || node.positionPinned || node.ungroupedDividers || !tab || tab.pinned ||
+      if (!node || node.ungroupedDividers || !tab || tab.pinned ||
           node.windowId !== plan.windowId || tab.windowId !== plan.windowId ||
           !url || url !== node.url || url !== (tab.url || tab.pendingUrl) ||
           (tab.pendingUrl && tab.pendingUrl !== url) ||

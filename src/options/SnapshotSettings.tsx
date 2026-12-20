@@ -136,7 +136,7 @@ export const SnapshotSettings: React.FC<{ beforeRestore?: () => Promise<void>; a
       <h2 className="opt-section-title-lg"><History size={16} aria-hidden="true" /> 自动快照与恢复</h2>
       <button type="button" className="btn-ghost-sm snapshot-history-toggle"
         aria-expanded={historyOpen} aria-controls="snapshot-history" onClick={() => setHistoryOpen(open => !open)}>
-        {historyOpen ? '收起历史' : '查看历史'}
+        {historyOpen ? '收起历史' : list?.snapshots.length ? `查看历史 (${list.snapshots.length})` : '查看历史'}
         <ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>

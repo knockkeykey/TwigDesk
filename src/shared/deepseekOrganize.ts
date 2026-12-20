@@ -1,6 +1,13 @@
-import type { AiOrganizeSection, TabNode } from './types';
+import type { AiOrganizeSection, AiUsageFeature, TabNode } from './types';
 import { getEffectiveTag } from './tagEngine';
 import { getDomainLabel, isTrackableUrl } from './url';
+import {
+  AiClientHttpError,
+  requestAiChat,
+  resolveAiConfig,
+  testAiConnection,
+  type ResolvedAiConfig,
+} from './aiClient';
 
 export const DEEPSEEK_API_BASE = 'https://api.deepseek.com';
 export const DEEPSEEK_MODEL = 'deepseek-flash';
@@ -173,87 +180,45 @@ export function reconcileAiSections(
   return result;
 }
 
-export class AiHttpError extends Error {
-  constructor(public status: number) {
-    super(status === 401 ? 'AI API Key 无效或已过期' : status === 402 ? 'AI 账户余额不足'
-      : status === 429 ? 'AI 请求过于频繁，请稍后重试' : 'AI 接口返回 ' + status);
-  }
-}
+export class AiHttpError extends AiClientHttpError {}
 
-export async function requestAiPlan(key: string, systemPrompt: string, userPayload: object,
-  fetchImpl: typeof fetch = fetch): Promise<string> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 28_000);
+export async function requestAiPlan(
+  keyOrConfig: string | ResolvedAiConfig,
+  systemPrompt: string,
+  userPayload: object,
+  fetchImpl: typeof fetch = fetch,
+  feature: AiUsageFeature = 'organize',
+): Promise<string> {
+  const config: ResolvedAiConfig =
+    typeof keyOrConfig === 'string'
+      ? resolveAiConfig({ aiProvider: 'deepseek', deepseekApiKey: keyOrConfig })
+      : keyOrConfig;
 
   try {
-    const resp = await fetchImpl(`${DEEPSEEK_API_BASE}/chat/completions`, {
-      method: 'POST', redirect: 'error',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        thinking: { type: 'disabled' },
+    const res = await requestAiChat(
+      config,
+      {
+        feature,
+        systemPrompt,
+        userContent: userPayload,
         temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: JSON.stringify(userPayload) },
-        ],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!resp.ok) throw new AiHttpError(resp.status);
-
-    const data = (await resp.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = data?.choices?.[0]?.message?.content;
-    if (content != null && typeof content !== 'string') throw new Error('AI 返回格式无效，请重试');
-    if (!content?.trim()) {
-      throw new Error('AI 未返回有效内容');
-    }
-
-    return content;
+        jsonMode: true,
+        timeoutMs: 28_000,
+      },
+      fetchImpl,
+    );
+    return res.content;
   } catch (err) {
-    if (err instanceof SyntaxError) throw new Error('AI 返回格式无效，请重试');
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('AI 请求超时，请稍后重试');
+    if (err instanceof AiClientHttpError && !(err instanceof AiHttpError)) {
+      throw new AiHttpError(err.status);
     }
     throw err;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
 export async function testDeepSeekConnection(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ ok: boolean; error?: string }> {
-  const key = apiKey.trim();
-  if (!key) {
-    return { ok: false, error: '请先输入 AI API Key' };
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
-  try {
-    const resp = await fetchImpl(`${DEEPSEEK_API_BASE}/models`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${key}` },
-      signal: controller.signal,
-    });
-    if (resp.ok) return { ok: true };
-    if (resp.status === 401) return { ok: false, error: 'API Key 无效或未授权' };
-    if (resp.status === 402) return { ok: false, error: '账户余额不足' };
-    return { ok: false, error: `连接失败（HTTP ${resp.status}）` };
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return { ok: false, error: '连接超时，请检查网络' };
-    }
-    return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
-  } finally {
-    clearTimeout(timeout);
-  }
+): Promise<{ ok: boolean; error?: string; models?: string[] }> {
+  return testAiConnection({ aiProvider: 'deepseek', apiKey }, fetchImpl);
 }

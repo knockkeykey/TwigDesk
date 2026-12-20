@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sprout, Star, Trophy } from 'lucide-react';
 import { completeQuest, questPage, quests, questTitles } from '../../shared/quests';
+import { openExtensionPageTab } from '../../shared/extensionPage';
 import { useQuests } from '../../shared/useQuests';
 import type { AppState } from '../../shared/types';
 
@@ -11,8 +12,37 @@ async function openQuests() {
   if (existing?.id != null) {
     await chrome.tabs.update(existing.id, { active: true });
   } else {
-    await chrome.tabs.create({ url });
+    await openExtensionPageTab(url);
   }
+}
+
+function QuestProgressRing({ completed, total }: { completed: number; total: number }) {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
+  return (
+    <svg
+      className="sp-quests-ring"
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      data-progress={`${completed}/${total}`}
+      data-percent={Math.round(ratio * 100)}
+    >
+      <circle className="sp-quests-ring-track" cx="8" cy="8" r="5.5" />
+      {completed > 0 && (
+        <circle
+          className="sp-quests-ring-fill"
+          cx="8"
+          cy="8"
+          r="5.5"
+          pathLength={100}
+          strokeDasharray="100"
+          strokeDashoffset={100 - ratio * 100}
+          transform="rotate(-90 8 8)"
+        />
+      )}
+    </svg>
+  );
 }
 
 export function QuestShortcut({ state }: { state: AppState }) {
@@ -30,11 +60,27 @@ export function QuestShortcut({ state }: { state: AppState }) {
     if (hasBranch) void completeQuest('tree').catch(() => setFailed(true));
   }, [state.tabs, done]);
 
-  const Icon = reward ? Star : done?.size === quests.length ? Trophy : Sprout;
-  return <button type="button" className="sp-quests" title="新手任务" aria-label="新手任务" aria-live="polite"
+  const hasError = failed || error;
+  const allDone = done != null && done.size >= quests.length;
+  if (!hasError && (!done || (allDone && !reward))) return null;
+
+  const progressLabel = done ? `新手任务（已完成 ${done.size}/${quests.length}）` : '新手任务';
+  const label = hasError
+    ? '任务异常，请刷新'
+    : reward
+      ? (allDone ? '全星通关！' : `+1 · ${questTitles[reward]}`)
+      : '新手任务';
+
+  return <button type="button" className="sp-footer-btn sp-quests" title={progressLabel} aria-label={progressLabel} aria-live="polite"
+    data-reward={reward ? 'true' : undefined}
     onClick={() => { void openQuests().catch(() => setFailed(true)); }}>
-    <Icon size={14} aria-hidden="true" />
-    <span>{failed || error ? '任务异常，请刷新' : reward ? `+1 · ${questTitles[reward]}` :
-      `新手任务${done ? ' ' + done.size + '/' + quests.length : ''}`}</span>
+    {hasError ? (
+      <Sprout size={14} aria-hidden="true" />
+    ) : reward ? (
+      allDone ? <Trophy size={14} aria-hidden="true" /> : <Star size={14} aria-hidden="true" />
+    ) : (
+      <QuestProgressRing completed={done!.size} total={quests.length} />
+    )}
+    <span className="sp-quests-text">{label}</span>
   </button>;
 }

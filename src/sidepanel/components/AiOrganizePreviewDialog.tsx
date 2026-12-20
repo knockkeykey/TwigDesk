@@ -1,6 +1,6 @@
 import { genericSection, sectionParents, planWorkspaceLayout, type AiLayout } from '../../shared/aiPlan';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GripVertical, Pencil, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
+import { FolderClosed, GripVertical, Pencil, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 import type { AiOrganizeSection, TabNode } from '../../shared/types';
 import { EmptyIllustration } from '../../shared/EmptyIllustration';
 import { TabFavicon } from '../../shared/TabFavicon';
@@ -10,7 +10,6 @@ import { beginAiSectionDrag } from '../aiSectionDrag';
 interface AiOrganizePreviewDialogProps {
   workspaceName: string;
   layout?: AiLayout;
-  loose?: boolean;
   moveToWorkspaces: boolean;
   onChangeScope: (enabled: boolean) => void;
   targets?: { id: string; name: string }[];
@@ -20,12 +19,12 @@ interface AiOrganizePreviewDialogProps {
   applying: boolean;
   error: string | null;
   onRegenerate: () => void;
-  onApply: (sections: AiOrganizeSection[]) => void;
+  onApply: (sections: AiOrganizeSection[], adjusted: boolean) => void;
   onClose: () => void;
 }
 
 export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = ({
-  workspaceName, loose, moveToWorkspaces, onChangeScope, targets, tabs, layout,
+  workspaceName, moveToWorkspaces, onChangeScope, targets, tabs, layout,
   sections,
   loading,
   applying,
@@ -37,12 +36,14 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelDrag = useRef<(() => void) | null>(null);
   const movedTab = useRef<number | null>(null);
+  const initialSections = useRef<AiOrganizeSection[]>([]);
   const [draftSections, setDraftSections] = useState<AiOrganizeSection[]>([]);
 
   const constrain = (groups: AiOrganizeSection[]) =>
     layout ? planWorkspaceLayout(layout, tabs, groups, () => 'preview').groups : groups;
   useEffect(() => {
-    setDraftSections(constrain(sections ?? []));
+    initialSections.current = constrain(sections ?? []);
+    setDraftSections(initialSections.current);
     return () => cancelDrag.current?.();
   }, [sections, layout]);
 
@@ -58,13 +59,24 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
   const tabMap = useMemo(() => new Map(tabs.map((t) => [t.tabId, t])), [tabs]);
   const busy = loading || applying;
   const hint = moveToWorkspaces ? '整棵树一起移动'
-    : loose ? '原地分类，保留手动分隔线和已有树' : '保留手动分隔线和原有树，分段整理';
+    : '保留手动分隔线和原有树，分段整理';
   const invalid = draftSections.some(section => !section.destination && (!section.title.trim() || genericSection.test(section.title.trim())));
   const untouched = tabs.filter(t => t.parentTabId === null && !draftSections.some(s => s.tabIds.includes(t.tabId))).length;
 
   const handleRenameSection = (idx: number, nextTitle: string) => {
     setDraftSections((prev) =>
       prev.map((sec, i) => (i === idx ? { ...sec, title: nextTitle } : sec))
+    );
+  };
+
+  const handleToggleWrapVirtual = (idx: number) => {
+    if (busy) return;
+    setDraftSections((prev) =>
+      prev.map((sec, i) =>
+        i === idx && sec.tabIds.length >= 2
+          ? { ...sec, wrapVirtual: !sec.wrapVirtual }
+          : sec
+      )
     );
   };
 
@@ -108,21 +120,19 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
       <div className="smart-dialog-header">
         <h2 id="ai-organize-title" className="dialog-title-with-icon">
           <Sparkles size={14} className="dialog-title-icon" aria-hidden="true" />
-          {loose ? 'AI 整理未分组' : 'AI 语义整理预览'}
+          AI 语义整理预览
         </h2>
         <button className="icon-btn icon-btn-sm" aria-label="关闭" disabled={applying} onClick={onClose}>
           <X size={14} />
         </button>
       </div>
 
-      {loose && (
-        <button type="button" className="ai-scope-switch" role="switch"
+      <button type="button" className="ai-scope-switch" role="switch"
           aria-checked={moveToWorkspaces} disabled={applying}
           onClick={() => onChangeScope(!moveToWorkspaces)}>
           移入已有或新建工作区
           <span className="ws-toggle-track" aria-hidden="true" />
-        </button>
-      )}
+      </button>
       <div className="smart-dialog-body ai-preview-body">
         {loading ? (
           <div className="ws-dialog-empty">
@@ -162,6 +172,19 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
                       onChange={(e) => handleRenameSection(idx, e.target.value)}
                     />
                   </div>}
+                  {section.tabIds.length >= 2 && (
+                    <button
+                      type="button"
+                      className={`ai-virtual-toggle ${section.wrapVirtual ? 'is-on' : ''}`}
+                      disabled={busy}
+                      aria-pressed={!!section.wrapVirtual}
+                      title={section.wrapVirtual ? '已设为收进折叠虚拟父标签页，点击切换回分隔线' : '点击改为收进折叠的虚拟父标签页'}
+                      onClick={() => handleToggleWrapVirtual(idx)}
+                    >
+                      <FolderClosed size={11} aria-hidden="true" />
+                      <span>{section.wrapVirtual ? '虚拟父页' : '收纳'}</span>
+                    </button>
+                  )}
                   <span className="ai-section-count">{section.tabIds.length}</span>
                 </div>
                 <ul className="ai-section-tabs">
@@ -257,7 +280,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
             type="button"
             className="smart-dialog-button"
             disabled={busy || invalid || draftSections.length === 0}
-            onClick={() => onApply(draftSections)}
+            onClick={() => onApply(draftSections, draftSections !== initialSections.current)}
           >
             {applying ? '应用中…' : invalid ? '请修改组名' : '应用方案'}
           </button>

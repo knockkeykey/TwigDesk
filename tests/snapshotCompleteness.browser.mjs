@@ -1,9 +1,9 @@
-// Build first; uses only isolated Chrome profiles and the bundled extension.
+// Build first; uses only isolated Chrome profiles and a copy with simulated store metadata.
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { launchExtension, until } from './helpers/chromeExtension.mjs';
+import { launchMockStoreExtension, until } from './helpers/chromeExtension.mjs';
 const executable = process.argv[2]; assert.ok(executable, 'Provide Chrome for Testing executable');
 const temp = await mkdtemp(join(tmpdir(), 'tabspace-snapshots-'));
 const profile = join(temp, 'profile');
@@ -12,7 +12,7 @@ const send = (type, args = {}) => panel.run(msg => chrome.runtime.sendMessage(ms
 async function ok(type, args) { const result = await send(type, args); assert.equal(result.ok, true, `${type}: ${result.error}`); return result; }
 const state = async () => (await ok('GET_STATE')).state;
 async function launch() {
-  browser = await launchExtension(executable, profile);
+  browser = await launchMockStoreExtension(executable, profile);
   panel = await browser.page('sidepanel.html'); await state();
   options = await browser.page('options.html#settings/backup');
 }
@@ -54,7 +54,17 @@ try {
   await ok('DELETE_STASH_IMAGE', { workspaceId: workspace.id, imageId: image.id });
   await panel.run(() => chrome.storage.local.set({ tabspace_history_v1: { undo: [], redo: [] } }));
   await browser.close(); browser = undefined;
-  await launch(); await ok('CREATE_SNAPSHOT');
+  await launch();
+  const worker = await browser.attach(browser.worker.targetId);
+  await worker.run(() => {
+    globalThis.metrics = [];
+    globalThis.fetch = async (url, init) => {
+      if (!url.endsWith('/analytics')) throw new Error('Unexpected network');
+      metrics.push(...JSON.parse(init.body).batch);
+      return Response.json({ ok: true });
+    };
+  });
+  await ok('CREATE_SNAPSHOT');
   const empty = (await state()).workspaces.find(ws => ws.id === workspace.id);
   assert.equal(empty.stashedImages.length, 0);
   assert.equal(empty.todosEnabled, true);
@@ -83,7 +93,6 @@ try {
   assert.equal(backup.current.workspaces.find(ws => ws.id === workspace.id).stashedImages.length, 0);
   console.log('PASS complete backup includes snapshot-only images, quarantined raw records and ordinary settings without API credentials');
 
-  const worker = await browser.attach(browser.worker.targetId);
   await worker.run(() => {
     globalThis.originalSnapshotSet = chrome.storage.local.set;
     chrome.storage.local.set = async entries => {
@@ -180,6 +189,16 @@ try {
   }), 'explicit subset import');
   await until(async () => (await ok('LIST_SNAPSHOTS')).snapshots.length === importBefore + 1, 'only selected point added');
   console.log('PASS oversized import requires an explicit recovery-point selection; cancellation leaves all local history unchanged');
+  const metrics = await worker.run(async () => [
+    ...globalThis.metrics, ...((await chrome.storage.local.get('twigdesk_analytics_queue_v1')).twigdesk_analytics_queue_v1 ?? []),
+  ]);
+  for (const name of ['backup_exported', 'backup_imported', 'snapshot_restored']) {
+    assert.equal(metrics.filter(e => e.event === name).length, 1, name);
+  }
+  assert.ok(metrics.find(e => e.event === 'snapshot_restored').properties.partial);
+  assert.ok(metrics.some(e => e.event === 'operation_failed' && e.properties.stage === 'snapshot'));
+  assert.doesNotMatch(JSON.stringify(metrics), /TEST_SECRET_EXCLUDED|Snapshot-only original|Renamed in browser|real-missing-image/);
+  console.log('PASS one download, one import, safety failure and partial recovery metrics');
   const outputDir = process.env.TABSPACE_SNAPSHOT_DIR || 'outputs/snapshot-completeness';
   await mkdir(outputDir, { recursive: true });
   await options.run(() => { window.location.hash = 'snapshots'; });

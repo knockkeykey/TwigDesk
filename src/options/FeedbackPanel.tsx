@@ -24,6 +24,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { trackUiEvent } from '../shared/analytics';
 import { EmptyIllustration } from '../shared/EmptyIllustration';
 import { diagnostics, type LogRow } from '../shared/diagnostics';
 import { CategoryHero, SettingRowLead } from './SettingsParts';
@@ -42,7 +43,7 @@ import {
 } from './feedback';
 import './feedback.css';
 
-type FeedbackTab = '提交反馈' | '我的反馈' | '诊断日志';
+export type FeedbackTab = '提交反馈' | '我的反馈' | '诊断日志';
 
 const categoryMeta: Record<string, typeof Bug> = {
   问题反馈: Bug,
@@ -117,7 +118,7 @@ function History({
       <CategoryHero
         art="history"
         tint="teal"
-        title="我的反馈"
+        title="我的反馈进度"
         description="查询凭证只存在当前浏览器。删掉本机记录后就没法再查进度，但已经提交的反馈不受影响。"
       />
       <section className="opt-section">
@@ -473,9 +474,21 @@ function LogViewer({ clearPreview }: { clearPreview: () => void }) {
   );
 }
 
-export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
-  const [tab, setTab] = useState<FeedbackTab>('提交反馈');
-  const [receiptCount, setReceiptCount] = useState(() => receipts().length);
+export function FeedbackPanel({
+  canReadLogs,
+  tab,
+  receiptCount = 0,
+  onTabChange,
+  onBusyChange,
+  onReceiptCountChange,
+}: {
+  canReadLogs: boolean;
+  tab: FeedbackTab;
+  receiptCount?: number;
+  onTabChange: (next: FeedbackTab) => void;
+  onBusyChange?: (busy: boolean) => void;
+  onReceiptCountChange?: (count: number) => void;
+}) {
   const [kind, setKind] = useState(categories[0]);
   const [text, setText] = useState('');
   const [contact, setContact] = useState('');
@@ -494,6 +507,14 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
   const lastBody = useRef('');
   const previewDialog = useRef<HTMLDialogElement>(null);
   const environment = environmentInfo();
+
+  useEffect(() => {
+    onBusyChange?.(Boolean(busy));
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    onReceiptCountChange?.(receipts().length);
+  }, [onReceiptCountChange]);
 
   useEffect(() => {
     if (previewImage) previewDialog.current?.showModal();
@@ -578,6 +599,21 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
     }
     try {
       const result = await requestFeedback(key.current, report);
+      const feedbackKindMap: Record<string, string> = {
+        问题反馈: 'bug',
+        功能需求: 'enhancement',
+        改进建议: 'suggestion',
+        其他: 'question',
+      };
+      trackUiEvent(
+        'feedback_submitted',
+        {
+          kind: feedbackKindMap[kind] ?? 'question',
+          has_images: images.length > 0,
+          has_logs: Boolean(logs),
+        },
+        'options',
+      );
       let message = '已收到你的反馈，编号 #' + result.number;
       try {
         remember({
@@ -586,7 +622,7 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
           title: '[' + kind + '] ' + text.trim().slice(0, 72),
           time: Date.now(),
         });
-        setReceiptCount(receipts().length);
+        onReceiptCountChange?.(receipts().length);
       } catch {
         message += '。本机未能保存查询凭证，请记下编号。';
       }
@@ -605,59 +641,52 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
     }
   }
 
-  const navItems: Array<{ id: FeedbackTab; label: string; Icon: typeof MessageSquarePlus; hint: string }> = [
-    { id: '提交反馈', label: '提交反馈', Icon: MessageSquarePlus, hint: '报错、需求或改进建议' },
-    {
-      id: '我的反馈',
-      label: '我的反馈',
-      Icon: Inbox,
-      hint: receiptCount > 0 ? `已记录 ${receiptCount} 条进度` : '查看本机提交进度',
-    },
-    { id: '诊断日志', label: '诊断日志', Icon: FileText, hint: '排查异常、查看本地记录' },
-  ];
-
   const logMeta = logs ? summarizeLogHeader(logs) : '';
 
   return (
-    <div className="fb-panel opt-layout">
-      <aside className="opt-sidebar" aria-label="反馈与诊断导航">
-        <div className="opt-nav-list fb-nav" aria-label="反馈与诊断">
-          {navItems.map(({ id, label, Icon, hint }) => {
-            const selected = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                disabled={!!busy}
-                aria-pressed={selected}
-                className={`opt-nav-item ${selected ? 'active' : ''}`}
-                onClick={() => {
-                  setTab(id);
-                  window.scrollTo(0, 0);
-                }}
-              >
-                <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
-                <span className="opt-nav-copy">
-                  <span className="opt-nav-label">{label}</span>
-                  <span className="opt-nav-hint">{hint}</span>
-                </span>
-              </button>
-            );
-          })}
+    <div className="fb-panel opt-content">
+      {tab !== '诊断日志' && (
+        <div className="opt-subtabs fb-subtabs" role="tablist" aria-label="意见反馈视图切换">
+          <button
+            type="button"
+            role="tab"
+            id="fb-subtab-submit"
+            aria-selected={tab === '提交反馈'}
+            disabled={Boolean(busy)}
+            className={`opt-subtab ${tab === '提交反馈' ? 'active' : ''}`}
+            onClick={() => onTabChange('提交反馈')}
+          >
+            <MessageSquarePlus size={14} aria-hidden="true" />
+            <span>提交反馈</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="fb-subtab-history"
+            aria-selected={tab === '我的反馈'}
+            disabled={Boolean(busy)}
+            className={`opt-subtab ${tab === '我的反馈' ? 'active' : ''}`}
+            onClick={() => onTabChange('我的反馈')}
+          >
+            <Inbox size={14} aria-hidden="true" />
+            <span>我的反馈进度</span>
+            {receiptCount > 0 && <span className="opt-subtab-badge">{receiptCount}</span>}
+          </button>
         </div>
-      </aside>
-
-      <main className="opt-content">
-        {tab === '我的反馈' ? (
-          <History onGoSubmit={() => setTab('提交反馈')} onCountChange={setReceiptCount} />
-        ) : tab === '诊断日志' ? (
-          <LogViewer clearPreview={() => attachLogs(false)} />
-        ) : (
-          <div className="opt-cat-panel view-panel-enter">
+      )}
+      {tab === '我的反馈' ? (
+        <History
+          onGoSubmit={() => onTabChange('提交反馈')}
+          onCountChange={(count) => onReceiptCountChange?.(count)}
+        />
+      ) : tab === '诊断日志' ? (
+        <LogViewer clearPreview={() => attachLogs(false)} />
+      ) : (
+        <div className="opt-cat-panel view-panel-enter">
             <CategoryHero
               art="feedback"
               tint="blue"
-              title="反馈与建议"
+              title="提交反馈"
               description="遇到异常、有功能想法或改进建议都可以直接发给我们，必要时可附带截图和脱敏日志。"
             >
               <button
@@ -686,7 +715,7 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
                 <h2>{success}</h2>
                 <p>查询凭证已保存在当前浏览器，可随时查看最新处理状态。</p>
                 <div className="fb-success-actions">
-                  <button type="button" className="btn-primary" onClick={() => setTab('我的反馈')}>
+                  <button type="button" className="btn-primary" onClick={() => onTabChange('我的反馈')}>
                     查看进度
                   </button>
                   <button type="button" className="btn-secondary" onClick={() => setSuccess('')}>
@@ -875,7 +904,7 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
                         <button
                           type="button"
                           className="btn-link-subtle fb-link"
-                          onClick={() => setTab('诊断日志')}
+                          onClick={() => onTabChange('诊断日志')}
                         >
                           查看本地日志
                         </button>
@@ -947,8 +976,7 @@ export function FeedbackPanel({ canReadLogs }: { canReadLogs: boolean }) {
               </section>
             )}
           </div>
-        )}
-      </main>
+      )}
 
       {previewImage && (
         <dialog

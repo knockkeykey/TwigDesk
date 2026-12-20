@@ -15,6 +15,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   CREATE_WORKSPACE_TAB: '新建标签页', CREATE_SIBLING_TAB: '新建同级标签',
   CREATE_CHILD_TAB: '新建子标签', DUPLICATE_TAB: '复制标签页', CLOSE_TAB: '关闭标签页',
   CREATE_VIRTUAL_TAB: '新建虚拟标签页', RENAME_VIRTUAL_TAB: '重命名虚拟标签页',
+  AI_NAME_VIRTUAL_TAB: 'AI 命名虚拟标签页',
   REPLACE_WITH_VIRTUAL_TAB: '替换为虚拟标签页', REPLACE_WITH_NEW_TAB: '替换为新标签页',
   SET_TREE_COLOR: '设置树颜色',
   TOGGLE_TAB_COLLAPSE: '折叠标签', SET_TAB_TAG: '修改标签文字和颜色', SET_TAB_EMOJI: '修改标签表情', MOVE_TAB: '移动标签页',
@@ -35,11 +36,13 @@ interface EntityChange<T> {
 export interface HistoryEntry {
   label: string;
   workspaces: EntityChange<Workspace>[];
+  defaultWorkspaces?: EntityChange<Workspace>[];
   tabs: EntityChange<TabNode>[];
   // Older cleanup entries may include changes to quick links.
   savedLinks?: EntityChange<PanelWidget>[];
   workspaceOrder?: { before: string[]; after: string[] };
   expansionOrder?: { before: string[]; after: string[] };
+  treeExpansionOrder?: { before: number[]; after: number[] };
   ungroupedAppearance?: { before?: AppState['settings']['ungroupedAppearance']; after?: AppState['settings']['ungroupedAppearance'] };
   panelOrder?: { before: PanelItemRef[]; after: PanelItemRef[] };
   closedSessions?: Record<number, string>;
@@ -89,14 +92,22 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
       Object.fromEntries(after.workspaces.map((w) => [w.id, w])), ['chromeGroupId', 'updatedAt']
     ),
     tabs: diffEntities(before.tabs, after.tabs, [
-      'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'positionPinned', 'autoTreeColor',
+      'url', 'title', 'favIconUrl', 'active', 'audible', 'muted', 'mutedByExtension', 'status', 'discarded', 'autoTag', 'domainTag', 'lastAccessed', 'autoTreeColor',
     ], (tab, key) => !!tab.virtual && key === 'title'),
   };
+  const defaults = diffEntities(
+    Object.fromEntries((before.defaultWorkspaces ?? []).map(w => [w.id, w])),
+    Object.fromEntries((after.defaultWorkspaces ?? []).map(w => [w.id, w])), ['updatedAt', 'collapsed']
+  );
+  if (defaults.length) entry.defaultWorkspaces = defaults;
   if (label === HISTORY_LABELS.UPDATE_UNGROUPED && !equal(before.settings.ungroupedAppearance, after.settings.ungroupedAppearance)) {
     entry.ungroupedAppearance = clone({ before: before.settings.ungroupedAppearance, after: after.settings.ungroupedAppearance });
   }
   if (before.expandedWorkspaceIds && after.expandedWorkspaceIds && !equal(before.expandedWorkspaceIds, after.expandedWorkspaceIds)) {
     entry.expansionOrder = { before: [...before.expandedWorkspaceIds], after: [...after.expandedWorkspaceIds] };
+  }
+  if (before.expandedTreeIds && after.expandedTreeIds && !equal(before.expandedTreeIds, after.expandedTreeIds)) {
+    entry.treeExpansionOrder = { before: [...before.expandedTreeIds], after: [...after.expandedTreeIds] };
   }
   if (!equal(before.panelOrder, after.panelOrder)) {
     entry.panelOrder = { before: clone(before.panelOrder), after: clone(after.panelOrder) };
@@ -104,7 +115,7 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
   const beforeIds = before.workspaces.map(item => item.id);
   const afterIds = after.workspaces.map(item => item.id);
   if (!equal(beforeIds, afterIds)) entry.workspaceOrder = { before: beforeIds, after: afterIds };
-  return entry.workspaces.length || entry.tabs.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder || entry.expansionOrder ? entry : null;
+  return entry.defaultWorkspaces?.length || entry.workspaces.length || entry.tabs.length || entry.ungroupedAppearance || entry.panelOrder || entry.workspaceOrder || entry.expansionOrder || entry.treeExpansionOrder ? entry : null;
 }
 
 /** Old close records also captured unrelated asynchronous browser regrouping. */
@@ -136,6 +147,7 @@ export function sanitizeCloseHistory(entry: HistoryEntry): void {
     }
   }
   delete entry.expansionOrder;
+  delete entry.treeExpansionOrder;
   delete entry.workspaceOrder;
   delete entry.panelOrder;
 }
@@ -184,6 +196,11 @@ function applyEntities<T extends object>(
 export function applyHistoryEntry(state: AppState, entry: HistoryEntry, direction: 'undo' | 'redo'): number {
   const workspaces = Object.fromEntries(state.workspaces.map((w) => [w.id, w]));
   let skipped = applyEntities(workspaces, entry.workspaces, direction);
+  if (entry.defaultWorkspaces) {
+    const defaults = Object.fromEntries((state.defaultWorkspaces ?? []).map(w => [w.id, w]));
+    skipped += applyEntities(defaults, entry.defaultWorkspaces, direction);
+    state.defaultWorkspaces = Object.values(defaults);
+  }
   skipped += applyEntities(state.tabs, entry.tabs, direction);
   const ordered = <T>(items: Record<string, T>, order?: { before: string[]; after: string[] }): T[] => {
     const ids = order ? (direction === 'undo' ? order.before : order.after) : [];
@@ -195,6 +212,12 @@ export function applyHistoryEntry(state: AppState, entry: HistoryEntry, directio
     // Preserve newer expansions outside this undo step, e.g. locating a tab.
     if (equal(state.expandedWorkspaceIds, direction === 'undo' ? after : before)) {
       state.expandedWorkspaceIds = [...(direction === 'undo' ? before : after)];
+    }
+  }
+  if (entry.treeExpansionOrder) {
+    const { before, after } = entry.treeExpansionOrder;
+    if (equal(state.expandedTreeIds, direction === 'undo' ? after : before)) {
+      state.expandedTreeIds = [...(direction === 'undo' ? before : after)];
     }
   }
   for (const ws of state.workspaces) Object.assign(ws, workspaceTodoView(ws));
@@ -256,6 +279,10 @@ export function remapHistoryTab(entry: HistoryEntry, oldId: number, newId: numbe
     entry.closedSessions[newId] = entry.closedSessions[oldId];
     delete entry.closedSessions[oldId];
   }
+  if (entry.treeExpansionOrder) {
+    entry.treeExpansionOrder.before = entry.treeExpansionOrder.before.map(id => id === oldId ? newId : id);
+    entry.treeExpansionOrder.after = entry.treeExpansionOrder.after.map(id => id === oldId ? newId : id);
+  }
 }
 
 export function remapRecentTab(snapshot: { mru: Record<number, number[]>; active?: Record<number, number> } | undefined,
@@ -284,4 +311,5 @@ export function remapStateTab(state: AppState, oldId: number, newId: number): vo
   for (const ws of state.workspaces) {
     for (const ref of ws.rootOrder) if (ref.kind === 'tab' && ref.tabId === oldId) ref.tabId = newId;
   }
+  if (state.expandedTreeIds) state.expandedTreeIds = state.expandedTreeIds.map(id => id === oldId ? newId : id);
 }

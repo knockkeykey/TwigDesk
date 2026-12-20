@@ -1,11 +1,11 @@
-// Real MV3 background, isolated Chrome and local fixtures. Only DeepSeek is stubbed.
+// Real MV3 background, isolated Chrome and local fixtures. DeepSeek and store metadata are stubbed.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchMockStoreExtension, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-plan-'));
 const server = createServer((req,res) => {
@@ -18,13 +18,18 @@ await once(server, 'listening');
 const pageUrl = (name, host = 'plan.test') => `http://${host}:${server.address().port}/${name}?secret=private123`;
 let browser, panel;
 try {
-  browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--no-proxy-server',
+  browser = await launchMockStoreExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--no-proxy-server',
     '--host-resolver-rules=MAP *.test 127.0.0.1, MAP api.deepseek.com ~NOTFOUND, MAP platform.deepseek.com ~NOTFOUND']);
   const options = await browser.page('options.html#ai-organize');
   const worker = await browser.attach(browser.worker.targetId);
   await worker.run(() => {
     globalThis.seen = [];
+    globalThis.analyticsBatches = [];
     globalThis.fetch = async (url, init) => {
+      if (url.endsWith('/analytics')) {
+        globalThis.analyticsBatches.push(JSON.parse(init.body));
+        return Response.json({ ok: true });
+      }
       if (url.endsWith('/models')) {
         globalThis.connections = (globalThis.connections || 0) + 1;
         return new Response('{}', { status: init.headers.Authorization === 'Bearer do-not-send' ? 200 : 401 });
@@ -53,9 +58,13 @@ try {
   const state = async () => (await ok('GET_STATE')).state;
   const settings = async patch => ok('UPDATE_SETTINGS', { settings: { ...(await state()).settings, ...patch } });
   const calls = () => worker.run(() => seen);
-  await until(() => options.run(() => !!document.querySelector('[aria-label="数据读取范围"]')), 'reading mode');
-  assert.equal(await options.run(() => document.querySelector('[aria-label="数据读取范围"]').value), 'deep');
-  await settings({ deepseekApiKey: 'do-not-send', aiExcludedSites: 'private.test' });
+  await until(() => options.run(() => !!document.querySelector('[aria-label="数据读取范围"] input[name="ai-reading"]:checked')), 'reading mode');
+  assert.equal(await options.run(() => document.querySelector('[aria-label="数据读取范围"] input[name="ai-reading"]:checked')?.value), 'deep');
+  // Keep background title generation out of the planning request log.
+  await ok('TABSPACE_AI_TITLES', { action: { kind: 'settings', config: { enabled: false } } });
+  // The stubbed plan refers to roots by creation order, with the fixed tab after the divider.
+  await settings({ deepseekApiKey: 'do-not-send', aiExcludedSites: 'private.test',
+    newWorkspaceTabFirst: false, organizeUseAi: false, cleanupUseAi: false, aiOrganizeVirtualFolder: false });
   const ws = (await ok('CREATE_WORKSPACE', { name: 'Current' })).workspace.id;
   async function add(title, workspaceId = null, parentTabId, host) {
     const { tabId } = parentTabId ? await ok('CREATE_CHILD_TAB', { parentTabId }) : await ok('CREATE_WORKSPACE_TAB', { workspaceId });
@@ -321,11 +330,9 @@ try {
     return Object.values(stats || {}).some(day => Object.values(day).some(c => c.seconds > 0));
   }), 'foreground seconds');
   await options.cdp('Page.reload');
-  await until(() => options.run(() => !!document.querySelector('[aria-label="数据读取范围"]')).catch(() => false), 'reload settings');
+  await until(() => options.run(() => !!document.querySelector('[aria-label="数据读取范围"] input[value="standard"]')).catch(() => false), 'reload settings');
   await options.run(() => {
-    const select = document.querySelector('[aria-label="数据读取范围"]');
-    select.value = 'standard';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('[aria-label="数据读取范围"] input[value="standard"]').click();
   });
   await until(async () => (await state()).settings.aiReading === 'standard', 'change reading mode');
   assert.deepEqual(await worker.run(() => chrome.storage.session.get('aiPageContextV1')), {});
@@ -335,7 +342,7 @@ try {
   await click(menu + ' .popover-item');
   await present('.ai-nested');
   await inspect('workspace');
-  assert.equal(await panel.run(() => document.querySelectorAll('.ai-scope-switch').length), 0);
+  assert.equal(await panel.run(() => document.querySelector('.ai-scope-switch').ariaChecked), 'false');
   assert.ok((await calls()).at(-1).tabs.every(t => !t.summary));
   await click('.ai-organize-dialog .smart-dialog-button');
   await until(async () => (await state()).tabs[b].parentTabId === a, 'new parent');
@@ -402,6 +409,18 @@ try {
   const restored = await state();
   for (const title of ['Research', 'Unknown']) assert.ok(Object.values(restored.tabs).some(t => t.url === pageUrl(title)));
   assert.deepEqual(restored.widgets, widgetsBefore);
+  const events = await worker.run(async () => [
+    ...globalThis.analyticsBatches.flatMap(body => body.batch),
+    ...((await chrome.storage.local.get('twigdesk_analytics_queue_v1')).twigdesk_analytics_queue_v1 ?? []),
+  ]);
+  const tracked = (name, props) => events.some(item => item.event === name &&
+    Object.entries(props).every(([key, value]) => item.properties[key] === value));
+  assert.ok(tracked('ai_setup', { action: 'shown' }));
+  assert.ok(tracked('ai_setup', { action: 'resumed' }));
+  assert.ok(tracked('ai_plan_action', { action: 'confirm', feature: 'organize' }));
+  assert.ok(tracked('ai_organize_applied', { target: 'ungrouped', move_to_workspaces: false, created_count: 0 }));
+  assert.ok(tracked('workspace_cleanup_executed', { use_ai: true }));
+  assert.doesNotMatch(JSON.stringify(events), /private123|do-not-send|plan\.test|Requirement|Design/);
   console.log('PASS AI cleanup only closes selected pages, protects others, leaves links intact and supports undo');
   const staleId = Object.values(restored.tabs).find(t => t.url === pageUrl('Research')).tabId;
   const changed = await send('EXECUTE_WORKSPACE_CLEANUP', { ...loose, tabIds: [staleId], aiActions: { [staleId]: 'close' }, expectedUrls: { [staleId]: 'changed' } });
@@ -418,13 +437,11 @@ try {
   assert.equal(rejected.ok, false);
   assert.equal((await state()).tabs[b].parentTabId, null);
   const pinned = await add('Fixed', ws);
-  await ok('SET_TAB_POSITION_PINNED', { tabId: pinned, pinned: true });
   await panel.cdp('Page.bringToFront');
   const plan = await ok('PREVIEW_AI_ORGANIZE_WORKSPACE', { workspaceId: ws });
   assert.ok(!(await calls()).at(-1).tabs.some(t => t.title === 'Fixed'));
   await ok('APPLY_AI_ORGANIZE_WORKSPACE', { workspaceId: ws, signature: plan.signature, sections: plan.sections });
   const arranged = await state();
-  assert.equal(arranged.tabs[pinned].positionPinned, true);
   assert.equal(arranged.tabs[b].parentTabId, a);
   assert.deepEqual(arranged.workspaces.find(w => w.id === ws).rootOrder.slice(-2),
     [{ kind: 'divider', id: manual.id }, { kind: 'tab', tabId: pinned }]);
@@ -569,6 +586,11 @@ try {
     r.action === 'AI 清扫执行' && r.failed && r.phase === '关闭标签'), 'partial close failure');
   assert.match(failure.detail, /所选 2.*剩余 1.*关闭1/);
   assert.doesNotMatch(JSON.stringify(await readLogs()), /PartialA|PartialB|plan\.test|private-server-detail/);
+  await until(() => worker.run(async () => [
+    ...globalThis.analyticsBatches.flatMap(body => body.batch),
+    ...((await chrome.storage.local.get('twigdesk_analytics_queue_v1')).twigdesk_analytics_queue_v1 ?? []),
+  ].some(({ event, properties }) => event === 'operation_failed' && properties.operation === 'cleanup_apply'
+    && properties.partial && properties.closed_bucket === '1-3')), 'partial cleanup metric');
   console.log('PASS partial cleanup diagnostic', failure);
 } catch (e) {
   if (panel) {

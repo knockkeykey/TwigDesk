@@ -148,7 +148,6 @@ export function failureCode(error: unknown) {
   if (message === 'invalid_url') return '收藏地址无效';
   if (/至少需要 2 个根级标签/.test(message)) return '根级标签不足';
   if (/标签位置已变化/.test(message)) return '标签位置已变化';
-  if (/固定标签页/.test(message)) return '固定标签保护';
   if (/extension context invalidated/i.test(message)) return '扩展上下文失效';
   if (/receiving end does not exist|could not establish connection/i.test(message)) return '后台未连接';
   if (/message (port|channel) closed/i.test(message)) return '消息通道关闭';

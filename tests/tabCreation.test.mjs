@@ -465,9 +465,10 @@ for (const eventTiming of ['before', 'after']) {
     assert.equal(h.state.tabs[tabId].parentTabId, null);
   });
 
-  test(`ungrouped plus appends after saved roots even when Chrome indexes shrink (${eventTiming})`, async () => {
+  for (const first of [true, false]) test(`ungrouped plus respects workspace placement when Chrome indexes shrink (first=${first}, ${eventTiming})`, async () => {
     const env = setup({ workspaceId: null, eventTiming, inheritedGroup: true });
     const { h } = env;
+    if (!first) h.state.settings.newWorkspaceTabFirst = false;
     // Closing earlier tabs lowered the new browser index to 7, but the tree kept its positions.
     h.state.tabs[1].order = 12;
     h.state.tabs[3].order = 9;
@@ -477,7 +478,8 @@ for (const eventTiming of ['before', 'after']) {
     if (eventTiming === 'after') await env.lateEvent();
     await env.updated({ ...env.liveTab(), status: 'complete' }, { status: 'complete' });
 
-    assert.deepEqual(visibleTabRows(h, null), [...before, result.tabId]);
+    assert.deepEqual(visibleTabRows(h, null), first ? [result.tabId, ...before] : [...before, result.tabId]);
+    assert.equal(env.calls[0].index, first ? 4 : 7);
     assert.equal(h.state.tabs[result.tabId].parentTabId, null);
     assert.equal(h.state.tabs[2].parentTabId, 1);
     assert.equal(h.state.tabs[1].order, 12);
@@ -517,16 +519,28 @@ for (const eventTiming of ['before', 'after']) {
   });
 }
 
-test('workspace creation still appends a root tab to the requested workspace', async () => {
+test('ungrouped plus makes room before a zero-order root in the target window only', async () => {
+  const { h } = setup({ workspaceId: null });
+  const { tabs } = h.state;
+  tabs[1].ungroupedDividers = { before: [{ id: 'keep' }], after: [] };
+  tabs[4] = { ...tabs[3], tabId: 4, windowId: 2, order: 0 };
+  const { tabId } = await h.message({ type: 'CREATE_WORKSPACE_TAB', workspaceId: null, windowId: 1 });
+  assert.ok(tabs[tabId].order < tabs[1].order && tabs[1].order < tabs[3].order);
+  assert.equal(tabs[4].order, 0);
+  assert.equal(tabs[1].ungroupedDividers.before[0].id, 'keep');
+  assert.equal(tabs[2].parentTabId, 1);
+});
+
+test('workspace plus defaults to the first root of the requested workspace', async () => {
   const { h } = setup();
   const result = await h.message({ type: 'CREATE_WORKSPACE_TAB', workspaceId: 'ws', windowId: 1 });
   assert.equal(result.ok, true);
   assert.equal(h.state.tabs[10].workspaceId, 'ws');
   assert.equal(h.state.tabs[10].parentTabId, null);
-  assert.ok(h.state.workspaces[0].rootOrder.some(entry => entry.tabId === 10));
+  assert.deepEqual(visibleTabRows(h, 'ws'), [10, 1, 2, 'divider', 3]);
 });
 
-for (const eventTiming of ['before', 'after']) {
+for (const first of [true, false]) for (const eventTiming of ['before', 'after']) {
   for (const { rootOrder, dividers } of [
     { rootOrder: [], dividers: [] },
     { rootOrder: [{ kind: 'tab', tabId: 1 }], dividers: [] },
@@ -535,8 +549,9 @@ for (const eventTiming of ['before', 'after']) {
     { rootOrder: [{ kind: 'divider', id: 'divider' }], dividers: [{ id: 'divider' }] },
     { rootOrder: [{ kind: 'tab', tabId: 3 }, { kind: 'divider', id: 'divider' }, { kind: 'tab', tabId: 1 }], dividers: [{ id: 'divider' }] },
   ]) {
-    test(`workspace new tab follows all existing rows (${eventTiming}, dividers=${dividers.length}, order=${JSON.stringify(rootOrder)})`, async () => {
-      const { h, lateEvent } = setup({ eventTiming });
+    test(`workspace new tab preserves existing rows (first=${first}, ${eventTiming}, dividers=${dividers.length}, order=${JSON.stringify(rootOrder)})`, async () => {
+      const { h, calls, lateEvent } = setup({ eventTiming });
+      h.state.settings.newWorkspaceTabFirst = first;
       const ws = h.state.workspaces[0];
       ws.rootOrder = structuredClone(rootOrder);
       ws.dividers = structuredClone(dividers);
@@ -548,7 +563,8 @@ for (const eventTiming of ['before', 'after']) {
       assert.equal(result.ok, true);
       if (eventTiming === 'after') await lateEvent();
 
-      assert.deepEqual(visibleRows(), [...previousRows, 10], 'keep every old row in place and append the new tab last');
+      assert.deepEqual(visibleRows(), first ? [10, ...previousRows] : [...previousRows, 10]);
+      assert.equal(calls[0].index, first ? 4 : 7, 'use the live Chrome indices');
       assert.equal(h.state.tabs[10].parentTabId, null);
       assert.equal(h.state.tabs[2].parentTabId, 1, 'existing child stays attached to its parent');
     });
@@ -586,40 +602,6 @@ for (const scenario of ['existing-child', 'manual-root', 'new-tab', 'cross-windo
     await env.updated(updated, { url: updated.url, status: 'complete' });
     assert.equal(env.h.state.tabs[10].parentTabId, expectedParent);
     assert.equal(env.h.state.tabs[10].workspaceId, 'ws');
-  });
-}
-
-for (const workspaceId of ['ws', null]) for (const type of ['CREATE_SIBLING_TAB', 'CREATE_CHILD_TAB', 'DUPLICATE_TAB']) {
-  test(`creating from a fixed page retains its hierarchy without pinning the new page (${workspaceId}, ${type})`, async () => {
-    const { h } = setup({ workspaceId });
-    await h.message({ type: 'SET_TAB_POSITION_PINNED', tabId: 1, pinned: true });
-    const message = type === 'CREATE_CHILD_TAB' ? { type, parentTabId: 1 }
-      : type === 'CREATE_SIBLING_TAB' ? { type, sourceTabId: 1 } : { type, tabId: 1 };
-    assert.equal((await h.message(message)).ok, true);
-    assert.equal(h.state.tabs[1].positionPinned, true);
-    assert.equal(h.state.tabs[1].parentTabId, null);
-    assert.equal(h.state.tabs[1].workspaceId, workspaceId);
-    assert.equal(Boolean(h.state.tabs[10].positionPinned), false);
-  });
-}
-
-for (const sourceEvent of ['navigation-target', 'updated-opener']) {
-  test(`late source event cannot reparent a fixed provisional tab (${sourceEvent})`, async () => {
-    const env = setup();
-    const blank = { id: 10, windowId: 1, index: 7, groupId: 7, url: 'about:blank', status: 'loading' };
-    await env.created(blank);
-    await env.h.message({ type: 'SET_TAB_POSITION_PINNED', tabId: 10, pinned: true });
-    const before = env.h.state.tabs[10];
-    if (sourceEvent === 'navigation-target') {
-      env.setLiveTab({ ...blank, openerTabId: 1 });
-      await env.navigationTarget({ tabId: 10, sourceTabId: 1 });
-    } else {
-      await env.updated({ ...blank, openerTabId: 1, url: 'https://example.com/loaded' }, { url: 'https://example.com/loaded' });
-    }
-    const after = env.h.state.tabs[10];
-    assert.equal(after.positionPinned, true);
-    assert.equal(after.parentTabId, before.parentTabId);
-    assert.equal(after.workspaceId, before.workspaceId);
   });
 }
 

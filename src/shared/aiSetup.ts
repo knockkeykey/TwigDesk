@@ -2,6 +2,8 @@ import { createContext, useEffect, useRef, useState } from 'react';
 import type { AppState } from './types';
 import { fetchAppState } from './runtime';
 import { configureAiKey } from './AiKeyDialog';
+import { isAiConfigured } from './aiClient';
+import { openExtensionPageTab } from './extensionPage';
 
 export type AiReturn = { label: string; resume: () => void; cancel?: () => void };
 export const AiSetup = createContext<(next: AiReturn) => void>(() => configureAiKey());
@@ -60,7 +62,7 @@ export function usePanelSetup(toast: (text: string) => void) {
             returning = true;
             candidate.postMessage('returned');
             const current = await afterClose(tab.id!, () => active);
-            if (active && current?.settings.deepseekApiKey?.trim()) await resume(current);
+            if (active && current && isAiConfigured(current.settings)) await resume(current);
           } catch {
             if (active) toast('无法返回原页面，请重新操作');
           } finally {
@@ -79,7 +81,7 @@ export function usePanelSetup(toast: (text: string) => void) {
       if (!active) return;
       if (!origin?.id) throw new Error('Missing source tab');
       chrome.runtime.onConnect.addListener(connect);
-      opening = chrome.tabs.create({ url: chrome.runtime.getURL(path), windowId: origin.windowId });
+      opening = openExtensionPageTab(chrome.runtime.getURL(path), { windowId: origin.windowId });
       await opening;
     } catch {
       if (active) { cancel(); toast('无法打开设置页，请重试'); }

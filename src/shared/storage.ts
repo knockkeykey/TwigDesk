@@ -1,4 +1,5 @@
 import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
+import { DEFAULT_EXPANDED_TREES, treeLimit } from './treeExpansion';
 import { toolbarOrder, DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR } from './toolbar';
 import {
   evaluateTagRules,
@@ -70,11 +71,21 @@ export function createDefaultSettings(): Settings {
     originRailEnabled: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
+    newWorkspaceTabFirst: true,
     newChildFirst: true,
+    autoLocateOnBackgroundChild: true,
     newSiblingAfterCurrent: true,
+    newBlankTabFollowWorkspace: true,
+    closeTabReturnToPrevious: true,
+    dragTabToNewWindow: true,
+    panelAutoMultiColumn: true,
+    tabHoverDetails: true,
     limitExpandedWorkspaces: true,
     maxExpandedWorkspaces: DEFAULT_EXPANDED_WORKSPACES,
+    limitExpandedTrees: true,
+    maxExpandedTrees: DEFAULT_EXPANDED_TREES,
     autoHideSidePanelOnFullscreen: true,
+    analyticsEnabled: true,
     smartGroupEnabled: false,
     smartGroupThreshold: 2,
     dedupEnabled: false,
@@ -83,12 +94,18 @@ export function createDefaultSettings(): Settings {
     todoReminderEnabled: true,
     todoReminderLeadMinutes: 15,
     cleanupStaleDays: 7,
+    aiProvider: 'deepseek',
+    aiBaseUrl: '',
+    aiModel: '',
     deepseekApiKey: '',
-    cleanupUseAi: false,
+    cleanupUseAi: true,
     aiReading: 'deep',
     aiExcludedSites: '',
-    organizeUseAi: false,
+    organizeUseAi: true,
     aiReadPageHeading: true,
+    aiAutoNameVirtualTab: true,
+    aiOrganizeVirtualFolder: true,
+    aiSemanticSearch: true,
     tagRuleFormat: 2,
     tagRuleCatalogVersion: TAG_RULE_CATALOG_VERSION,
     tagRules: DEFAULT_TAG_RULES.map((rule) => ({ ...rule, matchMode: 'legacy' })),
@@ -156,10 +173,20 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
   return {
     ...defaults,
     ...current,
+    newWorkspaceTabFirst: saved.newWorkspaceTabFirst !== false,
     newChildFirst: saved.newChildFirst !== false,
+    autoLocateOnBackgroundChild: saved.autoLocateOnBackgroundChild !== false,
     newSiblingAfterCurrent: saved.newSiblingAfterCurrent !== false,
+    newBlankTabFollowWorkspace: saved.newBlankTabFollowWorkspace !== false,
+    closeTabReturnToPrevious: saved.closeTabReturnToPrevious !== false,
+    dragTabToNewWindow: saved.dragTabToNewWindow !== false,
+    panelAutoMultiColumn: saved.panelAutoMultiColumn !== false,
+    tabHoverDetails: saved.tabHoverDetails !== false,
     limitExpandedWorkspaces: saved.limitExpandedWorkspaces !== false,
+    limitExpandedTrees: saved.limitExpandedTrees !== false,
+    analyticsEnabled: saved.analyticsEnabled !== false,
     maxExpandedWorkspaces: workspaceLimit(saved.maxExpandedWorkspaces),
+    maxExpandedTrees: treeLimit(saved.maxExpandedTrees),
     toolbarOrder: toolbarOrder(saved.toolbarOrder),
     toolbarSearchWidth: clampPercent(saved.toolbarSearchWidth, DEFAULT_SEARCH_WIDTH),
     toolbarSearchHidden: saved.toolbarSearchHidden === true,
@@ -177,8 +204,17 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.cleanupStaleDays === 'number' && saved.cleanupStaleDays >= 1
         ? Math.min(90, Math.round(saved.cleanupStaleDays))
         : defaults.cleanupStaleDays,
+    aiProvider:
+      saved.aiProvider === 'openai' || saved.aiProvider === 'ollama' || saved.aiProvider === 'custom'
+        ? saved.aiProvider
+        : 'deepseek',
+    aiBaseUrl: typeof saved.aiBaseUrl === 'string' ? saved.aiBaseUrl.trim() : '',
+    aiModel: typeof saved.aiModel === 'string' ? saved.aiModel.trim() : '',
     deepseekApiKey: typeof saved.deepseekApiKey === 'string' ? saved.deepseekApiKey : '',
-    cleanupUseAi: saved.cleanupUseAi === true,
+    cleanupUseAi:
+      typeof saved.cleanupUseAi === 'boolean'
+        ? saved.cleanupUseAi
+        : defaults.cleanupUseAi,
     aiReading: saved.aiReading === 'standard' ? 'standard' : 'deep',
     aiExcludedSites: typeof saved.aiExcludedSites === 'string' ? saved.aiExcludedSites : '',
     organizeUseAi:
@@ -189,6 +225,18 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.aiReadPageHeading === 'boolean'
         ? saved.aiReadPageHeading
         : defaults.aiReadPageHeading,
+    aiAutoNameVirtualTab:
+      typeof saved.aiAutoNameVirtualTab === 'boolean'
+        ? saved.aiAutoNameVirtualTab
+        : defaults.aiAutoNameVirtualTab,
+    aiOrganizeVirtualFolder:
+      typeof saved.aiOrganizeVirtualFolder === 'boolean'
+        ? saved.aiOrganizeVirtualFolder
+        : defaults.aiOrganizeVirtualFolder,
+    aiSemanticSearch:
+      typeof saved.aiSemanticSearch === 'boolean'
+        ? saved.aiSemanticSearch
+        : defaults.aiSemanticSearch,
     tagRuleFormat: Math.max(saved.tagRuleFormat ?? 1, 2),
     tagRuleCatalogVersion: Math.max(saved.tagRuleCatalogVersion ?? 0, TAG_RULE_CATALOG_VERSION),
     tagRules: keptRules,
@@ -198,6 +246,17 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
 
 export function migrateWorkspace({ archiveRestore, ...workspace }: Workspace & { archiveRestore?: unknown }): Workspace {
   return { ...workspace, ...workspaceTodoView(workspace) };
+}
+
+// Remove the retired extension-only position lock from data written by older versions.
+function removeRetiredPositionLock(tab: unknown): void {
+  if (!tab || typeof tab !== 'object' || Array.isArray(tab)) return;
+  delete (tab as { positionPinned?: unknown }).positionPinned;
+}
+
+function removeRetiredPositionLocks(tabs: unknown): void {
+  if (!Array.isArray(tabs)) return;
+  for (const tab of tabs) removeRetiredPositionLock(tab);
 }
 
 export async function backupTagRules(settings: Partial<Settings>, reason: 'migration' | 'reset') {
@@ -258,8 +317,14 @@ export async function loadAppState(): Promise<AppState> {
   const state: AppState = {
     version: 1,
     workspaces,
+    defaultWorkspaces: saved.defaultWorkspaces?.map(ws => ({
+      ...migrateWorkspace(ws), chromeGroupId: null, rootOrder: [], dividers: ws.dividers ?? [],
+    })),
     expansionWindowIds: Array.isArray(saved.expansionWindowIds) ? saved.expansionWindowIds.filter(Number.isInteger) : [],
     expandedWorkspaceIds: Array.isArray(saved.expandedWorkspaceIds) ? saved.expandedWorkspaceIds : [],
+    expandedTreeIds: Array.isArray(saved.expandedTreeIds)
+      ? saved.expandedTreeIds.filter(Number.isSafeInteger)
+      : [],
     widgets,
     panelOrder,
     tabs: saved.tabs && typeof saved.tabs === 'object' ? saved.tabs : {},
@@ -272,6 +337,10 @@ export async function loadAppState(): Promise<AppState> {
       ? saved.recentTagEmojis.filter(isValidTagEmojiId).slice(0, MAX_RECENT_TAG_EMOJIS)
       : [],
   };
+  for (const workspace of state.workspaces) removeRetiredPositionLocks(workspace.recoveryTabs);
+  for (const workspace of state.defaultWorkspaces ?? []) removeRetiredPositionLocks(workspace.recoveryTabs);
+  for (const tab of Object.values(state.tabs)) removeRetiredPositionLock(tab);
+  removeRetiredPositionLocks(state.ungroupedRecoveryTabs);
   if (upgraded !== settings) {
     const legacy = sanitizeDomainTagging(saved.domainTagging);
     domainBackups.set(state, {

@@ -160,3 +160,20 @@ export async function pageContexts(tabs: TabNode[], settings: Settings,
   });
   return contexts;
 }
+
+export async function readCachedContexts(tabs: TabNode[], settings: Settings) {
+  const result = new Map<number, Excerpt>();
+  if (!globalThis.chrome?.storage?.session) return result;
+  const cache: Cache = (await chrome.storage.session.get(cacheKey))[cacheKey] ?? {};
+  const now = Date.now();
+  const deep = aiMode(settings) === 'deep';
+  for (const t of tabs) {
+    if (t.virtual || !allowedPage(t.url, settings)) continue;
+    const key = await fingerprint(t.url);
+    const hit = cache[key];
+    if (hit && now - hit.time < 30 * 60_000) {
+      result.set(t.tabId, { heading: hit.heading, summary: deep ? hit.summary : undefined });
+    }
+  }
+  return result;
+}

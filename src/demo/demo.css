@@ -154,6 +154,7 @@
 
 .promo-seg {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 2px;
   border-radius: 8px;
   background: rgba(118, 118, 128, 0.12);
@@ -1363,4 +1364,401 @@
 
 .size-440x280.scene-tree-tags .tab-row {
   height: 26px;
+}
+
+/* ==================== Scenes 07 & 08: AI Promo Showcases ==================== */
+
+.center-dual-ai {
+  --accent: var(--accent-system);
+}
+
+.center-dual-ai [data-theme="dark"] {
+  --accent: var(--accent-system);
+}
+
+.promo-ai-dialog-frame,
+.promo-ai-result-frame,
+.promo-ai-recall-frame {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.promo-ai-dialog.smart-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.promo-ai-dialog .smart-dialog-header {
+  padding: 11px 12px 9px 14px;
+}
+
+.promo-ai-dialog .ai-scope-switch {
+  padding: 8px 14px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.promo-ai-dialog .smart-dialog-body {
+  flex: 1;
+  padding: 10px 12px;
+  overflow: hidden;
+}
+
+.promo-ai-dialog .smart-dialog-footer {
+  padding: 9px 12px;
+  margin-top: auto;
+  flex-shrink: 0;
+}
+
+.promo-ai-dialog .ai-plan-hint {
+  font-size: 11px;
+  margin: 0 0 6px;
+}
+
+.promo-ai-dialog .ai-sections-list {
+  gap: 8px;
+}
+
+.promo-ai-dialog .ai-section-card {
+  padding: 7px 8px 8px;
+}
+
+.promo-ai-dialog .ai-section-head {
+  margin-bottom: 6px;
+  gap: 6px;
+}
+
+.promo-ai-dialog .ai-section-tab {
+  padding: 5px 7px;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.promo-ai-dialog .ai-section-tab-title {
+  font-weight: 500;
+}
+
+.promo-ai-dialog .ai-section-tab-domain {
+  font-size: 10.5px;
+}
+
+.promo-ai-readonly-title {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 4px;
+}
+
+.promo-ai-target-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.promo-ai-favicon {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.promo-ai-dialog .ws-dialog-btn-ghost,
+.promo-ai-dialog .ws-dialog-btn-secondary,
+.promo-ai-dialog .ws-dialog-btn-danger,
+.promo-ai-dialog .smart-dialog-button {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+.promo-device-chrome-mini {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.promo-device-chrome-mini .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.promo-device-chrome-mini .dot.r { background: #ff5f57; }
+.promo-device-chrome-mini .dot.y { background: #febc2e; }
+.promo-device-chrome-mini .dot.g { background: #28c840; }
+
+.promo-ai-sidepanel-body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.promo-ai-sidepanel-body .sp-header,
+.promo-ai-sidepanel-body .sp-footer {
+  display: none;
+}
+
+.promo-ai-sidepanel-body .sp-content {
+  padding: 10px 10px 8px;
+}
+
+.promo-ai-sidepanel-body .ws-card {
+  margin-bottom: 0;
+}
+
+.promo-ai-title-strip {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 11px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.promo-ai-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-system);
+}
+
+.promo-ai-strip-sub {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.promo-ai-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.promo-ai-title-old {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.promo-ai-title-arrow {
+  color: var(--accent-system);
+  flex-shrink: 0;
+}
+
+.promo-ai-title-new {
+  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Scene 08: Left Recall Frame */
+.promo-ai-recall-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 11px 8px;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.promo-ai-searchbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1.5px solid color-mix(in srgb, var(--accent-system) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-system) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.promo-ai-search-ico {
+  color: var(--accent-system);
+  flex-shrink: 0;
+}
+
+.promo-ai-search-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.promo-ai-search-caret {
+  width: 1.5px;
+  height: 13px;
+  background: var(--accent-system);
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.promo-ai-recall-body .ai-recall-card {
+  margin: 0;
+  padding: 10px;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.promo-ai-recall-body .ai-recall-list {
+  gap: 8px;
+}
+
+.promo-ai-recall-body .ai-recall-item {
+  padding: 9px 9px;
+}
+
+.promo-ai-recall-foot {
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.promo-ai-recall-body .ai-recall-item.is-snapshot {
+  border-color: color-mix(in srgb, var(--accent-system) 32%, var(--border-hairline));
+  background: color-mix(in srgb, var(--accent-system) 4%, var(--bg-surface));
+}
+
+.promo-ai-recall-body .ai-recall-badge.is-snap-badge {
+  color: var(--accent-system);
+  border-color: color-mix(in srgb, var(--accent-system) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-system) 9%, var(--bg-surface));
+}
+
+.promo-mini-chk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 3.5px;
+  background: var(--accent-system);
+  color: #ffffff;
+}
+
+.promo-ai-provider-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.promo-ai-provider-ico {
+  color: #0d9488;
+  flex-shrink: 0;
+}
+
+.promo-ai-provider-text {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.promo-ai-local-pill {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(13, 148, 136, 0.12);
+  color: #0d9488;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .promo-ai-provider-ico,
+[data-theme="dark"] .promo-ai-local-pill {
+  color: #2dd4bf;
+}
+
+/* Scene 08: Right Cleanup Dialog density */
+.promo-ai-recall-cleanup .cleanup-sections {
+  gap: 10px;
+}
+
+.promo-ai-recall-cleanup .cleanup-section-head {
+  margin-bottom: 4px;
+}
+
+.promo-ai-recall-cleanup .cleanup-row {
+  padding: 7px 9px;
+  gap: 8px;
+}
+
+.promo-ai-recall-cleanup .cleanup-row-title {
+  font-size: 12px;
+}
+
+.promo-ai-recall-cleanup .cleanup-row-meta {
+  font-size: 10.5px;
+}
+
+.promo-ai-recall-cleanup .cleanup-protected {
+  margin-top: 10px;
+}
+
+.promo-ai-recall-cleanup .cleanup-protected-toggle {
+  padding: 7px 10px;
+  font-size: 11.5px;
+}
+
+.size-440x280 .center-dual-ai {
+  left: 204px;
+  top: 66px;
+  bottom: auto;
+  height: 528px;
+  transform: scale(0.32);
+  transform-origin: top left;
 }

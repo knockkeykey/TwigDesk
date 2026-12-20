@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, rm } from 'node:fs/promises';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,36 @@ export async function until(check, description, timeout = 10_000) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+// Exercise store-only analytics in a disposable copy, never in dist or a live test.
+export async function launchMockStoreExtension(executable, profile, extraArgs = []) {
+  if (process.argv.includes('--live')) throw new Error('A simulated installation must stay offline');
+  const extension = join(profile, 'test-store-extension');
+  await cp(defaultExtension, extension, { recursive: true });
+  await writeFile(join(extension, 'store-fixture.js'), `
+    chrome.management.getSelf = async () => ({
+      installType: 'normal', id: 'pcbpobadajhbekkjhmbblaeeoceigjke',
+      updateUrl: 'https://clients2.google.com/service/update2/crx', version: chrome.runtime.getManifest().version
+    });
+  `);
+  const background = join(extension, 'background.js');
+  await writeFile(background, "import './store-fixture.js';\n" + await readFile(background, 'utf8'));
+  for (const page of ['sidepanel.html', 'options.html']) {
+    const path = join(extension, page);
+    await writeFile(path, (await readFile(path, 'utf8')).replace('<head>', '<head><script src="store-fixture.js"></script>'));
+  }
+  return launchExtension(executable, profile, extraArgs, { extension });
+}
+
 export async function launchExtension(executable, profile, extraArgs = [], { headless = true, extension = defaultExtension } = {}) {
+  // Keep synthetic release traffic out of product metrics, including on worker restarts.
+  // Explicit live feedback tests share this host and need the real endpoint.
+  if (!process.argv.includes('--live')) {
+    const host = 'tabspace-feedback.knockkeykey.workers.dev';
+    const rules = extraArgs.find(arg => arg.startsWith('--host-resolver-rules='));
+    extraArgs = extraArgs.filter(arg => arg !== rules);
+    extraArgs.push('--proxy-bypass-list=' + host,
+      (rules ? rules + ', ' : '--host-resolver-rules=') + 'MAP ' + host + ' ~NOTFOUND');
+  }
   const portPath = join(profile, 'DevToolsActivePort');
   await rm(portPath, { force: true });
   const child = spawn(executable, [...(headless ? ['--headless=new'] : []), '--no-first-run', '--no-default-browser-check',

@@ -174,7 +174,6 @@ export interface TabNode {
   collapsed: boolean;
   treeColor?: TreeColor | 'none';
   autoTreeColor?: TreeColor;
-  positionPinned?: boolean; // fixed in the tree; independent of Chrome native pinning
   autoTag: TagBadge | null;
   manualTag: TagBadge | null;
   domainTag?: TagBadge | null; // legacy snapshot only
@@ -202,6 +201,47 @@ export interface TagRule {
 
 export type WorkspaceOrganizeMode = 'smart' | 'tag' | 'domain' | 'recent';
 
+export type AiProviderPreset = 'deepseek' | 'openai' | 'ollama' | 'custom';
+
+export type AiUsageFeature =
+  | 'organize'
+  | 'cleanup'
+  | 'titles'
+  | 'tagRules'
+  | 'virtualName'
+  | 'semanticSearch';
+
+export interface AiUsageFeatureStat {
+  requests: number;
+  tokens: number;
+}
+
+export interface AiUsageSnapshot {
+  day: string;
+  totalRequests: number;
+  totalTokens: number;
+  allTimeRequests: number;
+  allTimeTokens: number;
+  byFeature: Record<AiUsageFeature, AiUsageFeatureStat>;
+}
+
+export interface AiSemanticMatch {
+  kind: 'tab' | 'todo' | 'snapshot';
+  id: string;
+  tabId?: number;
+  workspaceId?: string | null;
+  windowId?: number;
+  todoId?: string;
+  snapshotId?: string;
+  snapshotLabel?: string;
+  snapshotTime?: number;
+  title: string;
+  url?: string;
+  favIconUrl?: string;
+  workspaceName?: string;
+  reason: string;
+}
+
 export interface AiSuggestion {
   tabId: number;
   action: 'close';
@@ -211,13 +251,14 @@ export interface AiOrganizeSection {
   anchor?: string;
   destination?: string;
   parents?: Record<number, number>;
+  wrapVirtual?: boolean;
   title: string;
   tabIds: number[];
 }
 
 export type CleanupCandidateCategory = 'duplicate' | 'ephemeral' | 'search' | 'stale';
 
-export type CleanupProtectReason = 'active' | 'audible' | 'pinned' | 'tagged' | 'parent';
+export type CleanupProtectReason = 'active' | 'audible' | 'tagged' | 'parent';
 
 export interface ProtectedTabInfo {
   tabId: number;
@@ -271,11 +312,21 @@ export interface Settings {
   originRailEnabled?: boolean;
   originRailOpacity?: number; // 0..100, default 33
   visitTrailOpacity?: number; // 0..100, default 33
+  newWorkspaceTabFirst?: boolean;
   newChildFirst?: boolean;
+  autoLocateOnBackgroundChild?: boolean; // default true: auto-locate active parent tab when a background child tab opens from it
   newSiblingAfterCurrent?: boolean;
+  newBlankTabFollowWorkspace?: boolean; // default true: blank new tabs inherit active workspace
+  closeTabReturnToPrevious?: boolean; // default true: closing active tab returns to previous visited tab (MRU)
+  dragTabToNewWindow?: boolean; // default true: dragging a tab outside the side panel detaches it to a new window
+  panelAutoMultiColumn?: boolean; // default true: auto-split wide side panel into multiple columns
+  tabHoverDetails?: boolean; // default true: show hover detail popover on tab rows
   limitExpandedWorkspaces?: boolean;
   maxExpandedWorkspaces?: number;
+  limitExpandedTrees?: boolean;
+  maxExpandedTrees?: number;
   autoHideSidePanelOnFullscreen: boolean;
+  analyticsEnabled?: boolean; // default true: send anonymous product usage analytics via Cloudflare Worker proxy
   smartGroupEnabled: boolean;
   smartGroupThreshold: number; // default 2, configurable to 1
   dedupEnabled: boolean;
@@ -284,12 +335,18 @@ export interface Settings {
   todoReminderEnabled: boolean;
   todoReminderLeadMinutes: number; // default 15
   cleanupStaleDays: number; // default 7 (3 | 7 | 14 | 30)
-  deepseekApiKey?: string; // optional BYOK DeepSeek API key for AI workspace organize
-  cleanupUseAi?: boolean;
+  aiProvider?: AiProviderPreset; // default 'deepseek'
+  aiBaseUrl?: string; // optional override / custom OpenAI-compatible base URL
+  aiModel?: string; // optional override model name
+  deepseekApiKey?: string; // optional BYOK API key (shared across AI providers; never exported)
+  cleanupUseAi?: boolean; // default true: whether cleanup uses AI semantic suggestions
   aiReading?: 'standard' | 'deep';
-  aiExcludedSites?: string;
-  organizeUseAi?: boolean; // default false: whether workspace organize uses AI semantic grouping
+  aiExcludedSites?: string; // unified excluded domains across all AI features
+  organizeUseAi?: boolean; // default true: whether workspace organize uses AI semantic grouping
   aiReadPageHeading?: boolean; // default true: read non-discarded root tab h1/meta description (<=80 chars)
+  aiAutoNameVirtualTab?: boolean; // default true: automatically name new wrapped virtual parent tabs with AI
+  aiOrganizeVirtualFolder?: boolean; // default true: allow AI organize to pack sections into folded virtual parent tabs
+  aiSemanticSearch?: boolean; // default true: enable AI semantic search & fuzzy memory recall in search bar
   tagRuleFormat?: number;
   tagRuleCatalogVersion?: number; // one-time built-in preset migration
   tagRules: TagRule[];
@@ -305,8 +362,11 @@ export type UngroupedRecoveryTab = TabNode & {
 export interface AppState {
   version: number;
   workspaces: Workspace[];
+  defaultWorkspaces?: Workspace[];
   /** Expanded workspace IDs and ungrouped:<windowId> keys, oldest first. */
   expandedWorkspaceIds?: string[];
+  /** Expanded root tree tab IDs, oldest first. */
+  expandedTreeIds?: number[];
   /** Distinguishes first use from a deliberately collapsed ungrouped card. */
   expansionWindowIds?: number[];
   widgets: PanelWidget[];
@@ -459,7 +519,6 @@ export type RuntimeMessage = (
   | { type: 'RENAME_VIRTUAL_TAB'; tabId: number; title: string }
   | { type: 'CREATE_CHILD_TAB'; parentTabId: number; virtualEntry?: 'row' | 'menu' }
   | { type: 'DUPLICATE_TAB'; tabId: number }
-  | { type: 'SET_TAB_POSITION_PINNED'; tabId: number; pinned: boolean }
   | { type: 'CLOSE_TAB'; tabId: number; includeSubtree?: boolean }
   | { type: 'TOGGLE_TAB_COLLAPSE'; tabId: number }
   | { type: 'SET_TREE_COLOR'; tabId: number; color: TreeColorChoice }
@@ -494,12 +553,18 @@ export type RuntimeMessage = (
   | { type: 'CLEAR_AI_CONTEXT' }
   | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
   | { type: 'APPLY_AI_UNGROUPED'; windowId: number; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature: string }
-  | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; sections: AiOrganizeSection[]; signature?: string }
+  | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature?: string }
   | { type: 'TEST_DEEPSEEK_CONNECTION'; apiKey: string }
-  | { type: 'PREVIEW_SMART_ORGANIZE'; windowId?: number }
-  | { type: 'SMART_ORGANIZE_UNGROUPED'; windowId?: number; plan?: import('./smartOrganize').SmartOrganizeGroup[] }
+  | { type: 'TEST_AI_CONNECTION'; apiKey?: string; provider?: AiProviderPreset; baseUrl?: string; model?: string }
+  | { type: 'GET_AI_USAGE' }
+  | { type: 'RESET_AI_USAGE' }
+  | { type: 'AI_NAME_VIRTUAL_TAB'; tabId: number; auto?: boolean }
+  | { type: 'AI_SEMANTIC_SEARCH'; query: string; includeSnapshots?: boolean; consent?: 'standard' | 'deep' }
+  | { type: 'OPEN_SNAPSHOT_URL'; url: string; windowId?: number }
+  | { type: 'PREVIEW_SMART_ORGANIZE'; workspaceId?: string | null; windowId?: number }
+  | { type: 'SMART_ORGANIZE_UNGROUPED'; workspaceId?: string | null; windowId?: number; plan?: import('./smartOrganize').SmartOrganizeGroup[] }
   | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number }
-  | { type: 'UPDATE_SETTINGS'; settings: Settings }
+  | { type: 'UPDATE_SETTINGS'; settings: Settings; preserveAnalytics?: boolean }
   | { type: 'IMPORT_STATE'; payload: unknown }
   | { type: 'EXPORT_STATE' }
   | { type: 'EXPORT_SNAPSHOT_BACKUP' }
@@ -507,11 +572,25 @@ export type RuntimeMessage = (
   | { type: 'RENAME_SNAPSHOT'; snapshotId: string; label: string }
   | { type: 'DELETE_SNAPSHOT'; snapshotId: string }
   | { type: 'CHECK_SNAPSHOT_IMAGES'; snapshotId: string; workspaceIds: string[] }
+  | {
+      type: 'TRACK_ANALYTICS';
+      event: string;
+      props?: Record<string, string | number | boolean>;
+      source?: 'background' | 'sidepanel' | 'options';
+    }
 ) & { skipSafetySnapshot?: boolean };
 
 export type BroadcastEvent =
   | { type: 'STATE_UPDATED'; state: AppState }
-  | { type: 'LOCATE_TAB_EFFECT'; tabId: number; workspaceId: string | null; windowId?: number; toast?: string }
+  | {
+      type: 'LOCATE_TAB_EFFECT';
+      tabId: number;
+      workspaceId: string | null;
+      windowId?: number;
+      toast?: string;
+      mode?: 'explicit' | 'gentle';
+      revealed?: boolean;
+    }
   | { type: 'CLOSE_SIDE_PANEL'; windowId?: number }
   | {
       type: 'SEDENTARY_REMINDER';

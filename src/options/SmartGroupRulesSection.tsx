@@ -76,7 +76,7 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
 
             {tagRules.length === 0 ? (
               <span className="sg-empty-hint">
-                请先在「标签规则」中添加规则，或直接填写上方域名关键词
+                请先在「自动标签规则」中添加规则，或直接填写上方域名关键词
               </span>
             ) : filteredTags.length === 0 ? (
               <span className="sg-empty-hint">没有匹配的标签</span>

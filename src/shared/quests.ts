@@ -1,3 +1,4 @@
+import { trackUiEvent } from './analytics';
 import { DEFAULT_TOOLBAR } from './toolbar';
 import type { RuntimeMessage } from './types';
 
@@ -32,10 +33,21 @@ export const questTitles: Record<Quest, string> = {
 // No page data, settings or credentials belong to the quest history.
 export const questKey = (id: Quest) => 'twigdesk_quest_' + id;
 const recorded = new Set<Quest>();
-export async function completeQuest(id: Quest) {
-  if (recorded.has(id)) return;
-  await chrome.storage.local.set({ [questKey(id)]: true });
+export async function completeQuest(id: Quest): Promise<boolean> {
+  if (recorded.has(id)) return false;
+  const key = questKey(id);
+  // Concurrent panels can discover the same first branch or search together.
+  const write = async () => {
+    if ((await chrome.storage.local.get(key))[key]) return false;
+    await chrome.storage.local.set({ [key]: true });
+    return true;
+  };
+  const first = globalThis.navigator?.locks ? await navigator.locks.request(key, write) : await write();
   recorded.add(id);
+  if (first && typeof window !== 'undefined') {
+    trackUiEvent('quest_completed', { quest_id: id });
+  }
+  return first;
 }
 
 export function earnedQuest(message: RuntimeMessage, savedKey?: string): Quest | undefined {
@@ -48,5 +60,7 @@ export function earnedQuest(message: RuntimeMessage, savedKey?: string): Quest |
     case 'CREATE_SNAPSHOT': return message.scheduled ? undefined : 'snapshot';
     case 'TEST_DEEPSEEK_CONNECTION':
       return savedKey?.trim() && message.apiKey.trim() === savedKey.trim() ? 'deepseek' : undefined;
+    case 'TEST_AI_CONNECTION':
+      return 'deepseek';
   }
 }

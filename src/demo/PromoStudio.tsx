@@ -14,6 +14,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { App as SidePanelApp } from '../sidepanel/App';
+import { AiOrganizeScene, AiRecallCleanupScene } from './AiPromoScenes';
 import { createDemoState, type PromoSceneId } from './demoData';
 import { DEMO_ICONS } from './demoIcons';
 
@@ -26,6 +27,8 @@ const COMPACT_HEADLINES: Record<PromoSceneId, [string, string]> = {
   widgets: ['常用工具', '触手可及'],
   'todos-themes': ['工作待办', '尽在掌握'],
   'quick-drop': ['轻松一拖', '即刻归位'],
+  'ai-organize': ['AI 语义整理', '杂乱秒清晰'],
+  'ai-recall-cleanup': ['AI 记忆找回', '安全清噪音'],
 };
 export type PromoBgStyle = 'paper' | 'aurora' | 'slate' | 'mint';
 
@@ -382,6 +385,150 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
     ],
   },
+  {
+    id: 'ai-organize',
+    order: '07',
+    label: '07 AI 语义整理',
+    defaultBg: 'aurora',
+    notes: [
+      {
+        id: 'c7_preview',
+        text: 'AI 按任务归类',
+        sub: '跨站分组，先预览微调再应用',
+        x: 24,
+        y: 120,
+        width: 292,
+        rotate: -2,
+        align: 'right',
+        targetSelector: '#ai-org-sec-virtual',
+        targetEdge: 'left',
+        targetOffset: [-6, -18],
+        fallbackTip: [362, 195],
+        curveSign: -1,
+        accent: 'purple',
+      },
+      {
+        id: 'c7_move',
+        text: '直达对应工作区',
+        sub: '支持移入已有或新建工作区',
+        x: 24,
+        y: 344,
+        width: 292,
+        rotate: 1,
+        align: 'right',
+        targetSelector: '#ai-org-sec-move',
+        targetEdge: 'left',
+        targetOffset: [-6, 0],
+        fallbackTip: [362, 388],
+        curveSign: 1,
+        accent: 'orange',
+      },
+      {
+        id: 'c7_virtual',
+        text: '虚拟父页收纳',
+        sub: '折进折叠节点，AI 自动命名',
+        x: 1086,
+        y: 102,
+        width: 288,
+        rotate: 2,
+        align: 'left',
+        targetSelector: '#tab-row-5000',
+        targetEdge: 'right',
+        targetOffset: [6, 0],
+        fallbackTip: [1044, 152],
+        curveSign: -1,
+        accent: 'blue',
+      },
+      {
+        id: 'c7_titles',
+        text: 'AI 标题精简',
+        sub: '冗长网页标题自动提炼短标题',
+        x: 1086,
+        y: 378,
+        width: 288,
+        rotate: -1,
+        align: 'left',
+        targetSelector: '#ai-title-compare',
+        targetEdge: 'right',
+        targetOffset: [6, 0],
+        fallbackTip: [1048, 468],
+        curveSign: 1,
+        accent: 'teal',
+      },
+    ],
+  },
+  {
+    id: 'ai-recall-cleanup',
+    order: '08',
+    label: '08 AI 找回清扫',
+    defaultBg: 'mint',
+    notes: [
+      {
+        id: 'c8_recall',
+        text: '模糊记忆找回',
+        sub: '搜标签、待办与历史快照',
+        x: 24,
+        y: 122,
+        width: 292,
+        rotate: -2,
+        align: 'right',
+        targetSelector: '#ai-recall-snap',
+        targetEdge: 'left',
+        targetOffset: [-6, 0],
+        fallbackTip: [366, 210],
+        curveSign: -1,
+        accent: 'purple',
+      },
+      {
+        id: 'c8_privacy',
+        text: '支持本机 Ollama',
+        sub: 'DeepSeek / OpenAI / 本地模型\n密钥仅存本机，隐私可控',
+        x: 24,
+        y: 392,
+        width: 292,
+        rotate: 1,
+        align: 'right',
+        targetSelector: '#ai-provider-bar',
+        targetEdge: 'left',
+        targetOffset: [-6, 0],
+        fallbackTip: [358, 505],
+        curveSign: 1,
+        accent: 'teal',
+      },
+      {
+        id: 'c8_cleanup',
+        text: '识别临时噪音页',
+        sub: '已完成搜索、重复页一键揪出',
+        x: 1086,
+        y: 92,
+        width: 288,
+        rotate: 2,
+        align: 'left',
+        targetSelector: '#ai-cleanup-search',
+        targetEdge: 'right',
+        targetOffset: [6, 8],
+        fallbackTip: [1046, 178],
+        curveSign: -1,
+        accent: 'orange',
+      },
+      {
+        id: 'c8_protect',
+        text: '保护页绝不误关',
+        sub: '跳过当前页与已打标标签',
+        x: 1086,
+        y: 382,
+        width: 288,
+        rotate: -1,
+        align: 'left',
+        targetSelector: '#ai-cleanup-protected',
+        targetEdge: 'right',
+        targetOffset: [6, 0],
+        fallbackTip: [1046, 444],
+        curveSign: 1,
+        accent: 'blue',
+      },
+    ],
+  },
 ];
 
 const ACCENT_COLORS: Record<NonNullable<DoodleNote['accent']>, { light: string; dark: string }> = {
@@ -509,6 +656,14 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
       notes: selected.notes.map((note, index) => {
         if (sceneId === 'todos-themes') {
           return { ...note, x: note.align === 'right' ? 24 : 1046, y: note.y + 120, width: note.align === 'right' ? 200 : 210 };
+        }
+        if (sceneId === 'ai-organize' || sceneId === 'ai-recall-cleanup') {
+          return {
+            ...note,
+            x: note.align === 'right' ? 20 : 1048,
+            y: note.y + 122,
+            width: note.align === 'right' ? 208 : 212,
+          };
         }
         if (sceneId === 'browser-groups') {
           return { ...note, x: note.align === 'right' ? 24 : 1070, y: index === 0 ? 190 : 510, width: 186 };
@@ -1100,6 +1255,10 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                   </div>
                 </div>
               </div>
+            ) : scene.id === 'ai-organize' ? (
+              <AiOrganizeScene panelTheme={panelTheme} state={primaryState} />
+            ) : scene.id === 'ai-recall-cleanup' ? (
+              <AiRecallCleanupScene panelTheme={panelTheme} />
             ) : (
               <div
                 className={`center-single-panel ${scene.id === 'quick-drop' ? 'promo-quick-drop-panel' : ''} ${

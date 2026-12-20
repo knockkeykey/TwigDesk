@@ -24,12 +24,11 @@ const CATEGORY_TITLE: Record<CleanupCandidateCategory, string> = {
 
 const CATEGORY_ORDER: CleanupCandidateCategory[] = ['duplicate', 'ephemeral', 'search', 'stale'];
 
-const PROTECT_REASON_ORDER: CleanupProtectReason[] = ['active', 'audible', 'pinned', 'tagged', 'parent'];
+const PROTECT_REASON_ORDER: CleanupProtectReason[] = ['active', 'audible', 'tagged', 'parent'];
 
 const PROTECT_REASON_SHORT: Record<CleanupProtectReason, string> = {
   active: '当前浏览',
   audible: '播放声音',
-  pinned: '已固定',
   tagged: '已打标',
   parent: '含子标签',
 };
@@ -228,7 +227,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="success" size={116} />
             <p className="ws-dialog-empty-title">
-              {plan.workspaceId === null ? '未分组很干净' : '当前工作区很干净'}
+              当前工作区很干净
             </p>
           </div>
         ) : (
@@ -313,7 +312,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
               className="cleanup-protected-toggle"
               aria-expanded={showProtected}
               disabled={protectedTabs.length === 0}
-              title={protectedSummary || '当前浏览、播放声音、已固定、已打标或含子标签'}
+              title={protectedSummary || '当前浏览、播放声音、已打标或含子标签'}
               onClick={() => setShowProtected((prev) => !prev)}
             >
               <ShieldCheck size={14} className="cleanup-protected-icon" />

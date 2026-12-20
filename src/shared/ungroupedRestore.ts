@@ -18,7 +18,7 @@ export function recoveryCandidates(tabs: UngroupedRecoveryTab[], extensionId?: s
   return tabs.filter(tab => {
     if (tab.virtual) return false;
     if (extensionId && tab.url.startsWith(`chrome-extension://${extensionId}/`)) return false;
-    return !isPlaceholderUrl(tab.url) || tab.positionPinned || tab.manualTag || tab.treeColor || tab.tagEmoji || tab.ungroupedDividers ||
+    return !isPlaceholderUrl(tab.url) || tab.manualTag || tab.treeColor || tab.tagEmoji || tab.ungroupedDividers ||
       tab.collapsed || tab.parentTabId != null || tab.createdFrom || referenced.has(tab.tabId);
   });
 }
@@ -49,7 +49,7 @@ export function bindVirtualTrees(tabs: AppState['tabs'], pending: UngroupedRecov
 
 /** Preserve unmatched records; URL matches are one-to-one and scoped to a verified window. */
 export function restoreUngroupedTabs(
-  state: AppState, liveTabs: chrome.tabs.Tab[], sameBrowserSession: boolean, extensionId?: string
+  state: AppState, liveTabs: chrome.tabs.Tab[], sameBrowserSession: boolean, extensionId?: string, windowMap = new Map<number, number>()
 ): Map<number, TabNode> {
   const pendingById = new Map((state.ungroupedRecoveryTabs ?? []).map(tab => [tab.tabId, tab]));
   // Older builds also listed unresolved native group members as loose.
@@ -79,7 +79,6 @@ export function restoreUngroupedTabs(
 
   const oldWindows = [...new Set(saved.map(tab => tab.windowId))];
   const newWindows = [...new Set(liveTabs.map(tab => tab.windowId))];
-  const windowMap = new Map<number, number>();
   const allSaved = [...Object.values(state.tabs), ...state.workspaces.flatMap(ws => ws.recoveryTabs ?? []), ...saved];
   // A restored workspace supplies stronger ownership evidence than an identical URL.
   const anchors = new Map<number, Set<number>>();

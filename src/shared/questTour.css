@@ -44,7 +44,7 @@ body.driver-active .driver-active-element {
   scroll-margin-block: 48px 8px;
 }
 body.driver-active .driver-active-element:is(.tab-row,.popover-item,.ws-seg-btn) { outline-offset: -2px; }
-body.driver-active :is(.icon-btn, .popover-item).driver-active-element {
+body.driver-active :is(.icon-btn, .sp-footer-btn, .popover-item).driver-active-element {
   color: var(--accent-system);
   background-color: color-mix(in srgb, var(--accent-system) 12%, var(--bg-surface));
 }

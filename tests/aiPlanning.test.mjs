@@ -26,11 +26,11 @@ test('excluded domains include subdomains but not similar names or unrelated des
     [{ windowId: 1 }]);
 });
 
-test('whole protected subtrees stay out of the request and never become movable roots', () => {
+test('manual subtrees stay in the request and can become movable roots', () => {
   const nodes = [tab(1), tab(2,{ parentTabId: 1, url: 'https://hidden.test' }), tab(3),
-    tab(4, { parentTabId: 3, positionPinned: true }), tab(5), tab(6,{ parentTabId: 5 })];
+    tab(4, { parentTabId: 3 }), tab(5), tab(6,{ parentTabId: 5 })];
   const state = { tabs: Object.fromEntries(nodes.map(n => [n.tabId,n])), settings };
-  assert.deepEqual(aiRoots(state, nodes).map(s => [s.node.tabId, ...s.descendants.map(n => n.tabId)]), [[5,6]]);
+  assert.deepEqual(aiRoots(state, nodes).map(s => [s.node.tabId, ...s.descendants.map(n => n.tabId)]), [[3,4],[5,6]]);
 });
 
 test('unknown ids, duplicate assignments, invalid actions and parent cycles are discarded', () => {
@@ -69,9 +69,8 @@ test('preview and execution retain manual dividers, unselected slots and existin
 test('loose sections can be replaced, renamed, protected and then moved without losing manual dividers', async () => {
   const tabs = [1,2,3,4,5].map(id => tab(id, { workspaceId: null }));
   const state = { tabs: Object.fromEntries(tabs.map(t => [t.tabId,t])), settings };
-  const [a,b,c,pinned,d] = tabs;
-  pinned.positionPinned = true;
-  pinned.order = 4.5;
+  const [a,b,c,_formerlyPinned,d] = tabs;
+  _formerlyPinned.order = 4.5;
   let id = 0;
   const apply = sections => {
     const layout = ungroupedLayout(tabs);
@@ -81,13 +80,13 @@ test('loose sections can be replaced, renamed, protected and then moved without 
   };
   const first = apply([{ title: 'Topic', tabIds: [2,1] }, { title: 'Read', tabIds: [3,5] }]);
   assert.deepEqual(first.dividers.map(d => d.label), ['Topic','Read','Read']);
-  assert.deepEqual(aiRoots(state,tabs).map(r => r.node.tabId), [2,1,3,5]);
+  assert.deepEqual(aiRoots(state,tabs).map(r => r.node.tabId), [2,1,3,4,5]);
   await editUngroupedDividers(state, { type: 'UPDATE_DIVIDER', windowId: 1, workspaceId: null,
     dividerId: first.dividers[1].id, label: 'Manual' });
-  assert.deepEqual(aiRoots(state,tabs,ungroupedLayout(tabs)).map(r => r.node.tabId), [2,1,3,5]);
+  assert.deepEqual(aiRoots(state,tabs,ungroupedLayout(tabs)).map(r => r.node.tabId), [2,1,3,4,5]);
   const second = apply([{ title: 'Updated', tabIds: [3,1,2,5], parents: { 2: 1, 3: 1, 5: 1 } }]);
   assert.deepEqual(second.dividers.map(d => d.label), ['Updated','Manual','Updated']);
-  assert.equal(pinned.order, 4.5);
+  assert.equal(_formerlyPinned.order, 4.5);
   assert.equal(b.parentTabId, a.tabId);
   assert.equal(b.ungroupedDividers, undefined);
   assert.equal(c.parentTabId, null);

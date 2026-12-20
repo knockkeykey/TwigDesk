@@ -1,12 +1,13 @@
+import { revealDefaultTree, workspaceForEdit } from '../shared/defaultWorkspace';
 import { setAllWorkspacesCollapsed, setUngroupedCollapsed, syncWorkspaceExpansion } from '../shared/workspaceExpansion';
+import { revealTabInTree, setTabExpansionOrder, syncTreeExpansion } from '../shared/treeExpansion';
 import { updateWorkspace } from '../shared/workspaceTodos';
 import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
-import { collectSubtreeIds, newSiblingOrder, placeNewSibling, removeTabFromTree } from '../shared/tree';
+import { collectSubtreeIds, newSiblingOrder, placeNewSibling, placeNewWorkspaceTab, removeTabFromTree } from '../shared/tree';
 import { planSmartOrganize } from '../shared/smartOrganize';
 import { replaceTreeSlot, replaceWithVirtualTab } from '../shared/virtualTabs';
 import { applyHistoryEntry, createHistoryEntry, HISTORY_LABELS, historyStatus, recordHistory, type HistoryData } from '../shared/history';
-import { pinnedLayoutChanged, tabProtectionError, TAB_PINNED_ERROR } from '../shared/tabProtection';
 import { normalizeTagEmojiId, pushRecentTagEmoji } from '../shared/tagEmojis';
 import type { MockRuntimeBridge } from '../shared/runtime';
 import type {
@@ -51,6 +52,7 @@ export function createDemoRuntime(initialState: AppState,
   let state = cloneState(initialState);
   const demoWindows = () => state.windows?.length ? state.windows.map(w => w.windowId) : [1];
   syncWorkspaceExpansion(state, undefined, demoWindows());
+  syncTreeExpansion(state);
   assignTreeColors(state);
   const listeners = new Set<(event: BroadcastEvent) => void>();
   let nextTabId = 9000;
@@ -65,6 +67,7 @@ export function createDemoRuntime(initialState: AppState,
 
   const emitState = () => {
     syncWorkspaceExpansion(state, undefined, demoWindows());
+    syncTreeExpansion(state);
     assignTreeColors(state);
     state.history = historyStatus(history);
     emit({ type: 'STATE_UPDATED', state: cloneState(state) });
@@ -87,8 +90,6 @@ export function createDemoRuntime(initialState: AppState,
   }, 1000);
 
   const executeMessage = async <T = { ok: boolean }>(msg: RuntimeMessage): Promise<T> => {
-    const protectionError = tabProtectionError(state, msg);
-    if (protectionError) return { ok: false, error: protectionError } as T;
     if (isUngroupedDividerAction(msg)) {
       const result = await editUngroupedDividers(state, msg, () => 'div_' + Date.now().toString(36),
         tabId => executeMessage<{ ok: boolean }>({
@@ -111,7 +112,6 @@ export function createDemoRuntime(initialState: AppState,
         if (!entry) return { ok: false } as T;
         const preview = cloneState(state);
         applyHistoryEntry(preview, entry, direction);
-        if (pinnedLayoutChanged(state, preview)) return { ok: false, error: TAB_PINNED_ERROR } as T;
         history[direction].pop();
         const before = cloneState(state);
         const skipped = applyHistoryEntry(state, entry, direction);
@@ -132,9 +132,10 @@ export function createDemoRuntime(initialState: AppState,
         return { ok: true, state: cloneState(state) } as unknown as T;
 
       case 'UPDATE_WORKSPACE': {
-        const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
+        const ws = workspaceForEdit(state, msg.workspaceId);
         if (ws) {
           const error = updateWorkspace(ws, msg);
+          if (!error && msg.patch.collapsed !== undefined && ws.id.startsWith("ungrouped:")) setUngroupedCollapsed(state, ws.windowId!, msg.patch.collapsed);
           if (error) return { ok: false, error } as T;
           emitState();
         }
@@ -245,18 +246,11 @@ export function createDemoRuntime(initialState: AppState,
         return { ok: failedCount === 0, updatedCount, failedCount } as T;
       }
 
-      case 'SET_TAB_POSITION_PINNED': {
-        const tab = state.tabs[msg.tabId];
-        if (!tab || typeof msg.pinned !== 'boolean') return { ok: false } as T;
-        tab.positionPinned = msg.pinned;
-        emitState();
-        return { ok: true } as T;
-      }
-
       case 'TOGGLE_TAB_COLLAPSE': {
         const tab = state.tabs[msg.tabId];
         if (tab) {
           tab.collapsed = !tab.collapsed;
+          setTabExpansionOrder(state, tab);
           emitState();
         }
         return { ok: true } as T;
@@ -319,11 +313,11 @@ export function createDemoRuntime(initialState: AppState,
         for (const t of Object.values(state.tabs)) {
           if (t.tabId !== id) t.active = false;
         }
+        placeNewWorkspaceTab(state.tabs, ws, state.tabs[id], state.settings.newWorkspaceTabFirst !== false);
         if (ws) {
-          ws.rootOrder.push({ kind: 'tab', tabId: id });
           ws.collapsed = false;
         } else {
-          setUngroupedCollapsed(state, state.tabs[id].windowId, false);
+          revealDefaultTree(state, state.tabs[id].windowId);
         }
         emitState();
         return { ok: true, tabId: id } as T;
@@ -357,7 +351,10 @@ export function createDemoRuntime(initialState: AppState,
           openedExternally: false,
         };
         if (sibling) placeNewSibling(state, state.tabs[id], parent.tabId);
-        else state.tabs[id].order = newSiblingOrder(state.tabs, state.tabs[id], state.settings.newChildFirst !== false);
+        else {
+          state.tabs[id].order = newSiblingOrder(state.tabs, state.tabs[id], state.settings.newChildFirst !== false);
+          revealTabInTree(state, id);
+        }
         for (const t of Object.values(state.tabs)) {
           if (t.tabId !== id) t.active = false;
         }
@@ -371,7 +368,6 @@ export function createDemoRuntime(initialState: AppState,
         const id = nextTabId++;
         state.tabs[id] = {
           ...src,
-          positionPinned: false,
           tabId: id,
           active: true,
         };
@@ -425,6 +421,8 @@ export function createDemoRuntime(initialState: AppState,
             (e) => !(e.kind === 'tab' && e.tabId === tab.tabId)
           );
         }
+        const prevWorkspaceId = tab.workspaceId;
+        const prevParentTabId = tab.parentTabId;
         tab.workspaceId = msg.targetWorkspaceId;
         tab.parentTabId = msg.targetParentTabId;
         const targetWindowId = state.workspaces.find((ws) => ws.id === msg.targetWorkspaceId)?.windowId ?? msg.targetWindowId ?? tab.windowId;
@@ -438,6 +436,11 @@ export function createDemoRuntime(initialState: AppState,
             newWs.rootOrder.push({ kind: 'tab', tabId: tab.tabId });
           }
         }
+        if (msg.targetParentTabId !== null) {
+          revealTabInTree(state, tab.tabId);
+        } else if (!tab.collapsed && (prevWorkspaceId !== msg.targetWorkspaceId || prevParentTabId !== null)) {
+          setTabExpansionOrder(state, tab);
+        }
         emitState();
         return { ok: true } as T;
       }
@@ -450,7 +453,7 @@ export function createDemoRuntime(initialState: AppState,
       }
 
       case 'ADD_TODO': {
-        const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
+        const ws = workspaceForEdit(state, msg.workspaceId);
         if (ws) {
           ws.todosEnabled = true;
           ws.todos.unshift({
@@ -467,7 +470,7 @@ export function createDemoRuntime(initialState: AppState,
       }
 
       case 'UPDATE_TODO': {
-        const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
+        const ws = workspaceForEdit(state, msg.workspaceId);
         const todo = ws?.todos.find((t) => t.id === msg.todoId);
         if (todo) {
           const { dueAt, ...restPatch } = msg.patch;
@@ -488,7 +491,7 @@ export function createDemoRuntime(initialState: AppState,
       }
 
       case 'DELETE_TODO': {
-        const ws = state.workspaces.find((w) => w.id === msg.workspaceId);
+        const ws = workspaceForEdit(state, msg.workspaceId);
         if (ws) {
           ws.todos = ws.todos.filter((t) => t.id !== msg.todoId);
           emitState();
@@ -670,9 +673,19 @@ export function createDemoRuntime(initialState: AppState,
       case 'LOCATE_ACTIVE_TAB': {
         const active = Object.values(state.tabs).find((t) => t.active) ?? Object.values(state.tabs)[0];
         if (active) {
+          const treeRevealed = revealTabInTree(state, active.tabId);
           if (!active.workspaceId) {
             setUngroupedCollapsed(state, active.windowId, false);
             emitState();
+          } else {
+            const ws = state.workspaces.find((w) => w.id === active.workspaceId);
+            if (ws && ws.collapsed) {
+              ws.collapsed = false;
+              ws.activeTab = 'tree';
+              emitState();
+            } else if (treeRevealed) {
+              emitState();
+            }
           }
           return {
             ok: true,

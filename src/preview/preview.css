@@ -60,22 +60,14 @@ html { -webkit-text-size-adjust: 100%; }
 .preview-panel { max-width: 430px; margin: 0 auto; box-shadow: var(--shadow-sm); }
 .preview-options { overflow: auto; }
 .preview-return { margin: 6px auto 0; color: var(--accent-system); width: auto; font-weight: 500; }
-.preview-options .opt-shell { min-height: auto; padding-top: 4px; }
-.preview-options .opt-nav-list { flex-wrap: wrap; }
-
-.preview-options .opt-tabs { flex-wrap: wrap; gap: 14px; }
+.preview-options .opt-shell { min-height: auto; }
+.preview-options .opt-sidebar { height: calc(100dvh - 96px); }
 @media (max-width: 760px) {
-  .preview-options .opt-nav-list { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .preview-options .opt-nav-item { font-size: 12px; padding: 9px 4px; justify-content: center; gap: 4px; }
-  .preview-options .opt-nav-label { flex: none; }
-  .preview-options .opt-nav-badge { display: none; }
+  .preview-options .opt-sidebar { height: 100dvh; }
 }
-@media (max-width: 374px) {
-  .preview-options .opt-nav-list { grid-template-columns: 1fr 1fr; }
-  .preview-options .opt-tabs { gap: 10px; }
-  .preview-options .opt-tabs button { font-size: 12px; gap: 4px; }
-}
-.preview-options .opt-demo-link, .preview-options #backup { display: none; }
+.preview-options .opt-sidebar-footer,
+.preview-options .opt-demo-link,
+.preview-options #backup { display: none; }
 .preview-options .ai-key-controls, .preview-options .opt-row:has(.ai-key-controls) .opt-row-desc { display: none; }
 .preview-options .opt-row:has(.ai-key-controls)::after { content: "本地模拟，无需密钥"; color: var(--text-secondary); }
 .preview-notice {

@@ -23,7 +23,10 @@ export function environmentInfo() {
   const browser = /(?:Edg|Chrome|Firefox)\/[\d.]+/g;
   const platform = /Windows|Mac OS|Linux|Android|CrOS/.exec(navigator.userAgent)?.[0] || '其他';
   const name = navigator.userAgent.match(browser)?.at(-1)?.replace('Edg/', 'Edge/') ?? 'Chromium';
-  return 'TwigDesk ' + chrome.runtime.getManifest().version + ' · ' + name + ' · ' + platform;
+  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest
+    ? chrome.runtime.getManifest().version
+    : 'dev';
+  return 'TwigDesk ' + version + ' · ' + name + ' · ' + platform;
 }
 
 export function logDetail(row: LogRow) {
@@ -98,7 +101,6 @@ function triage(row: LogRow) {
   if (row.phase === '核对预览') return '请检查预览后页面、分组或固定状态是否发生变化。';
   if (row.phase === '保存' && row.action.startsWith('AI 标题')) return '请先检查标题缓存和存储空间，再重试保存。';
   if (row.phase === '保存') return '请核对写入阶段、关窗记录和后续保存结果。重启后保存成功不能证明上次修改已写入。';
-  if (row.reason === '固定标签保护') return '请检查标签或其子树是否有固定项。';
   if (row.action === '同步并恢复布局' || row.action === '分组匹配') return '请核对候选工作区、网址匹配数量和后续启动恢复记录。';
   if (row.reason === '存储空间不足') return '请核对写入目标和重试结果，避免清空原始数据。';
   return undefined;

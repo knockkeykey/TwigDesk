@@ -7,7 +7,7 @@ import { clickElement, launchExtension, reloadExtension, until } from './helpers
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'twigdesk-quests-'));
-const launch = () => launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--window-size=1440,950', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']);
+const launch = () => launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--no-proxy-server', '--window-size=1440,950', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']);
 let browser = await launch();
 const questUrl = new URL('options.html#quests', browser.worker.url).href;
 const questTabs = async () => (await browser.targets()).filter(t => t.type === 'page' && t.url === questUrl);
@@ -33,10 +33,14 @@ try {
   assert.equal((await questTabs()).length, 1);
   assert.ok(await page.run(async () => (await chrome.tabs.getCurrent()).active));
   console.log('Verified one active quest page on first installation');
-  await click('#opt-tab-settings');
-  await wait(page, '#opt-tab-settings[aria-selected=true]');
-  await page.run(() => document.querySelector('#opt-tab-settings').focus());
-  await page.cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowRight', windowsVirtualKeyCode:39});
+  await click('#opt-tab-general');
+  await wait(page, '#opt-tab-general[aria-selected=true]');
+  await page.run(() => document.querySelector('#opt-tab-general').focus());
+  await page.cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowDown', windowsVirtualKeyCode:40});
+  await wait(page, '#opt-tab-appearance[aria-selected=true]:focus');
+  await click('#opt-tab-backup');
+  await page.run(() => document.querySelector('#opt-tab-backup').focus());
+  await page.cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowDown', windowsVirtualKeyCode:40});
   await wait(page, '#opt-tab-quests[aria-selected=true]:focus');
   await progress(0);
   // Capture the exact clipboard payload without touching the user's clipboard.
@@ -355,6 +359,9 @@ try {
   await wait(page, '.quest-return svg[fill="#ffce44"]');
   await click('.quest-return a');
   await progress(17);
+  await until(() => panel.run(() => !document.querySelector('.sp-quests') &&
+    !!document.querySelector('.sp-feedback') && !!document.querySelector('.sp-settings')),
+    'quest shortcut auto-hides after all quests complete', 6000);
   await page.cdp('Page.reload');
   await until(() => page.run(() => document.readyState === 'complete' && document.querySelectorAll('.quest-done').length === 17).catch(() => false), 'saved stars');
   assert.equal(await page.run(() => document.querySelector('.quest-summary h2').textContent), '全星通关！');
@@ -375,7 +382,7 @@ try {
   await until(async () => (await questTabs()).length === 0, 'dismiss quest tab');
   const checkNoReopen = async () => {
     const settings = await browser.page('options.html');
-    await wait(settings, '#opt-tab-settings[aria-selected=true]');
+    await wait(settings, '#opt-tab-general[aria-selected=true]');
     await wait(settings, '#general');
     assert.equal((await questTabs()).length, 0);
   };

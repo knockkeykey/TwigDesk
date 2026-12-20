@@ -1,3 +1,4 @@
+import { workspaceForEdit } from './defaultWorkspace';
 import type { AppState, RuntimeMessage, StashedImage } from './types';
 
 interface ImageRecord { id: string; blob: Blob; pendingUntil: number }
@@ -112,7 +113,7 @@ export async function pruneImageBlobs(...roots: unknown[]): Promise<void> {
 
 type StashMessage = Extract<RuntimeMessage, { type: 'ADD_STASH_IMAGES' | 'DELETE_STASH_IMAGE' }>;
 export async function updateImageStash(state: AppState, msg: StashMessage, persist: () => Promise<void>) {
-  const workspace = state.workspaces.find(ws => ws.id === msg.workspaceId);
+  const workspace = workspaceForEdit(state, msg.workspaceId);
   if (!workspace) return { ok: false, error: '工作区已不存在，图片未保存' };
   const previous = workspace.stashedImages;
   const previousEnabled = workspace.todosEnabled;
