@@ -116,7 +116,8 @@ function setup({ cold = false, tabs, session = {}, beforeGet } = {}) {
   };
   const topTarget = (windowId = 1) => recent(windowId)?.[0];
   const back = (windowId = 1, tabId) => h.message({ type: 'RETURN_TO_RECENT_TAB', windowId, tabId });
-  return { h, live, calls, saved, listeners, create, activate, update, recent, topTarget, back,
+  const moved = (tabId, toIndex) => listeners.onMoved(tabId, { toIndex });
+  return { h, live, calls, saved, listeners, create, activate, update, moved, recent, topTarget, back,
     failActivation(value) { failActivate = value; }, failClose(value) { failRemove = value; } };
 }
 
@@ -434,4 +435,53 @@ test('external placement respects native sources, window boundaries and manual n
     await s.update(3, { url: 'https://another.test/' });
     assert.equal(s.h.state.tabs[3].parentTabId, expected, JSON.stringify(patch));
   }
+});
+
+test('navigating a populated parent to the new-tab page keeps its subtree slot', async () => {
+  const s = setup();
+  const parentOrder = s.h.state.tabs[1].order;
+  s.h.state.tabs[2].parentTabId = 1;
+  s.h.state.tabs[2].order = parentOrder + 1;
+
+  await s.update(1, { url: 'chrome://newtab/', title: '新标签页' });
+  await s.moved(1, 99);
+
+  assert.equal(s.h.state.tabs[1].url, 'chrome://newtab/');
+  assert.equal(s.h.state.tabs[1].order, parentOrder,
+    'the navigation move must not replace the saved tree order');
+  assert.equal(s.h.state.tabs[2].parentTabId, 1,
+    'children stay attached to the navigated parent');
+  assert.equal(s.h.state.tabs[2].order, parentOrder + 1,
+    'child order is unchanged');
+
+  await s.moved(1, 100);
+  assert.equal(s.h.state.tabs[1].order, parentOrder,
+    'a repeated Ego native move still cannot replace the tree order');
+
+  await s.update(1, { url: 'https://example.test/restored' });
+  await s.moved(1, 100);
+  assert.equal(s.h.state.tabs[1].order, 100,
+    'a real-content tab can still receive a genuine native move');
+});
+
+test('group removal emitted before the URL update cannot promote a new-tab subtree', async () => {
+  const s = setup();
+  const parentOrder = s.h.state.tabs[1].order;
+  s.h.state.tabs[2].parentTabId = 1;
+  s.h.state.tabs[2].workspaceId = 'workspace-1';
+  s.h.state.tabs[1].workspaceId = 'workspace-1';
+  s.h.state.tabs[1].order = parentOrder;
+  s.h.state.tabs[2].order = parentOrder + 1;
+
+  // Ego Lite may send the group removal while the old page is still loading.
+  await s.update(1, { groupId: -1, status: 'loading' });
+  await s.update(1, { url: 'chrome://newtab/', title: '新标签页', status: 'loading' });
+  await s.moved(1, 99);
+
+  assert.equal(s.h.state.tabs[1].workspaceId, 'workspace-1');
+  assert.equal(s.h.state.tabs[1].parentTabId, null);
+  assert.equal(s.h.state.tabs[1].order, parentOrder);
+  assert.equal(s.h.state.tabs[2].parentTabId, 1);
+  assert.equal(s.h.state.tabs[2].workspaceId, 'workspace-1');
+  assert.equal(s.h.state.tabs[2].order, parentOrder + 1);
 });

@@ -1319,6 +1319,39 @@ test('startup keeps both copies when the same URL was saved in a workspace and u
   assert.equal(env.h.state.workspaces[0].recoveryTabs, undefined);
 });
 
+test('Ego Home title and completion events cannot replace a live tree with another window’s pending new tab', async () => {
+  const saved = looseFixture();
+  const home = 'chrome://newtab/';
+  saved.tabs[1].order = 0.5;
+  saved.tabs[1].collapsed = false;
+  saved.tabs[4] = { ...saved.tabs[3], tabId: 4, url: 'https://second-child.test/', order: 0.5 };
+  saved.ungroupedRecoveryTabs = [home, 'https://back.test/'].map((url, i) => ({
+    ...saved.tabs[2], url, tabId: -10 - i, windowId: 99, restoreOnStartup: false,
+  }));
+  const tabs = [2, 3, 4, 1].map((id, index) => live(id, saved.tabs[id].url, index, -1, 1));
+  const env = setup({ saved, tabs, windows: [{ id: 1, type: 'normal' }], session: { tabspace_layout_session: true } });
+  await env.h.initialize();
+  const parent = tabs.at(-1);
+  const pending = copy(env.h.state.ungroupedRecoveryTabs);
+  assert.equal(pending.length, 2);
+  const check = state => {
+    assert.equal(state.tabs[1].order, 0.5);
+    assert.equal(state.tabs[1].tagEmoji, 'pushpin');
+    assert.deepEqual([3, 4].map(id => [state.tabs[id].parentTabId, state.tabs[id].order]), [[1, 1], [1, 0.5]]);
+    assert.deepEqual(copy(state.ungroupedRecoveryTabs), pending);
+  };
+  for (const change of [{ status: 'loading', url: home }, { title: 'chrome://newtab/' },
+    { title: '新标签页' }, { status: 'complete' }, { url: 'https://back.test/', status: 'loading' }]) {
+    Object.assign(parent, change);
+    await env.listeners.tabUpdated(1, change, copy(parent));
+    assert.equal(env.h.state.tabs[1].url, parent.url);
+    check(env.h.state);
+    await env.flush();
+    assert.equal(env.storage.tabspace_state_v1.tabs[1].url, parent.url);
+    check(env.storage.tabspace_state_v1);
+  }
+});
+
 test('late native ungrouped restore including blank URL and late parent keeps saved metadata', async () => {
   const saved = looseFixture();
   const env = setup({ saved, tabs: [live(13, saved.tabs[3].url, 1, -1)] });

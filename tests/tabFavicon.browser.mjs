@@ -30,6 +30,29 @@ try {
   const panel = await browser.page('sidepanel.html');
   const { run, cdp } = panel;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 2, mobile: false });
+
+  // A typed navigation keeps the new tab in history so Back returns to the same row.
+  const newTabUrl = 'chrome://newtab/';
+  const { targetId } = await browser.cdp('Target.createTarget', { url: newTabUrl });
+  const page = await browser.attach(targetId);
+  await until(() => page.run(() => location.protocol === 'chrome:' && document.readyState === 'complete')
+    .catch(() => false), 'new tab');
+  const siteUrl = origin + '/blue';
+  await page.cdp('Page.navigate', { url: siteUrl, transitionType: 'typed' });
+  const id = await until(() => run(async (url, src) => {
+    const [tab] = await chrome.tabs.query({ url });
+    const icon = document.querySelector(`#tab-row-${tab?.id} .tab-favicon`);
+    return icon?.src === src && icon.naturalWidth && tab.id;
+  }, siteUrl, siteUrl + '.svg'), 'site icon before Back');
+  await run(id => chrome.tabs.goBack(id), id);
+  await until(() => run(async (id, url) => {
+    const node = (await chrome.runtime.sendMessage({ type: 'GET_STATE' })).state.tabs[id];
+    return node?.url === url && node.status === 'complete' && !node.favIconUrl;
+  }, id, newTabUrl), 'site icon cleared after Back');
+  await until(() => run(id => !!document.querySelector(`#tab-row-${id} .tab-favicon-fallback svg`), id),
+    'restored new tab globe');
+  await run(id => chrome.tabs.remove(id), id);
+
   const ids = {};
   for (const name of Object.keys(colors)) {
     const url = origin + '/' + name;
@@ -93,8 +116,9 @@ try {
   await snapshot('hover');
   await clickElement(panel, '[data-toolbar-key="recent"]', { button: 'right' });
   await until(async () => (await stats('.sp-recent-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'recent');
+  await clickElement(panel, '[data-toolbar-key="recent"]');
   await clickElement(panel, '[aria-label="智能整理未分组标签"]');
-  await clickElement(panel, '.ws-organize-item .popover-item');
+  await clickElement(panel, '.ws-organize-menu > button.popover-item');
   await until(async () => (await stats('.smart-preview-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'organize');
   // Force the direct image to fail on remount. The discarded page must stay asleep.
   assert.equal((await stats(icon('white'))).src, origin + '/white.svg');
@@ -111,7 +135,7 @@ try {
     .catch(() => false), 'globe fallback');
   assert.equal(await run(async id => (await chrome.tabs.get(id)).discarded, ids.white), true);
   assert.equal(pageLoads, before);
-  console.log('PASS native discard, light/dark, color preservation, hover, details, recent, organize, Chrome cache, globe, no page wake');
+  console.log('PASS Back to new tab, native discard, light/dark, color preservation, hover, details, recent, organize, Chrome cache, globe, no page wake');
 } catch (error) {
   if (browser) {
     const panel = await browser.page('sidepanel.html');

@@ -10,7 +10,17 @@ export async function addVirtualTab(target: WorkspaceTarget, onError: (text: str
   try {
     const result = await sendMessage<Result>({ type: 'CREATE_VIRTUAL_TAB', ...target, placement, title: '' });
     if (!result?.ok) return onError(result?.error || '虚拟标签页创建失败');
-    requestAnimationFrame(() => document.getElementById('tab-row-' + result.tabId)?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => {
+      const row = document.getElementById('tab-row-' + result.tabId);
+      if (!row) return;
+      // Keep a newly inserted virtual child in the same local context. The
+      // second nearest scroll is minimal and leaves the parent visible when
+      // the two rows fit together.
+      const parentBranch = row.closest('.tree-children')?.parentElement;
+      const parentRow = parentBranch?.querySelector<HTMLElement>(':scope > .tab-row');
+      parentRow?.scrollIntoView({ block: 'nearest' });
+      row.scrollIntoView({ block: 'nearest' });
+    });
   } catch { onError('虚拟标签页创建失败，请重试'); }
 }
 

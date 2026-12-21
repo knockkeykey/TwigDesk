@@ -41,6 +41,9 @@ import { TreeChildrenPanel, followTreeToggle } from './TreeChildrenPanel';
 const DEFAULT_INDENT_STEP = 10;
 const MAX_TREE_INDENT = 40;
 const TREE_TOGGLE_CENTER = 13.5;
+// The workspace body clips horizontal overflow. Keep root origin rails inside
+// the tree's left padding instead of placing them outside the clipped box.
+const ROOT_ORIGIN_RAIL_X = 2.5;
 
 const TabAudioWaveBg: React.FC<{ active: boolean }> = ({ active }) => {
   const presence = usePresence(active, 360);
@@ -326,7 +329,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
         const isRoot = rowLeft < 1;
         const onRail = !isRoot;
         const parentLeft = sourceRow.closest('.tree-children')?.parentElement?.getBoundingClientRect().left;
-        const baseX = isRoot ? -5 : Math.round(((parentLeft ?? a.left) - bounds.left + TREE_TOGGLE_CENTER) * 2) / 2;
+        const baseX = isRoot ? ROOT_ORIGIN_RAIL_X : Math.round(((parentLeft ?? a.left) - bounds.left + TREE_TOGGLE_CENTER) * 2) / 2;
         const sourceY = a.top - bounds.top + a.height / 2;
         const targetY = b.top - bounds.top + b.height / 2;
         let entry = grouped.get(source.tabId);

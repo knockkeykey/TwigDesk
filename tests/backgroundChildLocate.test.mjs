@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 
 const scrollBundle = await build({
   stdin: {
-    contents: `export { computeGentleLocateScroll } from './sidepanel/locateScroll';`,
+    contents: `export { computeContextualLocateScroll, computeGentleLocateScroll } from './sidepanel/locateScroll';`,
     resolveDir: fileURLToPath(new URL('../src/', import.meta.url)),
     loader: 'ts',
   },
@@ -17,9 +17,48 @@ const scrollBundle = await build({
   format: 'esm',
 });
 
-const { computeGentleLocateScroll } = await import(
+const { computeContextualLocateScroll, computeGentleLocateScroll } = await import(
   `data:text/javascript;base64,${Buffer.from(scrollBundle.outputFiles[0].text).toString('base64')}`
 );
+
+test('computeContextualLocateScroll keeps a parent and child together with minimal movement', () => {
+  const plan = computeContextualLocateScroll({
+    containerTop: 100,
+    containerBottom: 500,
+    containerClientHeight: 400,
+    containerScrollHeight: 1400,
+    containerScrollTop: 260,
+    headerBottom: 140,
+    headerHeight: 40,
+    parentTop: 460,
+    parentBottom: 496,
+    rowTop: 502,
+    rowBottom: 538,
+    rowHeight: 36,
+  });
+  assert.equal(plan.shouldScroll, true);
+  assert.equal(plan.targetScrollTop, 298, 'should move only enough to reveal the child while keeping the parent visible');
+});
+
+test('computeContextualLocateScroll prioritizes the child when parent and child cannot fit', () => {
+  const plan = computeContextualLocateScroll({
+    containerTop: 100,
+    containerBottom: 220,
+    containerClientHeight: 120,
+    containerScrollHeight: 1400,
+    containerScrollTop: 260,
+    headerBottom: 100,
+    headerHeight: 0,
+    parentTop: 80,
+    parentBottom: 116,
+    rowTop: 230,
+    rowBottom: 266,
+    rowHeight: 36,
+  });
+  assert.equal(plan.shouldScroll, true);
+  const childTopAfterScroll = 230 + (260 - plan.targetScrollTop);
+  assert.ok(childTopAfterScroll >= 100 && childTopAfterScroll + 36 <= 220, 'child should remain fully visible');
+});
 
 const bgSource = await readFile(new URL('../src/background/index.ts', import.meta.url), 'utf8');
 const bgBundle = await build({

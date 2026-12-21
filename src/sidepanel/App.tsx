@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { prefersReducedMotion, triggerArrivalFlash, useFlipList, usePresence } from '../shared/motion';
-import { computeGentleLocateScroll } from './locateScroll';
+import { computeContextualLocateScroll, computeGentleLocateScroll } from './locateScroll';
 import { failureCode, logEvent } from '../shared/diagnostics';
 import { fetchAppState, isMockRuntimeActive, sendMessage, subscribeEvents } from '../shared/runtime';
 import { getEffectiveTag } from '../shared/tagEngine';
@@ -385,6 +385,46 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   useEffect(() => () => gentleLocateCleanupRef.current?.(), []);
 
+  const scrollLocatedTab = (tabId: number) => {
+    const el = document.getElementById(`tab-row-${tabId}`);
+    if (!el) return;
+    const container = contentRef.current;
+    if (!container) {
+      el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'nearest' });
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const rowRect = el.getBoundingClientRect();
+    const card = el.closest<HTMLElement>('.ws-card, .ungrouped-card');
+    const stickyHeader = card?.querySelector<HTMLElement>(
+      ':scope > .ws-header:not(.widget-header), :scope > .ungrouped-header'
+    );
+    const headerRect = stickyHeader?.getBoundingClientRect();
+    const parentBranch = el.closest<HTMLElement>('.tree-children')?.parentElement;
+    const parentRow = parentBranch?.querySelector<HTMLElement>(':scope > .tab-row');
+    const parentRect = parentRow?.getBoundingClientRect();
+    const plan = computeContextualLocateScroll({
+      containerTop: containerRect.top,
+      containerBottom: containerRect.bottom,
+      containerClientHeight: container.clientHeight,
+      containerScrollHeight: container.scrollHeight,
+      containerScrollTop: container.scrollTop,
+      headerBottom: headerRect ? headerRect.bottom : containerRect.top,
+      headerHeight: headerRect ? headerRect.height : 0,
+      rowTop: rowRect.top,
+      rowBottom: rowRect.bottom,
+      rowHeight: rowRect.height,
+      parentTop: parentRect?.top,
+      parentBottom: parentRect?.bottom,
+    });
+    if (!plan.shouldScroll) return;
+    container.scrollTo({
+      top: plan.targetScrollTop,
+      behavior: prefersReducedMotion() || document.visibilityState !== 'visible' ? 'instant' : 'smooth',
+    });
+  };
+
   const triggerLocateEffect = (
     tabId: number,
     workspaceId: string | null,
@@ -401,11 +441,11 @@ export const App: React.FC<SidePanelAppProps> = ({
       const anim = opening?.getAnimations()[0];
       if (anim && anim.playState === 'running') {
         void anim.finished.catch(() => {}).then(() => {
-          document.getElementById(`tab-row-${tabId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          scrollLocatedTab(tabId);
         });
         return;
       }
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollLocatedTab(tabId);
     }, 80);
 
     if (locateTimerRef.current) window.clearTimeout(locateTimerRef.current);

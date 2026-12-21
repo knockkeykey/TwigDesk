@@ -251,6 +251,19 @@ type PendingSiblingPlacement = {
   order: number;
 };
 const pendingSiblingPlacement = new Map<number, PendingSiblingPlacement>();
+// Navigating an existing tab to the browser's new-tab page can emit a native
+// move event as well. That event describes Chrome's temporary tab-strip
+// position, not a sidebar tree move. Keep the saved slot for that one event so
+// a populated parent does not drag its whole subtree to the end.
+type PendingPlaceholderNavigation = {
+  order: number;
+  workspaceId: string | null;
+  parentTabId: number | null;
+  windowId: number;
+  expiresAt: number;
+  deferUngroup?: boolean;
+};
+const pendingPlaceholderNavigation = new Map<number, PendingPlaceholderNavigation>();
 const explicitlyClosingTabs = new Set<number>();
 const dedupClosingTabs = new Set<number>();
 const dedupReturnWindows = new Set<number>();
@@ -1365,9 +1378,10 @@ function tabFromChrome(
   openedExternallyOverride?: boolean
 ): TabNode {
   const url = tab.url || tab.pendingUrl || prev?.url || '';
+  const previousPage = prev?.url === url ? prev : undefined;
   // Restored discarded tabs often expose only a hostname until activated.
   // Keep the last known page title while the URL is unchanged.
-  const title = (tab.discarded && prev?.url === url ? prev.title : undefined) ||
+  const title = (tab.discarded && previousPage?.title) ||
     tab.title || prev?.title || url || '新标签页';
   const wsFromGroup =
     tab.groupId !== undefined && tab.groupId !== TAB_GROUP_NONE
@@ -1377,7 +1391,7 @@ function tabFromChrome(
   const workspaceId =
     workspaceIdOverride !== undefined ? workspaceIdOverride : wsFromGroup ?? prev?.workspaceId ?? null;
 
-  const previousTag = prev?.url === url ? prev.autoTag : null;
+  const previousTag = previousPage?.autoTag ?? null;
   const autoTag = isTrackableUrl(url)
     ? evaluateTagRules(url, title, state.settings.tagRules,
         previousTag?.ruleId ? new Set([previousTag.ruleId]) : undefined)
@@ -1396,7 +1410,8 @@ function tabFromChrome(
     order: prev && Number.isFinite(prev.order) && prev.order >= 0 ? prev.order : tab.index,
     url,
     title,
-    favIconUrl: tab.favIconUrl || prev?.favIconUrl,
+    // Keep an icon through discard, but never carry it back to a blank tab.
+    favIconUrl: isPlaceholderUrl(url) ? undefined : tab.favIconUrl || previousPage?.favIconUrl,
     discarded: Boolean(tab.discarded),
     active: Boolean(tab.active),
     audible: Boolean(tab.audible),
@@ -2524,9 +2539,12 @@ async function tryRestorePendingTab(tab: chrome.tabs.Tab): Promise<boolean> {
   if ((tab.groupId === undefined || tab.groupId === TAB_GROUP_NONE) && tab.id !== undefined && url &&
     state.ungroupedRecoveryTabs?.some(saved => saved.url === url) &&
     (!previous || isPlaceholderUrl(previous.url))) {
-    delete state.tabs[tab.id];
-    try { await syncWithBrowser(true); }
-    catch (error) { if (previous) state.tabs[tab.id] = previous; throw error; }
+    // Home emits title/status updates after the URL changes. A shared new-tab
+    // URL does not identify a restored page. Only a provisional blank tab can
+    // yield its slot when the real URL arrives, never an existing tree.
+    if (previous && (isPlaceholderUrl(url) || previous.parentTabId !== null ||
+        Object.values(state.tabs).some(child => child.parentTabId === tab.id))) return false;
+    await syncWithBrowser(true);
     return Boolean(state.tabs[tab.id]);
   }
   if (tab.groupId !== undefined && tab.groupId !== TAB_GROUP_NONE && !findWorkspaceByChromeGroup(tab.groupId) &&
@@ -3391,6 +3409,51 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     return;
   }
   const urlChanged = Boolean(changeInfo.url && changeInfo.url !== prev?.url);
+  const nextUrl = tab.url || tab.pendingUrl || changeInfo.url || prev.url;
+
+  // Ego Lite can report the group change for a navigation before the URL
+  // update has finished. Capture the tree slot immediately, then let later
+  // group/attachment events reuse it instead of briefly turning the parent
+  // into an ungrouped root.
+  if (urlChanged && !isPlaceholderUrl(prev.url) && isPlaceholderUrl(nextUrl)) {
+    pendingPlaceholderNavigation.set(tabId, {
+      order: prev.order,
+      workspaceId: prev.workspaceId,
+      parentTabId: prev.parentTabId,
+      windowId: prev.windowId,
+      expiresAt: Date.now() + 5000,
+    });
+  }
+  let pendingPlaceholder = pendingPlaceholderNavigation.get(tabId);
+  // A navigation can expose groupId=-1 while the old URL is still loading.
+  // Keep the subtree intact for this short transition, then commit a genuine
+  // ungroup only if no placeholder navigation follows.
+  const hasChildren = Object.values(state.tabs).some(child => child.tabId !== tabId && child.parentTabId === tabId);
+  if (!urlChanged && 'groupId' in changeInfo && hasChildren &&
+      (tab.groupId === undefined || tab.groupId === TAB_GROUP_NONE) &&
+      (tab.status === 'loading' || changeInfo.status === 'loading') && prev.workspaceId !== null) {
+    pendingPlaceholder = {
+      order: prev.order,
+      workspaceId: prev.workspaceId,
+      parentTabId: prev.parentTabId,
+      windowId: prev.windowId,
+      expiresAt: Date.now() + 5000,
+      deferUngroup: true,
+    };
+    pendingPlaceholderNavigation.set(tabId, pendingPlaceholder);
+    setTimeout(() => {
+      const pending = pendingPlaceholderNavigation.get(tabId);
+      const current = state.tabs[tabId];
+      if (!pending || pending !== pendingPlaceholder || !pending.deferUngroup || !current ||
+          isPlaceholderUrl(current.url) || current.workspaceId !== pending.workspaceId) return;
+      pendingPlaceholderNavigation.delete(tabId);
+      updateNativeTabPlacement({ ...current, workspaceId: null, parentTabId: null });
+      persistAndBroadcast();
+    }, 5000);
+  }
+  const placeholderGuard = pendingPlaceholder && Date.now() <= pendingPlaceholder.expiresAt &&
+    (isPlaceholderUrl(nextUrl) || pendingPlaceholder.deferUngroup) &&
+    tab.windowId === pendingPlaceholder.windowId;
 
   // A loading placeholder can arrive before Chrome supplies the link's opener.
   // Resolve it once on navigation; later updates must respect manual tree moves.
@@ -3446,7 +3509,18 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     }
   }
 
+  // A placeholder navigation owns its saved tree location for the whole
+  // native event burst. This must run after group inference because a
+  // transient groupId=-1 update is the event that previously broke the tree.
+  if (placeholderGuard && pendingPlaceholder) {
+    workspaceId = pendingPlaceholder.workspaceId;
+    parentTabId = pendingPlaceholder.parentTabId;
+  }
+
   const next = tabFromChrome(tab, prev, workspaceId, parentTabId);
+  if (urlChanged && !isPlaceholderUrl(next.url)) {
+    pendingPlaceholderNavigation.delete(tabId);
+  }
   if (urlChanged) {
     const inherited = duplicatedInheritedTags.get(tabId);
     if (inherited && next.url === inherited.url) {
@@ -3507,6 +3581,7 @@ chrome.tabs.onRemoved.addListener(async (tabId, removeInfo) => {
     }
   }
   externalTabReturn.removed(tabId);
+  pendingPlaceholderNavigation.delete(tabId);
   cancelDomTagging(tabId);
   duplicatedInheritedTags.delete(tabId);
   const removed = state.tabs[tabId];
@@ -3553,6 +3628,34 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
 chrome.tabs.onMoved.addListener(async (tabId, { toIndex }) => {
   await ensureInitialized();
   if (historyReplaying || internalMovingTabs.has(tabId) || internalGroupingTabs.has(tabId)) return;
+  const pendingPlaceholder = pendingPlaceholderNavigation.get(tabId);
+  if (pendingPlaceholder) {
+    const node = state.tabs[tabId];
+    if (node && Date.now() <= pendingPlaceholder.expiresAt &&
+        (isPlaceholderUrl(node.url) || pendingPlaceholder.deferUngroup) &&
+        node.windowId === pendingPlaceholder.windowId &&
+        node.workspaceId === pendingPlaceholder.workspaceId &&
+        node.parentTabId === pendingPlaceholder.parentTabId) {
+      if (node.order !== pendingPlaceholder.order) {
+        node.order = pendingPlaceholder.order;
+        persistAndBroadcast();
+      }
+      return;
+    }
+    pendingPlaceholderNavigation.delete(tabId);
+  }
+  // Ego Lite may emit more than one native move for the same navigation. Even
+  // after the short marker expires, a populated new-tab parent still has no
+  // meaningful native position to copy back into the tree. Keep its saved
+  // order until it navigates to real content again.
+  const placeholderNode = state.tabs[tabId];
+  if (placeholderNode && isPlaceholderUrl(placeholderNode.url) &&
+      Object.values(state.tabs).some(child => child.tabId !== tabId &&
+        child.parentTabId === tabId && child.workspaceId === placeholderNode.workspaceId &&
+        child.windowId === placeholderNode.windowId)) {
+    pendingPlaceholderNavigation.delete(tabId);
+    return;
+  }
   const pendingSibling = pendingSiblingPlacement.get(tabId);
   if (pendingSibling) {
     const node = state.tabs[tabId];
@@ -3597,6 +3700,16 @@ chrome.tabs.onAttached.addListener(async (tabId, { newWindowId }) => {
   if (target) {
     target.windowId = newWindowId;
     for (const tab of getWorkspaceTabs(target.id)) if (tab.virtual) tab.windowId = newWindowId;
+  }
+  const pendingPlaceholder = pendingPlaceholderNavigation.get(tabId);
+  if (pendingPlaceholder && Date.now() <= pendingPlaceholder.expiresAt &&
+      isPlaceholderUrl(live.url || live.pendingUrl || '') && live.windowId === pendingPlaceholder.windowId) {
+    updateNativeTabPlacement({
+      ...tabFromChrome(live, node, pendingPlaceholder.workspaceId, pendingPlaceholder.parentTabId, false),
+      order: pendingPlaceholder.order,
+    });
+    persistAndBroadcast();
+    return;
   }
   const parent = node?.parentTabId == null ? undefined : state.tabs[node.parentTabId];
   // A native group move can report children before other tabs in that group.

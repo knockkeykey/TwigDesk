@@ -206,6 +206,36 @@ try {
     true,
     'located child tab row must be mounted and visible'
   );
+  const readParentChildViewport = ({ parentId, childId }) => {
+    const content = document.querySelector('.sp-content');
+    const parent = document.getElementById('tab-row-' + parentId);
+    const child = document.getElementById('tab-row-' + childId);
+    const card = child?.closest('.ws-card, .ungrouped-card');
+    const header = card?.querySelector(':scope > .ws-header:not(.widget-header), :scope > .ungrouped-header');
+    if (!content || !parent || !child) return null;
+    const contentRect = content.getBoundingClientRect();
+    const headerRect = header?.getBoundingClientRect();
+    const visibleTop = Math.max(contentRect.top, headerRect?.bottom ?? contentRect.top);
+    const visibleBottom = contentRect.bottom;
+    const parentRect = parent.getBoundingClientRect();
+    const childRect = child.getBoundingClientRect();
+    return {
+      parentVisible: parentRect.top >= visibleTop - 1 && parentRect.bottom <= visibleBottom + 1,
+      childVisible: childRect.top >= visibleTop - 1 && childRect.bottom <= visibleBottom + 1,
+      parentTop: parentRect.top,
+      childBottom: childRect.bottom,
+      visibleTop,
+      visibleBottom,
+    };
+  };
+  await until(
+    () => panel.run(readParentChildViewport, { parentId: rootA, childId: deepChildInA })
+      .then(viewport => viewport?.parentVisible && viewport?.childVisible),
+    'active child and parent rows visible together'
+  );
+  const parentChildViewport = await panel.run(readParentChildViewport, { parentId: rootA, childId: deepChildInA });
+  assert.ok(parentChildViewport?.parentVisible, 'active child locate must keep its parent row visible when both fit');
+  assert.ok(parentChildViewport?.childVisible, 'active child locate must keep the child row fully visible');
   console.log('PASS LOCATE_ACTIVE_TAB expands auto-collapsed root tree and reveals active child');
 
   // 5. Reduced motion: settles immediately without height animation.
