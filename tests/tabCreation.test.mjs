@@ -305,6 +305,31 @@ test('a zero-order first child leaves room for new links without changing existi
   assert.deepEqual(visibleTabRows(env.h, 'ws'), [1, 11, 10, 2, 4, 'divider', 3]);
 });
 
+test('late native insertion move cannot replace an explicit sibling tree slot', async () => {
+  const env = setup({ workspaceId: null, nested: true, eventTiming: 'after' });
+  const result = await env.h.message({ type: 'CREATE_SIBLING_TAB', sourceTabId: 1 });
+  assert.equal(result.ok, true);
+  await env.lateEvent();
+  // Chrome may report the newly created tab at a global index after the
+  // explicit create call. The sidebar must retain the sibling-level slot.
+  await env.moved(result.tabId, 99);
+  assert.deepEqual(visibleTabRows(env.h, null), [3, 1, 2, result.tabId]);
+  assert.equal(env.h.state.tabs[result.tabId].parentTabId, 3);
+});
+
+test('late metadata refresh cannot replace an explicit sibling tree slot', async () => {
+  const env = setup({ workspaceId: null, nested: true, eventTiming: 'after' });
+  const result = await env.h.message({ type: 'CREATE_SIBLING_TAB', sourceTabId: 1 });
+  assert.equal(result.ok, true);
+  await env.lateEvent();
+  // A browser refresh can briefly expose the new tab as an ungrouped root.
+  // The explicit sibling destination must survive that snapshot as well.
+  env.h.state.tabs[result.tabId].parentTabId = null;
+  await env.updated({ ...env.liveTab(), groupId: -1 }, { groupId: -1 });
+  assert.equal(env.h.state.tabs[result.tabId].parentTabId, 3);
+  assert.deepEqual(visibleTabRows(env.h, null), [3, 1, 2, result.tabId]);
+});
+
 for (const first of [true, false]) for (const workspaceId of ['ws', null]) for (const firstEvent of ['created', 'updated']) {
   test(`link child placement (first=${first}, ${workspaceId}, ${firstEvent})`, async () => {
     const env = setup({ workspaceId });

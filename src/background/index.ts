@@ -240,6 +240,17 @@ const internalGroupOps = new Set<number>();
 let internalGroupCreateDepth = 0;
 const internalGroupingTabs = new Map<number, { workspaceId: string | null; token: symbol; active: boolean }>();
 const pendingChildParentMap = new Map<number, Pick<TabNode, 'workspaceId' | 'parentTabId' | 'createdFrom' | 'order'>>();
+// Chrome can report the native insertion move after an explicit creation has
+// already been placed in the sidebar tree. Re-apply that operation once so a
+// global native index cannot overwrite the sibling-level order.
+type PendingSiblingPlacement = {
+  sourceId: number;
+  workspaceId: string | null;
+  parentTabId: number | null;
+  windowId: number;
+  order: number;
+};
+const pendingSiblingPlacement = new Map<number, PendingSiblingPlacement>();
 const explicitlyClosingTabs = new Set<number>();
 const dedupClosingTabs = new Set<number>();
 const dedupReturnWindows = new Set<number>();
@@ -1192,6 +1203,59 @@ function lastSiblingIndex(source: TabNode, tabs: chrome.tabs.Tab[], excludeId?: 
     if (!branch || branch.has(tab.id)) last = Math.max(last ?? -1, tab.index);
   }
   return last;
+}
+
+function branchEndIndex(source: TabNode, tabs: chrome.tabs.Tab[]): number | undefined {
+  const subtree = new Set(collectSubtreeIds(state.tabs, source.tabId));
+  let last: number | undefined;
+  for (const tab of tabs) {
+    if (tab.id === undefined || !subtree.has(tab.id)) continue;
+    last = Math.max(last ?? -1, tab.index);
+  }
+  return last;
+}
+
+function restorePendingSiblingPlacement(tabId: number, persist = true): boolean {
+  const pending = pendingSiblingPlacement.get(tabId);
+  const node = state.tabs[tabId];
+  const source = pending ? state.tabs[pending.sourceId] : undefined;
+  if (!pending || !node || !source || node.windowId !== pending.windowId ||
+      source.windowId !== pending.windowId || source.workspaceId !== pending.workspaceId) {
+    return false;
+  }
+  const changed = node.workspaceId !== pending.workspaceId || node.parentTabId !== pending.parentTabId ||
+    node.windowId !== pending.windowId || node.order !== pending.order;
+  if (!changed) return false;
+  node.workspaceId = pending.workspaceId;
+  node.parentTabId = pending.parentTabId;
+  node.windowId = pending.windowId;
+  node.order = pending.order;
+  placeNewSibling(state, node, pending.sourceId);
+  if (persist) persistAndBroadcast();
+  return true;
+}
+
+function guardSiblingPlacement(tabId: number, sourceId: number): void {
+  const node = state.tabs[tabId];
+  const source = state.tabs[sourceId];
+  if (!node || !source) return;
+  pendingSiblingPlacement.set(tabId, {
+    sourceId,
+    workspaceId: source.workspaceId,
+    parentTabId: source.parentTabId,
+    windowId: source.windowId,
+    order: node.order,
+  });
+  // Chrome can emit the creation, grouping and attachment notifications in
+  // separate turns. Reconcile after each turn while the explicit destination
+  // is still pending, so a native snapshot cannot turn the new sibling into a
+  // workspace-root tab.
+  for (const delay of [0, 50, 150, 400, 1000, 2500]) {
+    setTimeout(() => restorePendingSiblingPlacement(tabId), delay);
+  }
+  setTimeout(() => {
+    pendingSiblingPlacement.delete(tabId);
+  }, 5000);
 }
 
 // Chrome duplicates beside the original. Move only the copy after grouping.
@@ -2182,6 +2246,15 @@ async function syncWithBrowser(restoreLayout = false, wakeTabs?: Set<number>): P
         ? findWorkspaceByChromeGroup(ct.groupId)?.id ?? null
         : null;
     const node = tabFromChrome(ct, prev, wsFromGroup ?? restoredTabs.get(ct.id)?.workspaceId ?? null);
+    const pendingSibling = ct.id === undefined ? undefined : pendingSiblingPlacement.get(ct.id);
+    const pendingSource = pendingSibling ? state.tabs[pendingSibling.sourceId] : undefined;
+    if (pendingSibling && pendingSource && ct.windowId === pendingSibling.windowId &&
+        pendingSource.workspaceId === pendingSibling.workspaceId) {
+      node.workspaceId = pendingSibling.workspaceId;
+      node.parentTabId = pendingSibling.parentTabId;
+      node.windowId = pendingSibling.windowId;
+      node.order = pendingSibling.order;
+    }
     if (restoreLayout && wsFromGroup && findWorkspaceById(wsFromGroup)?.recoveryTabs?.length &&
       !restoredTabs.has(ct.id) && (startupRecovery?.workspaceIds.includes(wsFromGroup) || isPlaceholderUrl(node.url))) {
       node.workspaceRecoveryUnmatched = true;
@@ -3334,6 +3407,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
   let workspaceId = prev?.workspaceId ?? null;
   let parentTabId = prev?.parentTabId ?? null;
+  const pendingSibling = pendingSiblingPlacement.get(tabId);
+  const pendingSource = pendingSibling ? state.tabs[pendingSibling.sourceId] : undefined;
+  if (pendingSibling && pendingSource && tab.windowId === pendingSibling.windowId &&
+      pendingSource.workspaceId === pendingSibling.workspaceId) {
+    workspaceId = pendingSibling.workspaceId;
+    parentTabId = pendingSibling.parentTabId;
+  }
 
   if ('groupId' in changeInfo && !internalActiveTabMoves.has(tabId)) {
     const pendingGrouping = internalGroupingTabs.get(tabId);
@@ -3473,6 +3553,15 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
 chrome.tabs.onMoved.addListener(async (tabId, { toIndex }) => {
   await ensureInitialized();
   if (historyReplaying || internalMovingTabs.has(tabId) || internalGroupingTabs.has(tabId)) return;
+  const pendingSibling = pendingSiblingPlacement.get(tabId);
+  if (pendingSibling) {
+    const node = state.tabs[tabId];
+    const source = state.tabs[pendingSibling.sourceId];
+    if (node && source && node.workspaceId === source.workspaceId && node.windowId === source.windowId) {
+      restorePendingSiblingPlacement(tabId, true);
+      return;
+    }
+  }
   if (state.tabs[tabId]) {
     const before = locationOf(state, tabId);
     state.tabs[tabId].order = toIndex;
@@ -3500,6 +3589,11 @@ chrome.tabs.onAttached.addListener(async (tabId, { newWindowId }) => {
   }
 
   const target = live.groupId === undefined ? undefined : findWorkspaceByChromeGroup(live.groupId);
+  const pendingSibling = pendingSiblingPlacement.get(tabId);
+  if (pendingSibling && newWindowId === pendingSibling.windowId &&
+      state.tabs[pendingSibling.sourceId]?.workspaceId === pendingSibling.workspaceId) {
+    if (restorePendingSiblingPlacement(tabId, true)) return;
+  }
   if (target) {
     target.windowId = newWindowId;
     for (const tab of getWorkspaceTabs(target.id)) if (tab.virtual) tab.windowId = newWindowId;
@@ -4471,8 +4565,10 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       try {
         const browserTabs = await chrome.tabs.query({ windowId: source.windowId });
         let index: number | undefined;
-        if (sibling && state.settings.newSiblingAfterCurrent === false) {
-          const last = lastSiblingIndex(source, browserTabs);
+        if (sibling) {
+          const last = state.settings.newSiblingAfterCurrent === false
+            ? lastSiblingIndex(source, browserTabs)
+            : branchEndIndex(source, browserTabs);
           if (last !== undefined) index = last + 1;
         } else if (first && !source.virtual) {
           const parent = browserTabs.find(tab => tab.id === source.tabId);
@@ -4489,7 +4585,10 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         const node = replace ? replaceTreeSlot(state, source, fresh) : fresh;
         node.createdFrom = sibling ? { tabId: source.tabId, title: source.title || source.url || '新标签页' } : undefined;
         state.tabs[created.id] = node;
-        if (sibling) placeNewSibling(state, node, source.tabId);
+        if (sibling) {
+          placeNewSibling(state, node, source.tabId);
+          guardSiblingPlacement(node.tabId, source.tabId);
+        }
         else if (!replace) {
           node.order = newSiblingOrder(state.tabs, node, first);
           revealTabInTree(state, created.id);
@@ -4545,6 +4644,7 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         state.tabs[duplicated.id] = node;
 
         placeNewSibling(state, node, source.tabId);
+        guardSiblingPlacement(node.tabId, source.tabId);
 
         if (source.workspaceId) {
           const ws = findWorkspaceById(source.workspaceId);
