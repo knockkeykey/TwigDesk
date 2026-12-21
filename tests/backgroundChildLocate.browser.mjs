@@ -80,7 +80,10 @@ try {
       const target = document.getElementById(`tab-row-${pid}`);
       const check = () => {
         const el = document.getElementById(`tab-row-${pid}`);
-        if (el?.classList.contains('causal-arrival-flash')) window.__flashSeen = true;
+        if (el?.classList.contains('causal-arrival-flash')) {
+          window.__flashSeen = true;
+          window.__flashAnimName = getComputedStyle(el, '::after').animationName;
+        }
         if (el?.classList.contains('locate-pulse')) window.__pulseSeen = true;
       };
       const obs = new MutationObserver(check);
@@ -137,10 +140,12 @@ try {
   await until(() => panel.run(() => window.__flashSeen === true), 'gentle causal-arrival-flash played');
   const afterFirst = await panel.run(() => ({
     pulseSeen: window.__pulseSeen,
+    flashAnimName: window.__flashAnimName,
     hasToast: !!document.querySelector('.sp-toast'),
     scrollTop: document.querySelector('.sp-content').scrollTop,
   }));
   assert.equal(afterFirst.pulseSeen, false, 'should not play heavy locate-pulse');
+  assert.equal(afterFirst.flashAnimName, 'activeTabArrivalFlash', 'active row should use activeTabArrivalFlash without fading to transparent');
   assert.equal(afterFirst.hasToast, false, 'should not show toast');
   console.log('PASS 1: off-screen active parent scrolls smoothly into view with gentle arrival flash');
 

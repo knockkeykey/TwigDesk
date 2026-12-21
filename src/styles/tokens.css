@@ -321,6 +321,27 @@ button {
   animation: causalArrivalFlash var(--motion-highlight) var(--ease-out) 1;
 }
 
+/* Active rows already carry a tinted resting surface; breathe up from and back to
+   their resting surface so the active highlight never fades to transparent or snaps. */
+@keyframes activeTabArrivalFlash {
+  0% {
+    background-color: var(--row-active-bg);
+    box-shadow: inset 0 0 0 1px var(--row-active-border);
+  }
+  28% {
+    background-color: var(--row-active-hover-bg, var(--row-active-bg));
+    box-shadow: inset 0 0 0 2px rgba(var(--row-rgb, var(--ws-rgb, 0, 122, 255)), 0.48);
+  }
+  100% {
+    background-color: var(--row-active-bg);
+    box-shadow: inset 0 0 0 1px var(--row-active-border);
+  }
+}
+
+.tab-row.is-active.causal-arrival-flash::after {
+  animation: activeTabArrivalFlash var(--motion-highlight) var(--ease-out) 1;
+}
+
 /* On .tab-row, keep locate pulse inset on ::after so it aligns with --row-bg-left
    and is never clipped by the sticky workspace header or opening panel. */
 @keyframes tabLocatePulse {
