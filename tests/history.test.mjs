@@ -187,6 +187,33 @@ function setup({ sessions = true, lateClose = false, loadingRestore = false, res
 const tag = (tabId, label) => ({ type: 'SET_TAB_TAG', tabId, tag: { label, tone: 'soft' } });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
+test('batch close rejects changed selections before removing anything', async () => {
+  const { h, live } = setup();
+  const close = tabIds => h.message({ type: 'CLOSE_TABS', workspaceId: 'ws', windowId: 1, tabIds });
+  for (const ids of [[1, 3], [1, 99], [1, 1], []]) {
+    assert.equal((await close(ids)).ok, false);
+  }
+  live.get(2).groupId = -1;
+  assert.equal((await close([1, 2])).ok, false);
+  assert.deepEqual([...live.keys()], [1, 2, 3]);
+  assert.equal(h.history.undo.length, 0);
+});
+
+test('partial batch close reports actual count and undo restores the surviving child under its parent', async () => {
+  const { h, live, refuseClosing } = setup();
+  refuseClosing([2]);
+  const result = await h.message({ type: 'CLOSE_TABS', workspaceId: 'ws', windowId: 1, tabIds: [1, 2] });
+  assert.equal(result.ok, false);
+  assert.equal(result.closedCount, 1);
+  assert.match(result.error, /剩余 1 项/);
+  assert.deepEqual([...live.keys()], [2, 3]);
+  assert.equal(h.state.tabs[2].parentTabId, null);
+  assert.equal(h.history.undo.length, 1);
+  assert.equal((await h.message({ type: 'UNDO' })).ok, true);
+  assert.equal(live.size, 3);
+  assert.equal(h.state.tabs[h.state.tabs[2].parentTabId].url, 'https://example.test/1');
+});
+
 for (const sessions of [true, false]) for (const closeActive of [true, false]) {
   test(`undo close keeps the current page selected through repeated undo/redo (sessions=${sessions}, close active=${closeActive})`, async () => {
     const { h, live, chrome } = setup({ sessions });
@@ -563,19 +590,22 @@ test('grouping failure after reopening can be retried without duplicate tabs', a
   assert.equal(h.state.workspaces.some((ws) => ws.id === 'ws'), false);
 });
 
-test('smart organize multiple groups is a single reversible step', async () => {
+test('local organize groups roots in place as one reversible step', async () => {
   const { h } = setup();
-  await h.message({ type: 'DELETE_WORKSPACE', workspaceId: 'ws', closeTabs: false });
-  const before = plain(h.state);
-  const { plan } = await h.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
+  h.state.tabs[2].parentTabId = null;
+  const ws = () => h.state.workspaces.find(w => w.id === 'ws');
+  ws().rootOrder.push({ kind: 'tab', tabId: 2 });
+  const before = plain(ws().rootOrder);
   const count = h.history.undo.length;
-  assert.equal((await h.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan })).ok, true);
+  const result = await h.message({ type: 'QUICK_ORGANIZE_WORKSPACE', workspaceId: 'ws', mode: 'smart' });
+  assert.equal(result.changed, true);
+  assert.ok(ws().dividers.length);
+  assert.deepEqual(plain(h.state.workspaces.map(w => w.id)), ['ws', 'other']);
   assert.equal(h.history.undo.length, count + 1);
-  await h.message({ type: 'UNDO' });
-  assert.deepEqual(plain(h.state.workspaces.map((ws) => ws.id)), before.workspaces.map((ws) => ws.id));
-  assert.equal(Object.values(h.state.tabs).every((tab) => tab.workspaceId === null), true);
+  assert.equal((await h.message({ type: 'UNDO' })).ok, true);
+  assert.deepEqual(plain(ws().rootOrder), before);
+  assert.equal(ws().dividers.length, 0);
 });
-
 
 for (const position of ['before', 'after']) {
   test(`ungrouped card order persists and supports undo/redo (${position})`, async () => {

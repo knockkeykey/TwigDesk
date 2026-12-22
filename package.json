@@ -1,6 +1,6 @@
 {
   "name": "twigdesk",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,8 @@
     "test:browser:columns": "node tests/panelColumns.browser.mjs",
     "test:browser:emoji": "node tests/tabEmoji.browser.mjs",
     "test:browser:virtual": "node tests/virtualTabs.browser.mjs",
+    "test:browser:multi-select": "node tests/multiSelect.browser.mjs",
+    "test:browser:combined": "node tests/combined.browser.mjs",
     "test:browser:planning": "node tests/aiPlanning.browser.mjs",
     "test:browser:titles": "node tests/aiTitles.browser.mjs",
     "test:browser:tag-tone": "node tests/tagTone.browser.mjs",
@@ -19,6 +21,8 @@
     "test:browser:tree-colors": "node tests/treeColors.browser.mjs",
     "test:browser:expansion": "node tests/workspaceExpansion.browser.mjs",
     "test:browser:tree-expansion": "node tests/treeExpansion.browser.mjs",
+    "test:browser:tab-removal-speed": "node tests/tabRemovalSpeed.browser.mjs",
+    "test:browser:playing-jump": "node tests/playingJump.browser.mjs",
     "test:browser:toolbar": "node tests/toolbar.browser.mjs",
     "test:browser:favicon": "node tests/tabFavicon.browser.mjs",
     "test:browser:readability": "node tests/treeReadability.browser.mjs",
@@ -27,6 +31,7 @@
     "test:browser:feedback": "node tests/feedback.browser.mjs",
     "test:browser:history": "node tests/historyFlows.browser.mjs",
     "test:browser:drag": "node tests/tabDragPreview.browser.mjs",
+    "test:browser:outdent": "node tests/tabOutdentDrag.browser.mjs",
     "test:browser:tabs": "node tests/tabIntegrity.browser.mjs",
     "test:browser:daily": "node tests/dailyTabs.browser.mjs",
     "test:browser:native": "node tests/nativeTabs.browser.mjs",

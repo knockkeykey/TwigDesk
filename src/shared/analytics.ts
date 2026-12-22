@@ -506,12 +506,12 @@ export type AnalyticsOutcome = {
   changed?: boolean; partial?: boolean; repaired?: number; restored?: number; skipped?: number; closedCount?: number;
   added?: number; created?: number; groupCount?: number; workspaceIds?: string[]; missingImages?: unknown[];
   titlesUnavailable?: boolean; suggestions?: unknown[]; sections?: unknown[]; matches?: unknown[];
-  plan?: { candidates?: unknown[] } | unknown[]; localOnly?: boolean;
+  plan?: { candidates?: unknown[] }; localOnly?: boolean;
 };
 
 const failures: Partial<Record<RuntimeMessage['type'], string>> = {
   CREATE_WORKSPACE: 'create_workspace', CREATE_WORKSPACE_WITH_TAB: 'create_workspace', DELETE_WORKSPACE: 'delete_workspace',
-  MOVE_TAB: 'move_tab', SMART_ORGANIZE_UNGROUPED: 'smart_organize', QUICK_ORGANIZE_WORKSPACE: 'organize_apply',
+  MOVE_TAB: 'move_tab', QUICK_ORGANIZE_WORKSPACE: 'organize_apply',
   PREVIEW_AI_ORGANIZE_WORKSPACE: 'organize_preview', APPLY_AI_UNGROUPED: 'organize_apply', APPLY_AI_ORGANIZE_WORKSPACE: 'organize_apply',
   PREVIEW_AI_CLEANUP: 'cleanup_preview', PREVIEW_WORKSPACE_CLEANUP: 'cleanup_preview', EXECUTE_WORKSPACE_CLEANUP: 'cleanup_apply',
   TEST_AI_CONNECTION: 'connection', TEST_DEEPSEEK_CONNECTION: 'connection', AI_SEMANTIC_SEARCH: 'semantic_search',
@@ -576,13 +576,9 @@ export function analyticsForMessage(
     case 'SET_ALL_WORKSPACES_COLLAPSED': return { event: 'all_collapsed_toggled', props: { collapsed: msg.collapsed } };
     case 'QUICK_ORGANIZE_WORKSPACE':
       return { event: 'workspace_organized', props: { mode: msg.mode ?? 'smart', changed: !!result.changed } };
-    case 'PREVIEW_SMART_ORGANIZE':
-      return { event: 'smart_organize_previewed', props: { group_bucket: bucketCount(Array.isArray(result.plan) ? result.plan.length : 0) } };
-    case 'SMART_ORGANIZE_UNGROUPED':
-      return { event: 'smart_organize_applied', props: { group_count: result.created } };
     case 'PREVIEW_WORKSPACE_CLEANUP':
       return { event: 'workspace_cleanup_previewed', props: {
-        target, candidate_bucket: bucketCount(!Array.isArray(result.plan) ? result.plan?.candidates?.length ?? 0 : 0),
+        target, candidate_bucket: bucketCount(result.plan?.candidates?.length ?? 0),
       } };
     case 'EXECUTE_WORKSPACE_CLEANUP':
       return { event: 'workspace_cleanup_executed', props: {

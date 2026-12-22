@@ -5,14 +5,14 @@ import { fileURLToPath } from 'node:url';
 
 const { outputFiles } = await build({
   stdin: {
-    contents: ['virtualTabs', 'tree', 'history', 'tabRestore', 'ungroupedRestore', 'smartOrganize', 'snapshotBackup', 'storage']
+    contents: ['virtualTabs', 'tree', 'history', 'tabRestore', 'ungroupedRestore', 'snapshotBackup', 'storage']
       .map(file => `export * from './${file}';`).join('\n'),
     resolveDir: fileURLToPath(new URL('../src/shared/', import.meta.url)),
   },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
 const { createVirtualTab, replaceWithVirtualTab, buildWorkspaceRootRows, searchTree, realTabCount, descendantCounts, removeTabFromTree, createHistoryEntry,
-  applyHistoryEntry, planSmartOrganize, restoreWorkspaceTabs, restoreUngroupedTabs, normalizeSnapshotBackup,
+  applyHistoryEntry, restoreWorkspaceTabs, restoreUngroupedTabs, normalizeSnapshotBackup,
   createInitialState } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
 
 function fixture(workspaceId = 'ws') {
@@ -100,8 +100,8 @@ test('stale cross-window selections reject atomically', () => {
   assert.deepEqual(state, original);
 });
 
-test('search preserves virtual paths, counts only pages, and smart grouping respects manual trees', () => {
-  const { tabs, state, create } = fixture(null);
+test('search preserves virtual paths and counts only pages', () => {
+  const { tabs, create } = fixture(null);
   const parent = create({ mode: 'wrap', tabIds: [2] });
   const empty = create({ mode: 'root' }, '');
   empty.parentTabId = parent.tabId;
@@ -111,7 +111,6 @@ test('search preserves virtual paths, counts only pages, and smart grouping resp
   assert.deepEqual(search(parent.tabId), [1,2,3,parent.tabId,empty.tabId]);
   assert.equal(realTabCount(nodes), 4);
   assert.equal(descendantCounts(nodes).get(parent.tabId), 2);
-  assert.deepEqual(planSmartOrganize(state), []);
 });
 
 for (const workspaceId of ['ws', null]) test('real → virtual → real IDs remap on restart in ' + (workspaceId ?? 'ungrouped'), () => {

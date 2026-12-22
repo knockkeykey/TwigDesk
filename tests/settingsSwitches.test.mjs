@@ -82,3 +82,22 @@ test('all 6 AI overview switches default to true and preserve explicit false', (
     assert.equal(disabled[key], false, `${key} should preserve false`);
   }
 });
+
+test('tab removal speed retains the original pace on upgrade and clamps imported percentages', () => {
+  assert.equal(createDefaultSettings().tabRemovalSpeed, 100);
+  assert.equal(migrateSettings({}).tabRemovalSpeed, 100);
+  for (const [input, expected] of [[0, 25], [60, 60], [132.6, 133], [400, 300], [NaN, 100], ['fast', 100]]) {
+    assert.equal(migrateSettings({ tabRemovalSpeed: input }).tabRemovalSpeed, expected);
+  }
+});
+
+test('tree expansion, collapse and tab removal speeds migrate independently', () => {
+  for (const settings of [createDefaultSettings(), migrateSettings({})]) {
+    assert.equal(settings.treeExpandSpeed, 100);
+    assert.equal(settings.treeCollapseSpeed, 100);
+  }
+  const settings = migrateSettings({ treeExpandSpeed: 15, treeCollapseSpeed: 350, tabRemovalSpeed: 125 });
+  assert.equal(settings.treeExpandSpeed, 25);
+  assert.equal(settings.treeCollapseSpeed, 300);
+  assert.equal(settings.tabRemovalSpeed, 125);
+});

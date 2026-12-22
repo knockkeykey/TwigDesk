@@ -5,7 +5,6 @@ import { updateWorkspace } from '../shared/workspaceTodos';
 import { assignTreeColors, setTreeColor } from '../shared/treeColors';
 import { editUngroupedDividers, isUngroupedDividerAction } from '../shared/ungroupedDividers';
 import { collectSubtreeIds, newSiblingOrder, placeNewSibling, placeNewWorkspaceTab, removeTabFromTree } from '../shared/tree';
-import { planSmartOrganize } from '../shared/smartOrganize';
 import { replaceTreeSlot, replaceWithVirtualTab } from '../shared/virtualTabs';
 import { applyHistoryEntry, createHistoryEntry, HISTORY_LABELS, historyStatus, recordHistory, type HistoryData } from '../shared/history';
 import { normalizeTagEmojiId, pushRecentTagEmoji } from '../shared/tagEmojis';
@@ -275,12 +274,15 @@ export function createDemoRuntime(initialState: AppState,
         emitState();
         return { ok: true, tabId: node.tabId } as T;
       }
+      case 'CLOSE_TABS':
       case 'CLOSE_TAB': {
-        const ids = msg.includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
+        const includeSubtree = msg.type === 'CLOSE_TAB' && msg.includeSubtree;
+        const ids = msg.type === 'CLOSE_TABS' ? msg.tabIds
+          : includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
         for (const id of ids) {
           const tab = state.tabs[id];
           removeTabFromTree(state.tabs, id,
-            state.workspaces.find(ws => ws.id === tab?.workspaceId), !msg.includeSubtree);
+            state.workspaces.find(ws => ws.id === tab?.workspaceId), !includeSubtree);
         }
         emitState();
         return { ok: true } as T;
@@ -694,35 +696,6 @@ export function createDemoRuntime(initialState: AppState,
           } as unknown as T;
         }
         return { ok: false } as T;
-      }
-
-      case 'PREVIEW_SMART_ORGANIZE':
-        return { ok: true, plan: planSmartOrganize(state, msg.windowId) } as unknown as T;
-
-      case 'SMART_ORGANIZE_UNGROUPED': {
-        const plan = planSmartOrganize(state, msg.windowId);
-        if (!msg.plan || JSON.stringify(msg.plan) !== JSON.stringify(plan)) {
-          return { ok: false, stale: true, plan } as unknown as T;
-        }
-        for (const [index, group] of plan.entries()) {
-          const id = `ws_smart_${Date.now().toString(36)}_${index}`;
-          const ws: Workspace = {
-            id, name: group.name, color: COLORS[index % COLORS.length],
-            windowId: group.windowId, chromeGroupId: null, collapsed: false,
-            activeTab: 'tree', todos: [], dividers: [],
-            rootOrder: group.tabs.map((tab) => ({ kind: 'tab', tabId: tab.tabId })),
-            createdAt: Date.now(), updatedAt: Date.now(),
-          };
-          for (const tab of group.tabs) {
-            state.tabs[tab.tabId].workspaceId = id;
-            state.tabs[tab.tabId].parentTabId = null;
-            state.tabs[tab.tabId].openedExternally = false;
-          }
-          state.workspaces.push(ws);
-        }
-        state.panelOrder = normalizePanelOrder(state.panelOrder, state.workspaces, state.widgets);
-        emitState();
-        return { ok: true, created: plan.length } as unknown as T;
       }
 
       case 'OPEN_QUICK_LINK':

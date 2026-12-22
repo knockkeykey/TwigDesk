@@ -117,9 +117,6 @@ try {
   await clickElement(panel, '[data-toolbar-key="recent"]', { button: 'right' });
   await until(async () => (await stats('.sp-recent-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'recent');
   await clickElement(panel, '[data-toolbar-key="recent"]');
-  await clickElement(panel, '[aria-label="智能整理未分组标签"]');
-  await clickElement(panel, '.ws-organize-menu > button.popover-item');
-  await until(async () => (await stats('.smart-preview-favicon[data-favicon-tone="light"]'))?.filter.startsWith('invert'), 'organize');
   // Force the direct image to fail on remount. The discarded page must stay asleep.
   assert.equal((await stats(icon('white'))).src, origin + '/white.svg');
   await cdp('Network.enable');
@@ -135,7 +132,7 @@ try {
     .catch(() => false), 'globe fallback');
   assert.equal(await run(async id => (await chrome.tabs.get(id)).discarded, ids.white), true);
   assert.equal(pageLoads, before);
-  console.log('PASS Back to new tab, native discard, light/dark, color preservation, hover, details, recent, organize, Chrome cache, globe, no page wake');
+  console.log('PASS Back to new tab, native discard, light/dark, color preservation, hover, details, recent, Chrome cache, globe, no page wake');
 } catch (error) {
   if (browser) {
     const panel = await browser.page('sidepanel.html');

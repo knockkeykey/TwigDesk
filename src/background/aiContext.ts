@@ -104,7 +104,7 @@ export function redact(text: string) {
 }
 
 export async function pageContexts(tabs: TabNode[], settings: Settings,
-  statsOut?: { hits: number; timeouts: number; failures: number }) {
+  statsOut?: { hits: number; timeouts: number; failures: number }, signal?: AbortSignal) {
   const rev = revision;
   const deep = aiMode(settings) === 'deep', headings = settings.aiReadPageHeading !== false;
   const now = Date.now(), today = Math.floor(now / day);
@@ -117,6 +117,7 @@ export async function pageContexts(tabs: TabNode[], settings: Settings,
   const queue = tabs.slice();
   async function readNext() {
     while (queue.length) {
+      signal?.throwIfAborted();
       const t = queue.shift()!;
       if (!allowedPage(t.url, settings)) continue;
       const key = await fingerprint(t.url);

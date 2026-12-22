@@ -226,7 +226,7 @@ test('R02 折叠和搜索状态下工作区加号展开树并保留分隔线', a
   assert.deepEqual(rows(again, id), [again.native.find(tab => tab.active).id, ...expected, lastId]);
 });
 
-test('R03 未分组智能整理仅在确认后创建工作区，保留原工作区和手动标签', async t => {
+test('R03 未分组和工作区菜单提供三个操作和两个 AI 开关，查看说明不改变分组', async t => {
   const { create, workspace, check, click, command, run } = await setup(t);
   const original = await workspace('Existing');
   const anchor = await create('anchor', original);
@@ -237,34 +237,35 @@ test('R03 未分组智能整理仅在确认后创建工作区，保留原工作�
   const icons = selector => run(sel => [...document.querySelector(sel).querySelectorAll(':scope > button > svg')]
     .map(svg => [svg.getAttribute('class'), svg.getAttribute('width')]), selector);
   assert.deepEqual(await icons('.ungrouped-actions'), await icons('.ws-card .ws-header-right'));
-  async function preview() {
-    await click('[aria-label="智能整理未分组标签"]');
-    await click('.ungrouped-actions .ws-organize-menu .popover-item:has(.lucide-folder-plus)');
-    await until(() => run(() => !!document.querySelector('.smart-dialog[open]') &&
-      !document.querySelector('.ws-organize-menu')), 'ungrouped preview');
-    assert.match(await run(() => document.querySelector('#smart-dialog-summary').textContent),
-      /新建 1 个工作区，移入 2 个标签页/);
-    assert.deepEqual(await run(() => [...document.querySelectorAll('.smart-preview-group li')]
-      .map(el => el.textContent).sort()), ['Daily one', 'Daily two']);
+  for (const id of [null, original]) {
+    const trigger = '#' + card(id) + ' [title="整理与清扫标签页"]';
+    await click(trigger);
+    const menu = '#' + card(id) + ' .ws-organize-menu[data-presence="open"]';
+    await until(() => run(sel => !!document.querySelector(sel), menu), 'organize menu');
+    assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')]
+      .map(el => el.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
+    assert.equal(await run(sel => document.querySelectorAll(sel + ' [role="switch"]').length, menu), 2);
+    await click(menu + ' [aria-label="整理说明"]');
+    await click(trigger);
+    await until(() => run(() => !document.querySelector('.ws-organize-menu')), 'close organize menu');
+    await click(trigger);
+    await click(menu + ' .combined-entry button');
+    await click('.ai-key-dialog .ai-key-local');
+    await until(() => run(() => !!document.querySelector('.combined-dialog .combined-summary')), 'local combined preview');
+    assert.equal(await run(() => document.querySelector('.combined-dialog .ai-scope-switch').getAttribute('aria-checked')), 'false');
+    await click('.combined-dialog .ws-dialog-btn-ghost');
+    await until(() => run(() => !document.querySelector('dialog[open]')), 'cancel preview');
+    const settings = (await command('GET_STATE')).state.settings;
+    assert.ok(settings.organizeUseAi && settings.cleanupUseAi, 'temporary local fallback preserves both switches');
   }
-  await preview();
-  await click('.smart-dialog-footer button:not(.smart-dialog-confirm)');
-  await until(() => run(() => !document.querySelector('.smart-dialog')), 'cancel organize');
-  await check('unchanged after cancel', data => {
+  await check('unchanged after inspecting menus', data => {
     assert.deepEqual(data.workspaces, before.workspaces);
     assert.deepEqual(rows(data, null), rows(before, null));
-  });
-  await preview();
-  await click('.smart-dialog-confirm');
-  await check('organize membership', data => {
-    const target = data.tabs[a].workspaceId;
-    assert.ok(target && target !== original);
-    assert.equal(data.tabs[b].workspaceId, target);
-    assert.deepEqual(rows(data, target).sort(), [a, b].sort());
+    assert.equal(data.tabs[a].workspaceId, null);
+    assert.equal(data.tabs[b].workspaceId, null);
     assert.deepEqual(rows(data, original), [anchor]);
     assert.deepEqual(data.tabs[a].manualTag, marker);
     assert.deepEqual(ids(data.native), ids(before.native));
-    assert.equal(data.workspaces.length, before.workspaces.length + 1);
   });
 });
 
@@ -530,8 +531,7 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
   const menu = root + ' .ws-organize-menu';
   await until(() => run(sel => document.querySelector(sel)?.dataset.presence === 'open', menu), 'organize menu');
   assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')]
-    .map(el => el.querySelector('span')?.textContent).filter(Boolean), menu), ['整理', '清扫']);
-  assert.equal(await run(sel => !!document.querySelector(sel + ' .popover-item:last-child'), menu), true);
+    .map(el => el.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
   assert.equal(await run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked'), menu), 'false');
   await click(menu + ' [aria-label="整理说明"]');
   await panel.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
@@ -794,6 +794,8 @@ test('R13 拖动标签时按目标层级留出虚线框，松手后落在预览�
   await mouse('mouseMoved', x, firstChild.top + firstChild.height / 2);
   await mouse('mouseReleased', x, firstChild.top + firstChild.height / 2);
   await check('drop on the new child slot', data => assert.equal(data.tabs[source].parentTabId, child));
+  // The worker may publish the new parent before the landing slot unmounts.
+  await until(async () => !await bounds(slot), 'child landing slot removed');
   await settle();
   assert.equal((await bounds(`#tab-row-${source}`)).top, firstChild.top);
   assert.ok(!await bounds(slot));
@@ -1443,12 +1445,29 @@ test('R28 停靠侧栏配置 AI 后回到原网页，取消和原工作区消失
       return Response.error();
     };
   });
+  // Exercise turning AI on, independent of the installed default.
+  const initial = await command('GET_STATE');
+  await command('UPDATE_SETTINGS', { settings: { ...initial.state.settings, cleanupUseAi: false } });
   const id = await workspace('原工作区');
   const source = await create('return-to-me', id);
   const open = async target => {
     const root = '#' + card(target);
-    await click(root + ' [aria-label="整理工作区"]');
-    await click(root + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]');
+    // Wait for the previous card removal and menu motion before hit-testing.
+    const stable = async selector => {
+      let previous, frames = 0;
+      await until(async () => {
+        const pos = await run(sel => {
+          const box = document.querySelector(sel)?.getBoundingClientRect();
+          return box && [box.x, box.y, box.width, box.height].join(',');
+        }, selector);
+        frames = pos && previous === pos ? frames + 1 : 0;
+        previous = pos;
+        return frames >= 3;
+      }, 'stable control ' + selector);
+      await click(selector);
+    };
+    await stable(root + ' [aria-label="整理工作区"]');
+    await stable(root + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]');
     await click('.ai-key-configure');
     const tab = await until(async () => (await browser.targets()).find(t =>
       t.url.endsWith('/options.html#ai-organize')), 'temporary tab');

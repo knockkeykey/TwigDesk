@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { animationSpeed } from './animationSpeed';
 
 export const MOTION_EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 // Structural motion needs a visible acceleration and deceleration phase.
@@ -8,6 +9,51 @@ export const MOTION_EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 export const MOTION_EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
 export const MOTION_EASE_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
 export const MOTION_EASE_DISMISS = MOTION_EASE_OUT;
+
+export function treeMotionDuration(speed?: number): number {
+  return 260 * 100 / animationSpeed(speed);
+}
+
+export function animateTreeChildren(
+  element: HTMLElement,
+  opening: boolean,
+  duration: number,
+  startHeight: number,
+  endHeight: number,
+  startOpacity = opening ? 0 : 1,
+) {
+  const timing: KeyframeAnimationOptions = { duration, easing: MOTION_EASE_DRAWER, fill: 'both' };
+  const heightAnimation = element.animate(
+    [{ height: `${startHeight}px` }, { height: `${endHeight}px` }], timing
+  );
+  const opacityAnimation = element.animate([
+    { opacity: startOpacity },
+    { offset: opening ? 0.55 : 0.72, opacity: opening ? 1 : 0 },
+    { opacity: opening ? 1 : 0 },
+  ], timing);
+  return { heightAnimation, opacityAnimation };
+}
+
+/** Keep the settings preview and real tree on the same exit and gap timeline. */
+export function tabRemovalMotion(speed?: number) {
+  const reduced = prefersReducedMotion();
+  const timeScale = 100 / animationSpeed(speed);
+  const gapTiming: KeyframeAnimationOptions = {
+    duration: 420 * timeScale, delay: 110 * timeScale, easing: MOTION_EASE_SMOOTH, fill: 'backwards',
+  };
+  function exit(element: HTMLElement, opacity: string, index = 0) {
+    return element.animate([
+      { opacity, transform: reduced ? 'none' : 'translateX(0)' },
+      { opacity: 0, transform: reduced ? 'none' : 'translateX(32%)' },
+    ], {
+      duration: reduced ? 90 : 360 * timeScale,
+      delay: reduced ? 0 : Math.min(index * 18, 72) * timeScale,
+      easing: reduced ? 'ease-out' : MOTION_EASE_SMOOTH,
+      fill: 'forwards',
+    });
+  }
+  return { reduced, timeScale, gapTiming, exit };
+}
 
 const arrivalFlashCleanups = new WeakMap<HTMLElement, () => void>();
 

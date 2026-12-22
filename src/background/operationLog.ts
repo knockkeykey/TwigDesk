@@ -89,6 +89,8 @@ function position(msg: RuntimeMessage, state: AppState) {
 
 function intent(msg: RuntimeMessage) {
   switch (msg.type) {
+    case 'APPLY_COMBINED': return '所选 ' + msg.tabIds.length + ' · 计划分组 ' + msg.sections.length;
+    case 'PREVIEW_COMBINED':
     case 'PREVIEW_AI_ORGANIZE_WORKSPACE':
     case 'PREVIEW_AI_CLEANUP':
       return (msg.workspaceId === null ? (msg.moveToWorkspaces ? '未分组跨区' : '未分组') : '工作区') + (msg.consent ? ' · 确认授权' : '');
@@ -113,6 +115,7 @@ function intent(msg: RuntimeMessage) {
     case 'CREATE_VIRTUAL_TAB': return msg.placement?.mode === 'wrap' && Array.isArray(msg.placement.tabIds)
       ? '归组 ' + msg.placement.tabIds.length + ' 项' : '根级';
     case 'CLOSE_TAB': return msg.includeSubtree ? '包含子树' : '仅当前';
+    case 'CLOSE_TABS': return Array.isArray(msg.tabIds) ? '所选 ' + new Set(msg.tabIds).size + ' 项' : '';
     case 'UPDATE_WORKSPACE': return msg.patch.todosEnabled === undefined ? '' : msg.patch.todosEnabled ? '开启待办' : '关闭待办';
     case 'DELETE_WORKSPACE': return msg.closeTabs ? '同时关闭标签' : '保留标签';
     case 'RESTORE_SNAPSHOT': return '选中工作区 ' + (Array.isArray(msg.workspaceIds) ? msg.workspaceIds.length : 0);
@@ -123,13 +126,13 @@ function intent(msg: RuntimeMessage) {
 
 type Result = {
   ok?: boolean; error?: unknown; workspace?: { id: string }; tabId?: number;
-  needsConsent?: 'standard' | 'deep'; snapshotBlocked?: boolean; duplicate?: boolean; stale?: boolean; partial?: boolean;
+  batchCount?: number; organizedCount?: number; needsConsent?: 'standard' | 'deep'; snapshotBlocked?: boolean; duplicate?: boolean; stale?: boolean; partial?: boolean;
   divider?: { id: string }; groupCount?: number; restored?: number; reopened?: number; skipped?: number | boolean; closedCount?: number;
   updatedCount?: number; failedCount?: number; added?: number; missingImages?: unknown[];
 };
 
 function counts(res: Result) {
-  return Object.entries({ 分组: res.groupCount, 恢复: res.restored, 重开: res.reopened, 跳过: res.skipped, 关闭: res.closedCount,
+  return Object.entries({ 分组: res.groupCount, 整理: res.organizedCount, 恢复: res.restored, 重开: res.reopened, 跳过: res.skipped, 关闭: res.closedCount,
     更新: res.updatedCount, 失败: res.failedCount, 新增: res.added, 缺图: res.missingImages?.length })
     .filter(([, value]) => Number.isSafeInteger(value)).map(([name, value]) => name + value).join(' ');
 }
@@ -170,8 +173,8 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
     },
     finish(response: unknown) {
       const res = (response ?? {}) as Result;
-      const waiting = !!res.needsConsent && (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP');
-      const failed = res.ok !== true && !waiting;
+      const waiting = !!res.needsConsent && (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP' || msg.type === 'PREVIEW_COMBINED');
+      const failed = res.ok !== true && !waiting && !res.batchCount;
       const durationMs = Date.now() - started;
       const warning = !failed && Boolean(caution || res.partial || res.skipped || res.missingImages?.length || res.error);
       if (quiet && !failed && !warning && durationMs < 1500) return;

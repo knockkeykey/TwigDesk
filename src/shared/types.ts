@@ -206,6 +206,7 @@ export type AiProviderPreset = 'deepseek' | 'openai' | 'ollama' | 'custom';
 export type AiUsageFeature =
   | 'organize'
   | 'cleanup'
+  | 'combined'
   | 'titles'
   | 'tagRules'
   | 'virtualName'
@@ -274,6 +275,7 @@ export interface CleanupCandidate {
   url: string;
   favIconUrl?: string;
   category: CleanupCandidateCategory;
+  keptTabId?: number;
   reason: string;
   defaultChecked: boolean;
   lastAccessed?: number;
@@ -312,6 +314,9 @@ export interface Settings {
   originRailEnabled?: boolean;
   originRailOpacity?: number; // 0..100, default 33
   visitTrailOpacity?: number; // 0..100, default 33
+  treeExpandSpeed?: number;
+  treeCollapseSpeed?: number;
+  tabRemovalSpeed?: number; // Percent of the original animation speed
   newWorkspaceTabFirst?: boolean;
   newChildFirst?: boolean;
   autoLocateOnBackgroundChild?: boolean; // default true: auto-locate active parent tab when a background child tab opens from it
@@ -414,7 +419,7 @@ export type RuntimeMessage = (
   | { type: 'RECOVER_WORKSPACE_TABS'; workspaceId?: string }
   | { type: 'RECOVER_UNGROUPED_TABS' }
   | { type: 'RETRY_SAVE' }
-  | { type: 'UNDO' | 'REDO' }
+  | { type: 'UNDO' | 'REDO'; expectedAction?: string }
   | { type: 'CREATE_WORKSPACE_WITH_TAB'; tabId: number; windowId?: number }
   | { type: 'CREATE_WORKSPACE'; name?: string; color?: WorkspaceColorId; windowId?: number; withNewTab?: boolean }
   | { type: 'UPDATE_UNGROUPED'; patch: Partial<Pick<Workspace, 'name' | 'color'>> }
@@ -508,7 +513,7 @@ export type RuntimeMessage = (
   | { type: 'DELETE_TODO'; workspaceId: string; todoId: string }
   | { type: 'ADD_STASH_IMAGES'; workspaceId: string; images: StashedImage[] }
   | { type: 'DELETE_STASH_IMAGE'; workspaceId: string; imageId: string }
-  | { type: 'ACTIVATE_TAB'; tabId: number }
+  | { type: 'ACTIVATE_TAB'; tabId: number; reveal?: boolean }
   | { type: 'SET_TABS_MUTED'; tabIds: number[]; muted: boolean }
   | { type: 'RETURN_TO_RECENT_TAB'; windowId: number; tabId?: number }
   | { type: 'CREATE_WORKSPACE_TAB'; workspaceId: string | null; windowId?: number }
@@ -520,6 +525,7 @@ export type RuntimeMessage = (
   | { type: 'CREATE_CHILD_TAB'; parentTabId: number; virtualEntry?: 'row' | 'menu' }
   | { type: 'DUPLICATE_TAB'; tabId: number }
   | { type: 'CLOSE_TAB'; tabId: number; includeSubtree?: boolean }
+  | { type: 'CLOSE_TABS'; tabIds: number[]; workspaceId: string | null; windowId: number }
   | { type: 'TOGGLE_TAB_COLLAPSE'; tabId: number }
   | { type: 'SET_TREE_COLOR'; tabId: number; color: TreeColorChoice }
   | { type: 'SET_TAB_TAG'; tabId: number; tag: TagBadge | null }
@@ -550,6 +556,10 @@ export type RuntimeMessage = (
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
   | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
   | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string>; aiActions?: Record<number, 'close'> } & CleanupTarget)
+  | ({ type: 'PREVIEW_COMBINED'; requestId: string; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep';
+       refresh?: boolean; batchCount?: number; local?: boolean; fallbackId?: string } & CleanupTarget)
+  | { type: 'CANCEL_COMBINED'; requestId: string }
+  | ({ type: 'APPLY_COMBINED'; planId: string; tabIds: number[]; sections: AiOrganizeSection[] } & CleanupTarget)
   | { type: 'CLEAR_AI_CONTEXT' }
   | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
   | { type: 'APPLY_AI_UNGROUPED'; windowId: number; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature: string }
@@ -561,9 +571,7 @@ export type RuntimeMessage = (
   | { type: 'AI_NAME_VIRTUAL_TAB'; tabId: number; auto?: boolean }
   | { type: 'AI_SEMANTIC_SEARCH'; query: string; includeSnapshots?: boolean; consent?: 'standard' | 'deep' }
   | { type: 'OPEN_SNAPSHOT_URL'; url: string; windowId?: number }
-  | { type: 'PREVIEW_SMART_ORGANIZE'; workspaceId?: string | null; windowId?: number }
-  | { type: 'SMART_ORGANIZE_UNGROUPED'; workspaceId?: string | null; windowId?: number; plan?: import('./smartOrganize').SmartOrganizeGroup[] }
-  | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number }
+  | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number; returnedTabId?: number }
   | { type: 'UPDATE_SETTINGS'; settings: Settings; preserveAnalytics?: boolean }
   | { type: 'IMPORT_STATE'; payload: unknown }
   | { type: 'EXPORT_STATE' }

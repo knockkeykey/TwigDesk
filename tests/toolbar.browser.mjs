@@ -86,6 +86,10 @@ try {
     await mouse('mouseReleased', fraction, 0);
     return options.run(sel => document.querySelector(sel).valueAsNumber, slider);
   }
+  // Measure final positions after the toolbar finishes moving, including sound button removal.
+  const waitForLayout = () => until(() => panel.run(() =>
+    [...document.querySelector('.sp-actions').children].every(el =>
+      !el.getAnimations().some(animation => animation.playState === 'running'))), 'toolbar layout settled');
   const checkWidth = async value => {
     await until(() => options.run(async (selector, value) => {
       const stored = (await chrome.storage.local.get('tabspace_state_v1')).tabspace_state_v1;
@@ -93,7 +97,7 @@ try {
     }, slider, value), 'saved width ' + value);
     await until(() => panel.run(value => +getComputedStyle(document.querySelector('.sp-actions'))
       .getPropertyValue('--search-width') === value / 100, value), 'live width');
-    await delay(280);
+    await waitForLayout();
     const { input, offsets } = await panel.run(() => {
       const row = document.querySelector('.sp-actions');
       const { left, width } = row.getBoundingClientRect();
@@ -167,7 +171,7 @@ try {
     await until(() => panel.run(() => !document.querySelector('.sp-search-bar') &&
       document.querySelector('.sp-actions').offsetWidth === document.querySelector('.sp-header-row').offsetWidth),
       'full-width actions');
-    await delay(280);
+    await waitForLayout();
     assert.ok(await panel.run(() => {
       const actions = document.querySelector('.sp-actions');
       const { left, width } = actions.getBoundingClientRect();

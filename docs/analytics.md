@@ -9,7 +9,7 @@
 | 要回答的问题 | 计算方式 | 容易误读的地方 |
 | --- | --- | --- |
 | 新用户有没有用起来 | 以首次记录 `extension_installed` 的安装为一组，看 24 小时内首次建工作区、成树或完成整理的比例，再看第 7 天的 `daily_active` | 成树用 `quest_completed(tree)`，已有父子关系也可能触发。首装自动打开任务页不算活跃 |
-| 每个活跃安装建了几个工作区 | 手动成功次数 `workspace_created` ＋ 本地智能整理的 `smart_organize_applied.group_count` 之和 ＋ AI 整理的 `ai_organize_applied.created_count` 之和，除以同期去重活跃安装数 | 手动建区按 `via=blank/from_tab` 拆分。AI 分组可能沿用已有工作区。只统计成功操作，导入、恢复副本、原生分组同步和中途失败不计 |
+| 每个活跃安装建了几个工作区 | 手动成功次数 `workspace_created` ＋ AI 整理的 `ai_organize_applied.created_count` 之和，除以同期去重活跃安装数 | 手动建区按 `via=blank/from_tab` 拆分。AI 分组可能沿用已有工作区。只统计成功操作，导入、恢复副本、原生分组同步和中途失败不计 |
 | 用户更常用什么功能 | 按周看成功使用某功能的去重安装数占活跃安装数的比例、每个使用安装的成功次数，以及下一周复用率 | 只比较同一时间范围、版本和渠道。排除自动命名、后台恢复等自动行为。使用频率不能直接代表满意度 |
 | AI 配置卡在哪里 | 同安装按时间顺序看 `ai_setup(shown → configure)` → `ai_connection_tested` → `ai_setup_saved` → `ai_setup(resumed)` | 配置链接、暂不使用、本地模式、原目标失效单独分析。语义找回当前只跳转设置。续接到确认页也算 resumed，模型成功另看 |
 | 整理建议是否有用 | 分工作区、未分组原地、未分组跨区，看开始 → 非空预览 → 确认 → 应用成功。确认时看 `adjusted`，再看应用后短期撤销 | `adjusted` 是整理预览草稿是否被编辑过。重新生成、改范围会产生新预览。撤销可能针对其他操作 |
@@ -24,7 +24,7 @@
 | 活跃与引导 | `daily_active` 按安装本地自然日首次有效交互记录，含失败尝试。后台唤醒、定时器、状态读取、页面打开不计。普通激活标签仅触发日活判断。入口看 `options_opened`、`options_section_viewed`、`sidepanel_opened`。按 `quest_id` 看 `quest_started / quest_open_failed / quest_stopped / quest_completed`，完成按首次写入计，允许自然完成 |
 | 工作区与树 | `workspace_updated / workspace_deleted / workspace_moved_window / panel_reordered`。用 `tab_moved` 区分跨区、子级、虚拟父级。另看 `virtual_tab_created` 的创建、包裹和替换，以及 `child_tab_created / tree_reordered / divider_created / tab_position_pinned` |
 | 查找与回访 | `search_started` 仅从空输入变为有效文字时触发。`search_result_selected` 区分回车、点行、语义结果及结果类型，仅表示选择。`ai_semantic_search_used` 包含结果数量区间。回访看 `recent_tab_returned / active_tab_located / visit_trail_clicked` |
-| 整理与清扫 | `ai_plan_action` 记录开始、授权、切换范围、重试、重生成、取消、确认。`ai_consent_required` 是等待授权。`ai_organize_previewed / ai_organize_applied` 区分预览和实际应用。本地看 `smart_organize_previewed / smart_organize_applied / workspace_organized.changed`。清扫看 `workspace_cleanup_previewed / ai_cleanup_previewed / workspace_cleanup_executed`，AI 入口可能只用了本地建议。关闭数来自执行结果，部分关闭记失败 |
+| 整理与清扫 | `ai_plan_action` 记录开始、授权、切换范围、重试、重生成、取消、确认。`ai_consent_required` 是等待授权。`ai_organize_previewed / ai_organize_applied` 区分预览和实际应用。本地看 `workspace_organized.changed`。清扫看 `workspace_cleanup_previewed / ai_cleanup_previewed / workspace_cleanup_executed`，AI 入口可能只用了本地建议。关闭数来自执行结果，部分关闭记失败 |
 | AI 标题与规则 | `ai_title_action` 是命令处理成功。`ai_title_batch` 是包含手动任务的一批处理结果，包括暂停、已保存和保存失败，自动任务独立运行时不上报。`tag_rule_suggestions` 区分 AI、本地、混合、无候选和异常。`tag_rule_submitted` 记录提交来源，实际规则列表变化看 `preferences_changed.tag_rules` |
 | 设置与日常工具 | `preferences_changed` 仅在成功写入且选定字段变化后记录，忽略滑轨连续调节与密钥内容。另看标签、树色、待办、图片暂存、组件、收藏和久坐提醒。收藏导入按实际新增数分桶。反馈仅记提交成功、类型及是否附带图片或日志 |
 | 数据保护 | `snapshot_created` 仅手动快照。`snapshot_restored` 区分续接、部分完成与补开数量。`tabs_recovered / groups_repaired / startup_recovery` 分开看手动补开、原位修复和后台启动补开或重试。补开零页可能是复用现有页面。完整 `backup_exported` 表示触发下载，无法确认文件落盘。`backup_imported` 表示导入恢复点。`history_action` 记录撤回和重做是否生效及有无跳过项 |

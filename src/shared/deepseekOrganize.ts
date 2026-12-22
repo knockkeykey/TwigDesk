@@ -188,6 +188,7 @@ export async function requestAiPlan(
   userPayload: object,
   fetchImpl: typeof fetch = fetch,
   feature: AiUsageFeature = 'organize',
+  signal?: AbortSignal,
 ): Promise<string> {
   const config: ResolvedAiConfig =
     typeof keyOrConfig === 'string'
@@ -198,7 +199,7 @@ export async function requestAiPlan(
     const res = await requestAiChat(
       config,
       {
-        feature,
+        feature, signal,
         systemPrompt,
         userContent: userPayload,
         temperature: 0.2,

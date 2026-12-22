@@ -69,7 +69,11 @@ Generating or refining suggestions, including after a successful connection test
 
 ### 可选 DeepSeek AI 整理与清扫 / Optional DeepSeek AI organization and cleanup
 
-整理和清扫的 AI 开关默认关闭。首次使用需同意。开启任一开关并授权后，本机按网址指纹汇总近 7 天的前台访问次数和估算停留时间，不读取浏览器已有历史。切换到后台或连续 60 秒没有交互时暂停计时。关闭两个开关可停止新增统计。统计、授权与页面摘要缓存不随工作区备份导出。
+「清扫并整理」沿用两个独立的 AI 开关。两者均关闭时仅在本机处理。预览所需的页面信息、网址和分类建议保存在本机的浏览器会话存储中，用于确认前核对页面和五分钟内复用结果。清除摘要缓存会一并清除这些预览。预览缓存不随备份导出。
+
+Combined cleanup and organization respects both AI switches. With both off, processing stays on your device. The extension keeps page details, URLs and suggested groups in local browser session storage to validate your selection and reuse results for five minutes. Clearing the page summary cache also clears these previews. Backups exclude the preview cache.
+
+整理和清扫的 AI 开关默认开启。向模型发送页面信息前，需要先配置 AI 服务并同意分析。开启任一开关并授权后，本机按网址指纹汇总近 7 天的前台访问次数和估算停留时间，不读取浏览器已有历史。切换到后台或连续 60 秒没有交互时暂停计时。关闭两个开关可停止新增统计。统计、授权与页面摘要缓存不随工作区备份导出。
 
 手动请求 AI 分析时，扩展直接通过 HTTPS 向 `api.deepseek.com` 发送标题、去除查询参数的精简站点路径、标签、子树摘要、打开来源关系、最近访问间隔、访问统计、工作区名称和部分待办、分组规则名称、手动分隔线名称。仅在未分组整理开启「移入已有或新建工作区」时，才额外提供同窗口候选工作区名称及每个工作区最多 5 个页面标题。标签页和工作区用本次请求内的临时编号表示。
 
@@ -77,7 +81,7 @@ Generating or refining suggestions, including after a successful connection test
 
 API Key 保存在本机，直接用于 DeepSeek 认证。测试连接仅请求模型列表。使用可能产生费用，DeepSeek 根据其服务条款和隐私政策处理收到的信息。
 
-AI organization and cleanup are off by default. Once you consent and enable either switch, the extension aggregates foreground visits and estimated active time locally by URL fingerprint for the most recent seven days. It does not read existing browser history. Time tracking pauses in the background or after 60 seconds without interaction. Turn off both switches to stop recording. Statistics, consent and page excerpts are excluded from workspace backups.
+Both AI switches default to on. Sending page information to a model requires a configured AI service and your consent. Once you consent and enable either switch, the extension aggregates foreground visits and estimated active time locally by URL fingerprint for the most recent seven days. It does not read existing browser history. Time tracking pauses in the background or after 60 seconds without interaction. Turn off both switches to stop recording. Statistics, consent and page excerpts are excluded from workspace backups.
 
 Only manual AI analysis sends requests to `api.deepseek.com` over HTTPS. Inputs can include titles, shortened paths without query parameters, labels, child summaries, opener relationships, recency, visit totals, workspace names and selected tasks, rule names and divider names. Organizing ungrouped tabs can include candidate workspaces in the same window and up to five titles per workspace. Tab and workspace IDs are temporary aliases.
 

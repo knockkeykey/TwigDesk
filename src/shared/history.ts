@@ -14,6 +14,7 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   ADD_STASH_IMAGES: '暂存图片', DELETE_STASH_IMAGE: '删除暂存图片',
   CREATE_WORKSPACE_TAB: '新建标签页', CREATE_SIBLING_TAB: '新建同级标签',
   CREATE_CHILD_TAB: '新建子标签', DUPLICATE_TAB: '复制标签页', CLOSE_TAB: '关闭标签页',
+  CLOSE_TABS: '一起删除标签页',
   CREATE_VIRTUAL_TAB: '新建虚拟标签页', RENAME_VIRTUAL_TAB: '重命名虚拟标签页',
   AI_NAME_VIRTUAL_TAB: 'AI 命名虚拟标签页',
   REPLACE_WITH_VIRTUAL_TAB: '替换为虚拟标签页', REPLACE_WITH_NEW_TAB: '替换为新标签页',
@@ -22,8 +23,9 @@ export const HISTORY_LABELS: Partial<Record<RuntimeMessage['type'], string>> = {
   MOVE_TAB_TO_NEW_WINDOW: '移至新窗口',
   ADD_DIVIDER: '添加分隔线', UPDATE_DIVIDER: '修改分隔线', DELETE_DIVIDER: '删除分隔线',
   REORDER_WORKSPACE_ITEM: '工作区内排序', QUICK_ORGANIZE_WORKSPACE: '整理工作区',
+  APPLY_COMBINED: '清扫并整理',
   EXECUTE_WORKSPACE_CLEANUP: '清理噪音标签', APPLY_AI_ORGANIZE_WORKSPACE: 'AI 整理工作区',
-  APPLY_AI_UNGROUPED: 'AI 整理未分组', SMART_ORGANIZE_UNGROUPED: '智能整理',
+  APPLY_AI_UNGROUPED: 'AI 整理未分组',
 };
 
 interface EntityChange<T> {
@@ -34,6 +36,7 @@ interface EntityChange<T> {
 }
 
 export interface HistoryEntry {
+  actionId?: string;
   label: string;
   workspaces: EntityChange<Workspace>[];
   defaultWorkspaces?: EntityChange<Workspace>[];
@@ -121,7 +124,7 @@ export function createHistoryEntry(before: AppState, after: AppState, label: str
 /** Old close records also captured unrelated asynchronous browser regrouping. */
 export function sanitizeCloseHistory(entry: HistoryEntry): void {
   if (entry.retry) sanitizeCloseHistory(entry.retry);
-  if (entry.label !== HISTORY_LABELS.CLOSE_TAB) return;
+  if (entry.label !== HISTORY_LABELS.CLOSE_TAB && entry.label !== HISTORY_LABELS.CLOSE_TABS) return;
   // Removing only a virtual parent is a local tree edit. Keep its sibling
   // order changes as well so undo puts it back in the original slot.
   if (entry.tabs.some(change => change.before?.virtual && !change.after) &&

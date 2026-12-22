@@ -11,6 +11,8 @@ import { AiSettingsPanel, type AiSubTab } from './AiSettingsPanel';
 import { AiTitleSettings } from './AiTitleSettings';
 import { useAiTitles } from '../shared/useAiTitles';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
+import { ANIMATION_SPEED, animationSpeed } from '../shared/animationSpeed';
+import { TabRemovalPreview, TreePreview } from './MotionPreview';
 import {
   clampPercent,
   DEFAULT_ORIGIN_RAIL_OPACITY,
@@ -37,7 +39,10 @@ import {
   FileJson2,
   FilePlus2,
   FileText,
+  FoldVertical,
+  UnfoldVertical,
   FolderKanban,
+  Gauge,
   GitBranch,
   GitFork,
   GitPullRequest,
@@ -1292,6 +1297,42 @@ export const App: React.FC = () => {
                           }
                         />
                       </div>
+
+                      <PercentSliderRow
+                        icon={<UnfoldVertical size={17} />}
+                        tint="blue"
+                        label="树展开动画速度"
+                        description="拖动预览子标签展开的速度。100% 为原速。"
+                        {...ANIMATION_SPEED}
+                        saveOnRelease
+                        preview={(speed, dragging) => <TreePreview opening speed={speed} dragging={dragging} />}
+                        value={animationSpeed(settings.treeExpandSpeed)}
+                        onChange={speed => changeSettings({ ...settings, treeExpandSpeed: speed })}
+                      />
+
+                      <PercentSliderRow
+                        icon={<FoldVertical size={17} />}
+                        tint="teal"
+                        label="树收起动画速度"
+                        description="手动收起和自动收起都使用这个速度。"
+                        {...ANIMATION_SPEED}
+                        saveOnRelease
+                        preview={(speed, dragging) => <TreePreview opening={false} speed={speed} dragging={dragging} />}
+                        value={animationSpeed(settings.treeCollapseSpeed)}
+                        onChange={speed => changeSettings({ ...settings, treeCollapseSpeed: speed })}
+                      />
+
+                      <PercentSliderRow
+                        icon={<Gauge size={17} />}
+                        tint="purple"
+                        label="关闭标签页动画速度"
+                        description="拖动预览，向左减速，向右加速。100% 为原速。"
+                        {...ANIMATION_SPEED}
+                        saveOnRelease
+                        preview={(speed, dragging) => <TabRemovalPreview speed={speed} dragging={dragging} />}
+                        value={animationSpeed(settings.tabRemovalSpeed)}
+                        onChange={speed => changeSettings({ ...settings, tabRemovalSpeed: speed })}
+                      />
 
                       <PercentSliderRow
                         icon={<Route size={17} />}

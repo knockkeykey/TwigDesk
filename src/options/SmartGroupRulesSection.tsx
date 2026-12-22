@@ -36,7 +36,7 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
         </header>
         <fieldset className="tg-form">
           <label>
-            分组 / 工作区名称
+            分组名称
             <input placeholder="例如：需求研发" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>

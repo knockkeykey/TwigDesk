@@ -1,10 +1,9 @@
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MOTION_EASE_DRAWER, prefersReducedMotion } from '../../shared/motion';
+import { animateTreeChildren, prefersReducedMotion } from '../../shared/motion';
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
 
-export const TREE_MOTION_DURATION = 260;
-const MIN_REVERSAL_DURATION = 150;
+const MIN_REVERSAL_FRACTION = 150 / 260;
 const REDUCED_FADE_DURATION = 120;
 const MIN_CAPPED_HEIGHT = 120;
 const STICKY_CLEARANCE = 6;
@@ -49,12 +48,14 @@ function notifyMotionSettled(tree: HTMLElement | null) {
 
 export function TreeChildrenPanel({
   open,
+  duration,
   hasContent,
   indent,
   motionEnabled,
   renderChildren,
 }: {
   open: boolean;
+  duration: number;
   hasContent: boolean;
   indent: number;
   motionEnabled: boolean;
@@ -162,26 +163,15 @@ export function TreeChildrenPanel({
       active && fullHeight > 0
         ? Math.min(1, Math.abs(endHeight - startHeight) / fullHeight)
         : 1;
-    const duration = active
-      ? Math.max(MIN_REVERSAL_DURATION, Math.round(TREE_MOTION_DURATION * fraction))
-      : TREE_MOTION_DURATION;
+    const remainingDuration = duration * Math.max(MIN_REVERSAL_FRACTION, fraction);
 
     const nextPhase: Phase = effectiveOpen ? 'opening' : 'closing';
     // Mark data-state synchronously so sibling/parent layout effects see the live motion state.
     element.dataset.state = nextPhase;
 
-    const heightAnimation = element.animate(
-      [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-      { duration, easing: MOTION_EASE_DRAWER, fill: 'both' }
+    const { heightAnimation, opacityAnimation } = animateTreeChildren(
+      element, effectiveOpen, remainingDuration, startHeight, endHeight, startOpacity
     );
-    const opacityFrames: Keyframe[] = effectiveOpen
-      ? [{ opacity: startOpacity }, { offset: 0.55, opacity: 1 }, { opacity: 1 }]
-      : [{ opacity: startOpacity }, { offset: 0.72, opacity: 0 }, { opacity: 0 }];
-    const opacityAnimation = element.animate(opacityFrames, {
-      duration,
-      easing: MOTION_EASE_DRAWER,
-      fill: 'both',
-    });
 
     const record: ActiveMotion = { heightAnimation, opacityAnimation, fullHeight };
     motionRef.current = record;
@@ -191,7 +181,7 @@ export function TreeChildrenPanel({
       }
     };
     setPhase(nextPhase);
-  }, [effectiveOpen, hasContent, motionEnabled]);
+  }, [effectiveOpen, hasContent, motionEnabled, duration]);
 
   if (!hasContent || (!effectiveOpen && phase === 'closed')) return null;
 
@@ -238,6 +228,7 @@ export function followTreeToggle(rowEl: HTMLElement | null, expanding: boolean):
 
   let destVisualTop: number | undefined;
   let initialProgress = 0;
+  let travel = 0;
   const controller = new AbortController();
   const stop = () => controller.abort();
   for (const event of ['wheel', 'pointerdown', 'keydown', 'touchstart', 'click']) {
@@ -314,7 +305,9 @@ export function followTreeToggle(rowEl: HTMLElement | null, expanding: boolean):
       }
     }
 
-    const travel = initialProgress >= 1 ? 1 : (progress - initialProgress) / (1 - initialProgress);
+    // A slower sibling may still be folding after this branch has opened.
+    // Keep the row anchored without running its scroll path backwards.
+    travel = Math.max(travel, initialProgress >= 1 ? 1 : (progress - initialProgress) / (1 - initialProgress));
     const desiredVisualTop = startVisualTop + (destVisualTop - startVisualTop) * travel;
     const liveRowContentTop =
       rowEl!.getBoundingClientRect().top - panel!.getBoundingClientRect().top + panel!.scrollTop;
@@ -322,7 +315,7 @@ export function followTreeToggle(rowEl: HTMLElement | null, expanding: boolean):
     if (Math.abs(panel!.scrollTop - nextScrollTop) >= 0.5) {
       panel!.scrollTop = nextScrollTop;
     }
-    if (progress >= 1) return stop();
+    if (progress >= 1 && !treeList!.querySelector('.tree-children:is([data-state="opening"], [data-state="closing"])')) return stop();
     requestAnimationFrame(follow);
   }
 

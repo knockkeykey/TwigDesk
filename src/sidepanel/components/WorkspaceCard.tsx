@@ -21,8 +21,6 @@ import { OrganizeButton } from './OrganizeButton';
 
 interface WorkspaceCardProps {
   workspace: Workspace;
-  onGroupByRule?: (id: string | null, windowId?: number) => void;
-  smartBusy?: boolean;
   primaryDefault?: boolean;
   clearSearch?: () => void;
   tabs: TabNode[];
@@ -58,8 +56,6 @@ interface WorkspaceCardProps {
 export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   workspace,
   primaryDefault,
-  onGroupByRule,
-  smartBusy,
   clearSearch,
   tabs,
   totalTabCount,
@@ -263,8 +259,6 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             onShowToast={onShowToast}
             onOpen={() => setMenuOpen(false)}
             onSmart={handleSmartOrganize}
-            smartBusy={smartBusy}
-            onGroupByRule={() => onGroupByRule?.(target.workspaceId, workspace.windowId ?? undefined)}
           />
           <WorkspaceMoreButton onAddVirtual={addVirtual} titleTarget={target}
             open={menuOpen || forceMenuOpen}

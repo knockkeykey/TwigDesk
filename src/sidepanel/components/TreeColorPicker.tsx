@@ -9,6 +9,9 @@ export const TreeColorContext = React.createContext<{
   settings: typeof DEFAULT_TREE_COLORS;
   originRailEnabled: boolean;
   tabHoverDetailsEnabled?: boolean;
+  treeExpandSpeed?: number;
+  treeCollapseSpeed?: number;
+  tabRemovalSpeed?: number;
   counts?: Map<number, number>;
   titles?: Map<number, string>;
   titleView?: import('../../shared/tabTitles').TitleView;

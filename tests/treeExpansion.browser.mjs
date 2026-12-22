@@ -87,6 +87,7 @@ try {
       const treeList = openBranch.closest('.tree-list');
       const openHeights = [];
       const closeHeights = [];
+      let durations;
       let sawSimultaneous = false;
       let treeListBlinked = false;
       let running = true;
@@ -98,6 +99,7 @@ try {
         if (closePanel) closeHeights.push(closePanel.getBoundingClientRect().height);
         if (openPanel?.dataset.state === 'opening' && closePanel?.dataset.state === 'closing') {
           sawSimultaneous = true;
+          durations ??= [openPanel, closePanel].map(el => el.getAnimations().map(a => a.effect.getTiming().duration));
         }
         if (treeList.getAnimations().length > 0) treeListBlinked = true;
         requestAnimationFrame(sample);
@@ -105,7 +107,7 @@ try {
       requestAnimationFrame(sample);
       window.__finishTreeSwitch = () => {
         running = false;
-        return { openHeights, closeHeights, sawSimultaneous, treeListBlinked };
+        return { openHeights, closeHeights, sawSimultaneous, treeListBlinked, durations };
       };
     }, openId, autoCloseId);
 
@@ -127,6 +129,7 @@ try {
   };
 
   const expandA = await observeSwitch(rootA, rootB);
+  assert.deepEqual(expandA.durations, [[260, 260], [260, 260]]);
   assert.equal(expandA.treeListBlinked, false, 'tree-list must not fall back to opacity blink');
   assert.equal(expandA.sawSimultaneous, true, 'expanding A and auto-collapsing B should animate together');
   const maxOpenA = Math.max(...expandA.openHeights);
@@ -141,6 +144,43 @@ try {
   );
   console.log('PASS tall tree expand + simultaneous auto-collapse animate smoothly without opacity blink');
 
+  const options = await browser.page('options.html#appearance');
+  const speeds = async () => (await send('GET_STATE')).state.settings;
+  const adjust = async (opening, key, value) => {
+    const label = opening ? '树展开动画速度' : '树收起动画速度';
+    const field = opening ? 'treeExpandSpeed' : 'treeCollapseSpeed';
+    const slider = `input[aria-label="${label}"]`;
+    const sample = `.tree-sample[data-opening="${opening}"] .sample-children`;
+    await options.cdp('Page.bringToFront');
+    await until(() => options.run(sel => !!document.querySelector(sel)?.offsetWidth, slider), label);
+    await options.run(sel => document.querySelector(sel).focus(), slider);
+    for (const type of ['keyDown', 'keyUp']) {
+      await options.cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Home' ? 36 : 35 });
+    }
+    const checkPreview = async () => {
+      const timings = await options.run(sel => document.querySelector(sel).getAnimations().map(a => ({
+        duration: a.effect.getTiming().duration,
+        heights: a.effect.getKeyframes().map(frame => frame.height).filter(Boolean),
+      })), sample);
+      assert.equal(timings.length, 2);
+      assert.ok(timings.every(t => Math.abs(t.duration - 26000 / value) < 0.01));
+      const heights = timings.find(t => t.heights.length).heights.map(parseFloat);
+      assert.equal(heights[0] < heights[1], opening);
+    };
+    await checkPreview();
+    await until(async () => (await speeds())[field] === value, 'saved ' + label);
+    await clickElement(options, `button[aria-label="重播${opening ? '树展开' : '树收起'}动画"]`);
+    await checkPreview();
+  };
+  await adjust(true, 'End', 300);
+  await adjust(false, 'Home', 25);
+  await options.cdp('Page.reload');
+  await until(() => options.run(() => ['树展开动画速度', '树收起动画速度', '关闭标签页动画速度']
+    .map(label => document.querySelector(`input[aria-label="${label}"]`)?.value).join() === '300,25,100'
+  ).catch(() => false), 'independent persisted motion speeds');
+  await panel.cdp('Page.bringToFront');
+  console.log('PASS independent speeds, preview directions, replay and settings reload');
+
   // 2. Scroll down to rootB below tall rootA and click rootB: verify rootB stays in view
   //    (no jumping off-screen above/below) while rootA folds above it.
   await panel.run(id => {
@@ -151,6 +191,8 @@ try {
   }, rootB);
 
   const expandB = await observeSwitch(rootB, rootA);
+  assert.ok(expandB.durations[0].every(ms => Math.abs(ms - 260 / 3) < 0.01));
+  assert.deepEqual(expandB.durations[1], [1040, 1040]);
   assert.equal(expandB.sawSimultaneous, true, 'expanding B should simultaneously fold A above it');
   const posB = await panel.run(id => {
     const scroller = document.querySelector('.sp-content');
@@ -258,6 +300,14 @@ try {
     'reduced motion should not leave height panels animating'
   );
   console.log('PASS reduced motion settles cleanly without spatial height animation');
+  await options.cdp('Page.bringToFront');
+  for (const direction of ['展开', '收起']) {
+    await clickElement(options, `[aria-label="恢复树${direction}动画速度默认值"]`);
+  }
+  await until(async () => {
+    const settings = await speeds();
+    return settings.treeExpandSpeed === 100 && settings.treeCollapseSpeed === 100;
+  }, 'tree speeds restored');
 } finally {
   await browser?.close();
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });

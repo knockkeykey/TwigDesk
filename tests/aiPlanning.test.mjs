@@ -48,6 +48,22 @@ test('unknown ids, duplicate assignments, invalid actions and parent cycles are 
     { ...suggestion, action: 'archive' }, { ...suggestion, action: 'later' }, suggestion, suggestion, { ...suggestion, tabId: 3 }] }, [1]), [suggestion]);
 });
 
+test('AI reasons distinguish suspected duplicates and hide request-local tab references', () => {
+  const reasons = [
+    'SSO 登录检查中转页，已完成跳转', '与标签17重复的 SSO 登录检查中转页',
+    '与标签页 #１７ 内容相同', '重复页面 · 保留最近访问', '疑似重复 · 登录中转页',
+    'Duplicate of tabId: 17', '与第 17 个标签页相似', '登录中转页，未完成跳转',
+    '已完成搜索', '已闲置 17 天', '已跳转至 tabId=17', '见标签页【17】',
+  ];
+  const suggestions = reasons.map((reason, i) => ({ tabId: i + 1, action: 'close', reason }));
+  assert.deepEqual(parseCleanup({ suggestions }, suggestions.map(s => s.tabId)).map(s => s.reason), [
+    '登录中转页 · 已完成跳转', '疑似重复 · 登录中转页',
+    '疑似重复', '疑似重复', '疑似重复 · 登录中转页',
+    '疑似重复', '疑似重复', '登录中转页，未完成跳转',
+    '已完成搜索', '已闲置 17 天',
+  ]);
+});
+
 test('preview and execution retain manual dividers, unselected slots and existing child relationships', () => {
   const tabs = [tab(1),tab(2),tab(3),tab(4),tab(5),tab(6,{ parentTabId: 4 })];
   const row = tabId => ({ kind: 'tab', tabId });

@@ -173,47 +173,49 @@ export const TodoRow: React.FC<TodoRowProps> = ({
 
       {!isEditing && (
         <div className="todo-actions">
-          {canEdit && (
+          <div className="todo-actions-inner">
+            {canEdit && (
+              <button
+                type="button"
+                className="todo-edit-btn"
+                title="编辑待办"
+                onClick={() => onStartEdit(todo.id)}
+              >
+                <Pencil size={12} />
+              </button>
+            )}
+
+            {canEdit && !due && (
+              <button
+                type="button"
+                className={`todo-time-btn ${isTimeOpen ? 'active' : ''}`}
+                title="设置时间"
+                onClick={(e) => onOpenTimePicker(todo, e.currentTarget)}
+              >
+                <Clock size={12} />
+              </button>
+            )}
+
+            {onJumpDate && todo.dueAt !== undefined && (
+              <button
+                type="button"
+                className="todo-cal-jump"
+                title="定位到该日期"
+                onClick={() => onJumpDate(todo.dueAt!)}
+              >
+                <CalendarDays size={12} />
+              </button>
+            )}
+
             <button
               type="button"
-              className="todo-edit-btn"
-              title="编辑待办"
-              onClick={() => onStartEdit(todo.id)}
+              className="todo-del"
+              title="删除待办"
+              onClick={() => onDelete(todo.id)}
             >
-              <Pencil size={12} />
+              <Trash2 size={12} />
             </button>
-          )}
-
-          {canEdit && !due && (
-            <button
-              type="button"
-              className={`todo-time-btn ${isTimeOpen ? 'active' : ''}`}
-              title="设置时间"
-              onClick={(e) => onOpenTimePicker(todo, e.currentTarget)}
-            >
-              <Clock size={12} />
-            </button>
-          )}
-
-          {onJumpDate && todo.dueAt !== undefined && (
-            <button
-              type="button"
-              className="todo-cal-jump"
-              title="定位到该日期"
-              onClick={() => onJumpDate(todo.dueAt!)}
-            >
-              <CalendarDays size={12} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="todo-del"
-            title="删除待办"
-            onClick={() => onDelete(todo.id)}
-          >
-            <Trash2 size={12} />
-          </button>
+          </div>
         </div>
       )}
     </div>

@@ -310,7 +310,8 @@ try {
   assert.equal((await state()).tabs[x].workspaceId, null);
   assert.equal((await state()).tabs[child].parentTabId, x);
   console.log('PASS consent, payload, exclusions, existing/new destinations, subtree and undo');
-  await mock(inPlace);
+  // After undo the options tab can separate Related from Research. Nest the two adjacent roots.
+  await mock({ sections: [{ title: '独立调研', tabIds: [2, 3], parents: { 3: 2 } }] });
   await openMenu('[aria-label="智能整理未分组标签"]');
   await click(menu + ' .popover-item');
   await present('.ai-nested');
@@ -375,6 +376,19 @@ try {
   assert.equal(preview.select, false);
   assert.ok(preview.disabled);
   assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice :checked[type=checkbox]').length), 0);
+  // Clicking the reason area anywhere inside a row toggles selection, and select-all toggles every row.
+  await click('.ai-choice:has(span[title="Research"]) .ai-choice-reason');
+  assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice input:checked').length), 1);
+  assert.equal(await panel.run(() => document.querySelector('.ai-cleanup-select-all').textContent), '全选');
+  await click('.ai-cleanup-select-all');
+  // Chrome may also open a blank startup page, which is a local cleanup candidate.
+  assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice input:checked').length),
+    await panel.run(() => document.querySelectorAll('.ai-choice').length));
+  assert.equal(await panel.run(() => document.querySelector('.ai-cleanup-select-all').textContent), '取消全选');
+  await inspect('cleanup-selected');
+  await click('.ai-cleanup-select-all');
+  assert.equal(await panel.run(() => document.querySelectorAll('.ai-choice input:checked').length), 0);
+  assert.equal(await panel.run(() => document.querySelector('.ai-cleanup-select-all').textContent), '全选');
   // Pin a page in Chrome after preview. A failed batch must not save or close the other page.
   const originalIndex = await options.run(async id => (await chrome.tabs.get(id)).index, z);
   for (const title of ['Research','Unknown']) await click(`.ai-choice:has(span[title="${title}"]) input`);
@@ -436,7 +450,7 @@ try {
   });
   assert.equal(rejected.ok, false);
   assert.equal((await state()).tabs[b].parentTabId, null);
-  const pinned = await add('Fixed', ws);
+  const excludedRoot = await add('Fixed', ws, undefined, 'private.test');
   await panel.cdp('Page.bringToFront');
   const plan = await ok('PREVIEW_AI_ORGANIZE_WORKSPACE', { workspaceId: ws });
   assert.ok(!(await calls()).at(-1).tabs.some(t => t.title === 'Fixed'));
@@ -444,7 +458,7 @@ try {
   const arranged = await state();
   assert.equal(arranged.tabs[b].parentTabId, a);
   assert.deepEqual(arranged.workspaces.find(w => w.id === ws).rootOrder.slice(-2),
-    [{ kind: 'divider', id: manual.id }, { kind: 'tab', tabId: pinned }]);
+    [{ kind: 'divider', id: manual.id }, { kind: 'tab', tabId: excludedRoot }]);
   await ok('UNDO');
   await mock({ suggestions: [{ tabId: 1, action: 'close', reason: 'Example' }] });
   const clean = await ok('PREVIEW_AI_CLEANUP', { workspaceId: ws });
@@ -452,7 +466,7 @@ try {
   assert.ok(clean.suggestions.every(s => [b,original].includes(s.tabId)));
   assert.deepEqual((await calls()).at(-1).tabs.map(t => t.title), ['Design','Child']);
   assert.equal((await state()).tabs[original].parentTabId, a);
-  console.log('PASS stale layout, pinned page, manual divider, scoped workspace cleanup');
+  console.log('PASS stale layout, excluded page, manual divider, scoped workspace cleanup');
 
   await settings({ aiReading: 'deep' });
   await add('Login', ws);
@@ -592,6 +606,34 @@ try {
   ].some(({ event, properties }) => event === 'operation_failed' && properties.operation === 'cleanup_apply'
     && properties.partial && properties.closed_bucket === '1-3')), 'partial cleanup metric');
   console.log('PASS partial cleanup diagnostic', failure);
+
+  // Mix local URL matches with two distinct login URLs and legacy model wording.
+  const review = (await ok('CREATE_WORKSPACE', { name: '清扫测试' })).workspace.id;
+  const older = await add('Mail', review);
+  const latest = await add('Mail', review);
+  await add('Project', review);
+  const project = await add('Project', review);
+  await ok('CREATE_WORKSPACE_TAB', { workspaceId: review });
+  await add('SSO-A', review, undefined, 'account.test');
+  await add('SSO-B', review, undefined, 'account.test');
+  await mock({ suggestions: [
+    { tabId: 1, action: 'close', reason: 'SSO 登录检查中转页，已完成跳转' },
+    { tabId: 2, action: 'close', reason: '与标签17重复的 SSO 登录检查中转页' },
+  ] });
+  await panel.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await openMenu('#ws-card-' + review + ' [aria-label="整理工作区"]');
+  await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
+  await present('.ai-choice');
+  assert.deepEqual((await calls()).at(-1).tabs.map(t => t.title), ['SSO-A', 'SSO-B']);
+  assert.deepEqual(await panel.run(() => [...document.querySelectorAll('.ai-choice-reason')].map(el => el.textContent)),
+    ['重复页面 · 保留最近访问', '重复页面 · 保留最近访问', '空白页', '登录中转页 · 已完成跳转', '疑似重复 · 登录中转页']);
+  await click('.ai-cleanup-select-all');
+  await inspect('cleanup-reasons');
+  await click('.ai-plan-dialog .smart-dialog-button');
+  await until(async () => !(await state()).tabs[older], 'close older copy');
+  const remaining = Object.values((await state()).tabs).filter(t => t.workspaceId === review);
+  assert.deepEqual(remaining.map(t => t.tabId), [latest, project]);
+  console.log('PASS local keepers survive select-all, AI login reasons have no internal numbers');
 } catch (e) {
   if (panel) {
     console.error(await panel.run(() => document.body.innerText.slice(-600)).catch(() => null));

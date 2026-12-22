@@ -297,8 +297,8 @@ try {
     .map(el => el.textContent).filter(text => text.includes('虚拟') && !text.includes('重命名'))), [insertParent]);
   const parent = await insert([inner]);
   assert.equal((await state()).tabs[parent].parentTabId, root);
-  await delay(300);
-  assert.equal(await run(sel => document.querySelector(sel).getBoundingClientRect().left, row(parent)), initial);
+  await until(() => run((sel, left) => document.querySelector(sel)?.getBoundingClientRect().left === left,
+    row(parent), initial), 'inserted parent settles at the original indentation');
   await ok('UNDO');
   await until(() => run((sel, left) => document.querySelector(sel)?.getBoundingClientRect().left === left,
     row(inner), initial), 'undo restores layout');

@@ -26,12 +26,11 @@ import {
   X,
 } from 'lucide-react';
 import { prefersReducedMotion, triggerArrivalFlash, useFlipList, usePresence } from '../shared/motion';
+import { watchPanelViewport } from './panelViewport';
 import { computeContextualLocateScroll, computeGentleLocateScroll } from './locateScroll';
 import { failureCode, logEvent } from '../shared/diagnostics';
 import { fetchAppState, isMockRuntimeActive, sendMessage, subscribeEvents } from '../shared/runtime';
 import { getEffectiveTag } from '../shared/tagEngine';
-import type { SmartOrganizeGroup } from '../shared/smartOrganize';
-import { SmartOrganizeDialog } from './components/SmartOrganizeDialog';
 import { EmptyIllustration } from '../shared/EmptyIllustration';
 import { applyTheme } from '../shared/theme';
 import { openExtensionPageTab } from '../shared/extensionPage';
@@ -172,10 +171,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     duration: 320,
     resetOnResize: true,
   });
-  const [smartPlan, setSmartPlan] = useState<SmartOrganizeGroup[] | null>(null);
-  const smartSource = useRef<string | null>(null);
-  const [smartBusy, setSmartBusy] = useState(false);
-  const smartLock = useRef(false);
   const [draggedTabId, setDraggedTabId] = useState<number | null>(null);
   const pointerDrag = useRef<(() => void) | null>(null);
   const suppressDragClick = useRef(false);
@@ -274,6 +269,11 @@ export const App: React.FC<SidePanelAppProps> = ({
         .catch(() => {});
     }
   }, [embedded, staticState]);
+
+  useEffect(() => {
+    if (embedded || staticState || demoMode || currentWindowId === null || isMockRuntimeActive()) return;
+    return watchPanelViewport(currentWindowId);
+  }, [embedded, staticState, demoMode, currentWindowId]);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -374,7 +374,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           window.clearTimeout(animFallback);
           run();
         };
-        const animFallback = window.setTimeout(finish, 650);
+        const animFallback = window.setTimeout(finish, Math.max(650, Number(anim.effect?.getComputedTiming().endTime ?? 0) + 100));
         scrollCleanup = () => window.clearTimeout(animFallback);
         void anim.finished.catch(() => {}).then(finish);
         return;
@@ -794,6 +794,9 @@ export const App: React.FC<SidePanelAppProps> = ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
     originRailEnabled: state?.settings.originRailEnabled !== false,
     tabHoverDetailsEnabled: state?.settings.tabHoverDetails !== false,
+    treeExpandSpeed: state?.settings.treeExpandSpeed,
+    treeCollapseSpeed: state?.settings.treeCollapseSpeed,
+    tabRemovalSpeed: state?.settings.tabRemovalSpeed,
     titles, titleView, runTitle, counts: state ? descendantCounts(Object.values(state.tabs)) : undefined,
     search: isSearching && state ? indexTreeRoots(state.tabs) : undefined,
   }), [isSearching, state, titles, titleView, runTitle]);
@@ -1029,57 +1032,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     }
   };
 
-  const runSmartOrganize = async (action: () => Promise<void>) => {
-    if (smartLock.current) return;
-    smartLock.current = true;
-    setSmartBusy(true);
-    try {
-      await action();
-    } catch {
-      showToast('整理未完成，请检查标签后重试');
-    } finally {
-      smartLock.current = false;
-      setSmartBusy(false);
-    }
-  };
-
-  const previewSmartOrganize = (workspaceId: string | null, windowId = effectiveActionWindowId) =>
-    runSmartOrganize(async () => {
-      const preview = await sendMessage<{ ok: boolean; plan: SmartOrganizeGroup[] }>({ type: 'PREVIEW_SMART_ORGANIZE', workspaceId, windowId });
-      if (!preview?.ok) throw new Error('plan failed');
-      if (!preview.plan.length) {
-        showToast('未发现可按规则归组的标签');
-        return;
-      }
-      smartSource.current = workspaceId;
-      setSmartPlan(preview.plan);
-    });
-
-  const confirmSmartOrganize = () =>
-    runSmartOrganize(async () => {
-      if (!smartPlan) return;
-      setSmartPlan(null);
-      const existingWsIds = new Set((state?.workspaces ?? []).map((w) => w.id));
-      const res = await sendMessage<{ ok: boolean; created?: number; stale?: boolean }>({
-        type: 'SMART_ORGANIZE_UNGROUPED', workspaceId: smartSource.current, windowId: smartPlan[0].windowId, plan: smartPlan,
-      });
-      if (res?.stale) {
-        showToast('标签或规则已变化，请再次点击智能整理');
-      } else if (res?.ok) {
-        showToast(`已创建 ${res.created ?? 0} 个工作区并移入标签`);
-        fetchAppState()
-          .then((fresh) => {
-            const addedIds = fresh.workspaces
-              .filter((w) => !existingWsIds.has(w.id))
-              .map((w) => w.id);
-            triggerWorkspaceAbsorb(addedIds);
-          })
-          .catch(() => {});
-      } else {
-        showToast('整理未完成，请检查标签后重试');
-      }
-    });
-
   const handleMoveWorkspaceToCurrentWindow = async (ws: Workspace) => {
     if (currentWindowId === null) return;
     const res = await sendMessage<{ ok: boolean; error?: string }>({
@@ -1267,8 +1219,6 @@ export const App: React.FC<SidePanelAppProps> = ({
         workspace={entry.ws}
         primaryDefault={entry.ws.windowId === effectiveActionWindowId}
         clearSearch={() => setSearchQuery('')}
-        onGroupByRule={previewSmartOrganize}
-        smartBusy={smartBusy}
         tabs={entry.tabs}
         totalTabCount={isSearching ? entry.totalCount : undefined}
         currentWindowId={currentWindowId}
@@ -1432,7 +1382,12 @@ export const App: React.FC<SidePanelAppProps> = ({
       </button>
     ),
     playing: (
-      <PlayingTabsButton tabs={state?.tabs} presence={playingPresence} onShowToast={showToast}
+      <PlayingTabsButton tabs={state?.tabs} currentWindowId={currentWindowId} presence={playingPresence} onShowToast={showToast}
+        caption={tab => {
+          const workspace = tab.workspaceId ? state?.workspaces.find(ws => ws.id === tab.workspaceId)?.name
+            : state && defaultWorkspace(state, tab.windowId).name;
+          return [windowLabelMap.get(tab.windowId), workspace].filter(Boolean).join(' · ');
+        }}
         onSuccess={() => recordToolbar('playing')} />
     ),
     locate: (
@@ -1639,17 +1594,8 @@ export const App: React.FC<SidePanelAppProps> = ({
           <span>设置</span>
         </button>
       </footer>
-      {smartPlan && (
-        <SmartOrganizeDialog
-          plan={smartPlan}
-          tabsById={state?.tabs}
-          windowLabel={isMultiWindow ? windowLabelMap.get(smartPlan[0].windowId) : undefined}
-          onClose={() => setSmartPlan(null)}
-          onConfirm={confirmSmartOrganize}
-        />
-      )}
       {toastPresence.mounted && (
-        <div className="sp-toast" data-presence={toastPresence.state}>
+        <div className="sp-toast" role="status" data-presence={toastPresence.state}>
           {toast ?? lastToastRef.current}
         </div>
       )}

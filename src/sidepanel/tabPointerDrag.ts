@@ -1,5 +1,6 @@
 import { createTabDragPreview } from './tabDragPreview';
 import { DRAG_THRESHOLD, trackPointerDrag } from './pointerDrag';
+import { OUTDENT_STEP_PX } from './tabDropTarget';
 
 const DETACH_DISTANCE = 12;
 
@@ -62,9 +63,11 @@ export function beginTabPointerDrag(
 
     function hitTest(event: PointerEvent): Element | null {
       // The next row slides under the pointer when the source lifts. A small
-      // horizontal movement must not immediately nest the tab under that row.
+      // horizontal movement must not immediately nest the tab under that row,
+      // while an intentional leftward pull begins outdenting immediately.
       if (atOrigin && Math.abs(event.clientY - initial.clientY) < DRAG_THRESHOLD &&
           event.clientY >= origin.top && event.clientY < origin.bottom &&
+          event.clientX > initial.clientX - OUTDENT_STEP_PX &&
           event.clientX >= origin.left + 4 && event.clientX < origin.right) return null;
       atOrigin = false;
       const next = document.elementFromPoint(event.clientX, event.clientY);

@@ -22,6 +22,7 @@ export function configureAiKey() {
 }
 
 const localHints = {
+  清扫并整理: '本次使用本地规则清扫并整理，不更改两个 AI 开关。',
   整理: '本地模式按规则和网站归类，点「整理」执行。',
   清扫: '本地模式可查找重复、空白等页面，点「清扫」预览。',
   标签规则: '本地模式只根据示例网址生成建议。',
@@ -35,7 +36,7 @@ type Props = {
 export function AiKeyDialog({ feature, close, configure, local }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const key = { 整理: 'organize', 清扫: 'cleanup', 标签规则: 'tagRules', 标题精简: 'titles',
+  const key = { 清扫并整理: 'combined', 整理: 'organize', 清扫: 'cleanup', 标签规则: 'tagRules', 标题精简: 'titles',
     虚拟页命名: 'virtualName', 语义搜索: 'semanticSearch' }[feature];
   const record = (action: string) => trackUiEvent('ai_setup', { feature: key, action });
   const dismiss = () => { record('dismiss'); close(); };
@@ -47,7 +48,7 @@ export function AiKeyDialog({ feature, close, configure, local }: Props) {
     shown.current = true;
     return () => dialog.close();
   }, []);
-  const hasLocal = feature === '整理' || feature === '清扫' || feature === '标签规则';
+  const hasLocal = feature === '清扫并整理' || feature === '整理' || feature === '清扫' || feature === '标签规则';
   return <dialog className="ai-key-dialog" ref={ref} aria-labelledby={id} aria-describedby={id + '-info'}
     onCancel={e => { e.preventDefault(); dismiss(); }}>
     <h2 id={id}><KeyRound size={17} aria-hidden="true" />开启 AI 功能</h2>

@@ -136,9 +136,9 @@ checks.push('zero hidden; single other-window tab muted without navigation or me
 
 // Muted tabs can stop producing audio, but the restore button must remain.
 await page.evaluate(() => window.playingReview.setPlaying([]));
-await page.waitForSelector('button[title="恢复 1 个标签页的声音"]');
+await page.waitForSelector('button[title^="恢复 1 个标签页的声音"]');
 await page.evaluate(() => window.playingReview.reopenPanel());
-await page.waitForSelector('button[title="恢复 1 个标签页的声音"]');
+await page.waitForSelector('button[title^="恢复 1 个标签页的声音"]');
 await page.focus('.sp-playing-button');
 await page.keyboard.press('Enter');
 await page.waitForFunction(() => !document.querySelector('.sp-playing-button'));
@@ -148,14 +148,14 @@ checks.push('restore survives silence and reopening; keyboard Enter restores; id
 await page.evaluate(() => window.playingReview.setPlaying([10, 20, 30]));
 await page.waitForFunction(() => document.querySelector('.sp-playing-count')?.textContent.trim() === '2');
 await page.click('.sp-playing-button');
-await page.waitForSelector('button[title="恢复 2 个标签页的声音"]');
+await page.waitForSelector('button[title^="恢复 2 个标签页的声音"]');
 assert(await page.evaluate(() => {
   const tabs = window.playingReview.controller.getState().tabs;
   return tabs[10].muted && tabs[20].muted && tabs[30].muted && !tabs[30].mutedByExtension
     && !document.querySelector('.sp-playing-menu');
 }));
 await page.click('.sp-playing-button');
-await page.waitForSelector('button[title="静音 2 个正在出声的标签页"]');
+await page.waitForSelector('button[title^="静音 2 个正在出声的标签页"]');
 assert(await page.evaluate(() => {
   const tabs = window.playingReview.controller.getState().tabs;
   return !tabs[10].muted && !tabs[20].muted && tabs[30].muted;
@@ -168,7 +168,7 @@ await page.waitForFunction(() => document.querySelector('.sp-toast')?.textConten
 assert.equal(await page.evaluate(() => document.querySelector('.sp-playing-button').disabled), false);
 await page.evaluate(() => { window.playingReview.failMute = false; });
 await page.click('.sp-playing-button');
-await page.waitForSelector('button[title="恢复 2 个标签页的声音"]');
+await page.waitForSelector('button[title^="恢复 2 个标签页的声音"]');
 checks.push('failed mute reports feedback; retry succeeds');
 
 for (const width of [220, 320, 420]) {

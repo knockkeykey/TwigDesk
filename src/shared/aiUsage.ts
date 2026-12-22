@@ -5,6 +5,7 @@ export const AI_USAGE_STORAGE_KEY = 'aiGlobalUsageV1';
 export const AI_USAGE_FEATURES: AiUsageFeature[] = [
   'organize',
   'cleanup',
+  'combined',
   'titles',
   'tagRules',
   'virtualName',
@@ -14,6 +15,7 @@ export const AI_USAGE_FEATURES: AiUsageFeature[] = [
 export const AI_USAGE_FEATURE_LABELS: Record<AiUsageFeature, string> = {
   organize: 'AI 整理',
   cleanup: 'AI 清扫',
+  combined: '清扫并整理',
   titles: '标题精简',
   tagRules: '标签规则',
   virtualName: '虚拟页命名',
@@ -27,6 +29,7 @@ function todayKey(): string {
 function emptyByFeature(): AiUsageSnapshot['byFeature'] {
   return {
     organize: { requests: 0, tokens: 0 },
+    combined: { requests: 0, tokens: 0 },
     cleanup: { requests: 0, tokens: 0 },
     titles: { requests: 0, tokens: 0 },
     tagRules: { requests: 0, tokens: 0 },

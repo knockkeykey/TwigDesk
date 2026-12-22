@@ -10,15 +10,14 @@ const { outputFiles } = await build({
   stdin: { contents: source + `\nglobalThis.harness = {
     get state() { return state; },
     setState(next) { state = next; initPromise = Promise.resolve(); },
-    initial: createInitialState, plan: planSmartOrganize, message: handleMessage,
+    initial: createInitialState, message: handleMessage,
   };`, resolveDir: fileURLToPath(new URL('../src/background/', import.meta.url)), loader: 'ts' },
   bundle: true, write: false, platform: 'node', format: 'iife',
 });
 
-function setup({ refuseMove = false, refuseDelete = false } = {}) {
+function setup({ refuseDelete = false } = {}) {
   const removed = [];
   const ungrouped = [];
-  const grouped = [];
   const event = { addListener() {} };
   const api = new Proxy({}, { get: (_, key) => String(key).startsWith('on') ? event : async () => undefined });
   const chrome = { runtime: api, windows: api, alarms: api, notifications: api, sidePanel: api,
@@ -38,14 +37,7 @@ function setup({ refuseMove = false, refuseDelete = false } = {}) {
         const tabs = context.harness.state.tabs;
         for (const id of Object.keys(tabs)) tabs[id] = { ...tabs[id] };
       },
-      group: async ({ tabIds }) => {
-        if (refuseMove) throw new Error("Tab is being dragged");
-        grouped.push([...tabIds]);
-        // Reproduce asynchronous browser refreshes replacing every TabNode.
-        const tabs = context.harness.state.tabs;
-        for (const id of Object.keys(tabs)) tabs[id] = { ...tabs[id] };
-        return grouped.length;
-      } },
+    },
     tabGroups: { onCreated: event, onUpdated: event, onRemoved: event, onMoved: event,
       update: async () => {}, get: async () => ({}) },
   };
@@ -61,61 +53,23 @@ function setup({ refuseMove = false, refuseDelete = false } = {}) {
     tab(3, 'https://example.com/a'), tab(4, 'https://example.com/b'),
     tab(5, 'https://single.test/'), tab(6, 'https://github.com/b', 'rule-gitlab', 2)]) state.tabs[t.tabId] = t;
   context.harness.setState(state);
-  return { api: context.harness, grouped, state, removed, ungrouped };
+  return { api: context.harness, state, removed, ungrouped };
 }
 
-test('preview is read-only, respects windows, rules, and domain fallback', async () => {
-  const { api, state, grouped } = setup();
-  const result = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-  assert.equal(result.plan.length, 3);
-  assert.deepEqual(JSON.parse(JSON.stringify(result.plan.map((g) => g.tabs.map((t) => t.tabId)))), [[1], [2], [3, 4]]);
-  assert.equal(state.workspaces.length, 0);
-  assert.equal(grouped.length, 0);
-  assert.ok(Object.values(state.tabs).every((t) => t.workspaceId === null));
-});
-
-test('confirmed organize moves all buckets despite browser replacement of TabNodes', async () => {
-  const { api, state, grouped } = setup();
-  const { plan } = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-  const result = await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan });
-  assert.equal(result.created, 3);
-  assert.deepEqual(grouped, [[1], [2], [3, 4]]);
-  for (const group of plan) {
-    const workspace = state.workspaces.find((ws) => ws.name === group.name);
-    assert.ok(workspace);
-    for (const tab of group.tabs) assert.equal(state.tabs[tab.tabId].workspaceId, workspace.id);
+function setupDissolve(options) {
+  const fixture = setup(options);
+  const { state } = fixture;
+  for (const [id, tabIds] of [['other', [1]], ['target', [3, 4]]]) {
+    state.workspaces.push({ id, name: id, windowId: 1, chromeGroupId: tabIds[0], todos: [], dividers: [],
+      rootOrder: tabIds.map(tabId => ({ kind: 'tab', tabId })) });
+    for (const tabId of tabIds) state.tabs[tabId].workspaceId = id;
   }
-  assert.equal(state.tabs[5].workspaceId, null);
-  assert.equal(state.tabs[6].workspaceId, null);
-  const again = await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan });
-  assert.equal(again.stale, true);
-  assert.equal(state.workspaces.length, 3);
-});
-
-test('changed preview or missing confirmation creates no workspaces', async () => {
-  const { api, state } = setup();
-  const { plan } = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-  state.tabs[1].workspaceId = 'already-moved';
-  const result = await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan });
-  assert.equal(result.stale, true);
-  assert.equal(state.workspaces.length, 0);
-  const missing = await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1 });
-  assert.equal(missing.ok, false);
-});
-
-test('Chrome refusing a move does not leave an empty workspace', async () => {
-  const { api, state } = setup({ refuseMove: true });
-  const { plan } = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-  await assert.rejects(api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan }), /浏览器未能移动标签/);
-  assert.equal(state.workspaces.length, 0);
-  assert.ok(Object.values(state.tabs).every((tab) => tab.workspaceId === null));
-});
+  return fixture;
+}
 
 for (const closeTabs of [false, true]) {
   test(`dissolve workspace with closeTabs=${closeTabs} only affects its own tabs`, async () => {
-    const { api, state, removed, ungrouped } = setup();
-    const { plan } = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-    await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan });
+    const { api, state, removed, ungrouped } = setupDissolve();
     const workspaceId = state.tabs[3].workspaceId;
     const result = await api.message({ type: 'DELETE_WORKSPACE', workspaceId, closeTabs });
     assert.equal(result.ok, true);
@@ -130,13 +84,11 @@ for (const closeTabs of [false, true]) {
     }
     assert.deepEqual(removed, closeTabs ? [3, 4] : []);
     assert.deepEqual(ungrouped, closeTabs ? [] : [3, 4]);
-    assert.ok(state.tabs[1].workspaceId);
+    assert.equal(state.tabs[1].workspaceId, 'other');
     assert.equal(state.tabs[6].windowId, 2);
   });
   test(`failed dissolve with closeTabs=${closeTabs} preserves workspace and tabs`, async () => {
-    const { api, state } = setup({ refuseDelete: true });
-    const { plan } = await api.message({ type: 'PREVIEW_SMART_ORGANIZE', windowId: 1 });
-    await api.message({ type: 'SMART_ORGANIZE_UNGROUPED', windowId: 1, plan });
+    const { api, state } = setupDissolve({ refuseDelete: true });
     const workspaceId = state.tabs[3].workspaceId;
     const result = await api.message({ type: 'DELETE_WORKSPACE', workspaceId, closeTabs });
     assert.equal(result.ok, false);

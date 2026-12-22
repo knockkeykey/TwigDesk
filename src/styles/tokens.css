@@ -28,6 +28,9 @@
 
   --accent-system: #007aff;
   --danger-system: #ff3b30;
+  --drop-nest-rgb: 13, 148, 136;
+  --drop-outdent-rgb: 217, 119, 6;
+  --drop-root-rgb: 71, 85, 105;
   --radius-card: 14px;
   --radius-row: 8px;
   --radius-pill: 999px;
@@ -86,6 +89,9 @@
 
   --accent-system: #0a84ff;
   --danger-system: #ff453a;
+  --drop-nest-rgb: 45, 212, 191;
+  --drop-outdent-rgb: 251, 191, 36;
+  --drop-root-rgb: 203, 213, 225;
 
   --ws-tint-alpha: 0.075;
   --ws-tree-alpha: 0.24;
@@ -125,6 +131,9 @@
 
     --accent-system: #0a84ff;
     --danger-system: #ff453a;
+    --drop-nest-rgb: 45, 212, 191;
+    --drop-outdent-rgb: 251, 191, 36;
+    --drop-root-rgb: 203, 213, 225;
 
     --ws-tint-alpha: 0.075;
     --ws-tree-alpha: 0.24;

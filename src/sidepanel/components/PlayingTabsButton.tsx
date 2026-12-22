@@ -1,15 +1,18 @@
 import React, { useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { TabJumpButton } from './TabJumpButton';
 import { sendMessage } from '../../shared/runtime';
 import type { PresenceState } from '../../shared/motion';
 import type { TabNode } from '../../shared/types';
 
 export const PlayingTabsButton: React.FC<{
   tabs?: Record<number, TabNode>;
+  currentWindowId: number | null;
   presence: { mounted: boolean; state: PresenceState };
+  caption: (tab: TabNode) => string;
   onShowToast: (message: string) => void;
   onSuccess: () => void;
-}> = ({ tabs, presence, onShowToast, onSuccess }) => {
+}> = ({ tabs, currentWindowId, presence, caption, onShowToast, onSuccess }) => {
   const [pending, setPending] = useState(false);
   const soundingTabs = Object.values(tabs ?? {}).filter(tab => tab.audible && !tab.muted);
   // Chrome records which extension muted a tab, keeping restore available
@@ -49,10 +52,33 @@ export const PlayingTabsButton: React.FC<{
     }
   };
 
-  return <button
-    className={`icon-btn sp-playing-button ${display.restoring ? 'is-active' : ''}`}
+  const jumpToTab = async (tabId: number) => {
+    try {
+      const result = await sendMessage<{ ok: boolean; windowId?: number; toast?: string }>({
+        type: 'ACTIVATE_TAB', tabId, reveal: true,
+      });
+      if (!result?.ok) {
+        onShowToast('无法跳转，标签页可能已关闭或已切换');
+      } else if (result.windowId !== currentWindowId) {
+        // The destination receives the locate event, but its side panel may be closed.
+        onShowToast(result.toast || '已回到声音所在的标签页');
+      }
+    } catch {
+      onShowToast('无法跳转，请重试');
+    }
+  };
+
+  const hint = display.count === 1 ? '长按跳转到该标签页' : '长按选择要跳转的标签页';
+  return <TabJumpButton
+    targets={targets}
+    caption={caption}
+    menuLabel={display.restoring ? '已静音' : '正在播放'}
+    jumpSingle
+    onJump={jumpToTab}
+    className={`sp-playing-button ${display.restoring ? 'is-active' : ''}`}
     data-presence={presence.state}
-    title={title}
+    title={`${title} · ${hint}`}
+    aria-description="右键或按上下方向键选择标签页"
     aria-label={title}
     aria-pressed={display.restoring}
     aria-hidden={!visible || undefined}
@@ -63,5 +89,5 @@ export const PlayingTabsButton: React.FC<{
     {display.count > 1 && <span className="sp-playing-count" aria-hidden="true">
       {display.count > 99 ? '99+' : display.count}
     </span>}
-  </button>;
+  </TabJumpButton>;
 };

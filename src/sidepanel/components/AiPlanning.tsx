@@ -1,25 +1,30 @@
+import type { CombinedSelection } from './CombinedControls';
+import type { CombinedPlan } from '../../shared/combinedPlan';
 import { trackUiEvent } from '../../shared/analytics';
 import type { usePanelSetup } from '../../shared/aiSetup';
 import { isAiConfigured } from '../../shared/aiClient';
 import { pageIdentity } from '../../shared/tabTitles';
 import type { AiLayout } from '../../shared/aiPlan';
 import React, { createContext, useEffect, useRef, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Check, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { AiKeyDialog } from '../../shared/AiKeyDialog';
+import { EmptyIllustration } from '../../shared/EmptyIllustration';
 import { logEvent } from '../../shared/diagnostics';
 import { sendMessage } from '../../shared/runtime';
 import type { AiOrganizeSection, AiSuggestion, AppState, CleanupTarget, TabNode, Workspace } from '../../shared/types';
 import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabFavicon } from '../../shared/TabFavicon';
 
-type Task = { target: CleanupTarget; name: string; cleanup: boolean; moveToWorkspaces?: boolean };
+type Task = { target: CleanupTarget; name: string; cleanup: boolean; combined?: boolean; local?: boolean; moveToWorkspaces?: boolean };
 function planAction(task: Task, action: 'start' | 'cancel' | 'retry' | 'consent' | 'regenerate' | 'scope' | 'confirm', adjusted?: boolean) {
+  if (task.combined) return;
   trackUiEvent('ai_plan_action', {
     feature: task.cleanup ? 'cleanup' : 'organize', target: task.target.workspaceId === null ? 'ungrouped' : 'workspace',
     move_to_workspaces: !!task.moveToWorkspaces, action, adjusted,
   });
 }
 type Result = {
+  planId?: string; batchCount?: number; actionId?: string;
   ok: boolean; error?: string; needsApiKey?: boolean; needsConsent?: 'standard' | 'deep';
   layout?: AiLayout; sections?: AiOrganizeSection[]; targets?: Pick<Workspace, 'id' | 'name'>[];
   tabs?: TabNode[]; suggestions?: AiSuggestion[]; signature?: string; protectedCount?: number;
@@ -57,33 +62,94 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   const [result, setResult] = useState<Result>();
   const [applying, setApplying] = useState(false);
   const version = useRef(0);
-  const close = () => { version.current++; setTask(undefined); setResult(undefined); };
-  const cancel = () => { if (task) planAction(task, 'cancel'); close(); };
-  const start = async (next: Task, consent?: Result['needsConsent'], returnToMenu?: () => void, current = state) => {
+  const request = useRef<string>();
+  const selection = useRef<CombinedSelection>();
+  const [progress, setProgress] = useState('');
+  const [notice, setNotice] = useState<{ text: string; actionId: string }>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(undefined), 5200);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    const listener = (msg: { type: string; requestId: string; total: number; protectedCount: number; duplicates: number; phase: string }) => {
+      if (msg.type === 'COMBINED_PROGRESS' && request.current === msg.requestId)
+        setProgress('已读取 ' + msg.total + ' 页 · 保护 ' + msg.protectedCount + ' 页 · 重复 ' + msg.duplicates + ' 页\n' + msg.phase);
+    };
+    globalThis.chrome?.runtime?.onMessage?.addListener(listener);
+    return () => globalThis.chrome?.runtime?.onMessage?.removeListener(listener);
+  }, []);
+  const close = () => { selection.current = undefined; version.current++; setTask(undefined); setResult(undefined); };
+  const cancel = () => {
+    if (request.current) void sendMessage({ type: 'CANCEL_COMBINED', requestId: request.current }).catch(() => {});
+    request.current = undefined;
+    if (task) planAction(task, 'cancel');
+    close();
+  };
+  const start = async (next: Task, consent?: Result['needsConsent'], returnToMenu?: () => void, current = state,
+    options: { refresh?: boolean; batchCount?: number; fallbackId?: string } = {}) => {
     const missingKey = () => {
       close();
       setPrompt({ feature: next.cleanup ? 'cleanupUseAi' : 'organizeUseAi', target: next.target, task: next, returnToMenu });
     };
-    if (!isAiConfigured(current?.settings)) {
+    if (!next.combined && !isAiConfigured(current?.settings)) {
       logEvent(next.cleanup ? 'AI 清扫预览' : 'AI 整理预览', next.target.workspaceId === null ? '未分组' : '工作区',
         true, { source: '侧栏', phase: '校验', reason: '未配置 AI 服务' });
       return missingKey();
     }
     const id = ++version.current;
+    setProgress('');
+    setNotice(undefined);
     setTask(next);
     setResult(undefined);
     try {
-      const response = await sendMessage<Result>({
+      const requestId = next.combined ? crypto.randomUUID() : undefined;
+      request.current = requestId;
+      const response = await sendMessage<Result>(requestId ? {
+        type: 'PREVIEW_COMBINED', ...next.target, consent, requestId, local: next.local,
+        moveToWorkspaces: next.moveToWorkspaces, ...options,
+      } : {
         type: next.cleanup ? 'PREVIEW_AI_CLEANUP' : 'PREVIEW_AI_ORGANIZE_WORKSPACE', ...next.target, consent,
         moveToWorkspaces: next.moveToWorkspaces,
       });
       if (id !== version.current) return;
+      request.current = undefined;
       if (response?.needsApiKey) return missingKey();
-      setResult(response?.ok || response?.needsConsent || response?.error
+      if (next.combined && response?.ok && !response.planId) {
+        setResult({ ok: false, error: '本次分析已取消，请重新分析。' });
+        return;
+      }
+      setResult(response?.ok || response?.batchCount || response?.needsConsent || response?.error
         ? response : { ok: false, error: '未收到分析结果，请重新打开侧栏再试。' });
     } catch {
       if (id === version.current) setResult({ ok: false, error: '与扩展后台的连接中断，请重新打开侧栏再试。' });
     }
+  };
+  const undo = async (actionId: string) => {
+    setNotice(undefined);
+    close();
+    const res = await sendMessage<{ok: boolean; changed?: boolean; error?: string}>({ type: 'UNDO', expectedAction: actionId }).catch(() => null);
+    toast(res?.ok && res.changed ? '已撤销清扫并整理' : res?.error || '未能撤销，请核对操作历史');
+  };
+  const applyCombined = async (sections: AiOrganizeSection[], tabIds: number[]) => {
+    if (!task || !result?.planId || applying) return;
+    setApplying(true);
+    try {
+      const res = await sendMessage<Result & {closedCount?:number; organizedCount?:number; skipped?:number}>({
+        type: 'APPLY_COMBINED', ...task.target, planId: result.planId, sections, tabIds,
+      });
+      const summary = res?.closedCount == null ? '' : '已关闭 ' + res.closedCount + ' 个，整理 ' + (res.organizedCount ?? 0) + ' 个';
+      if (!res?.ok || res.skipped) {
+        setResult({ ok: false, actionId: res?.actionId, error: [summary,
+          res?.skipped ? res.skipped + ' 个页面已变化或受保护，已跳过' : '',
+          res?.error || (!res?.ok ? cleanupUnavailable : '')].filter(Boolean).join('。') });
+        return;
+      }
+      close();
+      if (res.actionId) setNotice({ text: summary, actionId: res.actionId });
+      else toast(summary || '没有需要更改的页面');
+    } catch { setResult({ ok: false, error: cleanupUnavailable }); }
+    finally { setApplying(false); }
   };
   const apply = async (sections: AiOrganizeSection[], choices?: AiSuggestion[], adjusted?: boolean) => {
     if (!task || !result || applying) return;
@@ -124,6 +190,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   const useLocalMode = async () => {
     if (!prompt || prompt.feature === 'titles' || prompt.feature === 'virtualName') return;
     setPrompt(undefined);
+    if (prompt.task?.combined) return void start({ ...prompt.task, local: true });
     if (state?.settings[prompt.feature] && !await setMode(prompt.feature, false)) return;
     if (prompt.returnToMenu) prompt.returnToMenu();
     else toast('已切换到本地模式');
@@ -133,7 +200,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     if (!prompt) return;
     dismiss();
     if (!setup) return settings();
-    const feature = prompt.feature === 'cleanupUseAi' ? '清扫' : '整理';
+    const feature = 'task' in prompt && prompt.task?.combined ? '清扫并整理' : prompt.feature === 'cleanupUseAi' ? '清扫' : '整理';
     const label = prompt.feature === 'titles' ? '返回标题精简确认'
       : prompt.feature === 'virtualName' ? '返回继续命名虚拟标签页'
       : prompt.task ? '继续 AI ' + feature + '预览' : '开启 AI ' + feature + '并返回原菜单';
@@ -176,16 +243,26 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   return <AiMenu.Provider value={{ organizeUseAi: state?.settings.organizeUseAi, cleanupUseAi: state?.settings.cleanupUseAi,
     toggle, start: (next, reopen) => { planAction(next, 'start'); void start(next, undefined, reopen); }, requireTitleKey, requireVirtualNameKey }}>
     {children}
+    {notice && <div className="sp-toast combined-toast" role="status" data-presence="open">
+      {notice.text} <button onClick={() => undo(notice.actionId)}>撤销</button>
+    </div>}
     {prompt && (prompt.feature === 'titles'
       ? <AiKeyDialog feature="标题精简" configure={configure} close={dismiss} />
       : prompt.feature === 'virtualName'
       ? <AiKeyDialog feature="虚拟页命名" configure={configure} close={dismiss} />
-      : <AiKeyDialog feature={prompt.feature === 'cleanupUseAi' ? '清扫' : '整理'} configure={configure}
+      : <AiKeyDialog feature={prompt.task?.combined ? '清扫并整理' : prompt.feature === 'cleanupUseAi' ? '清扫' : '整理'} configure={configure}
           close={dismiss} local={useLocalMode} />)}
     {task && (result?.needsConsent || task.cleanup
       ? <PlanningDialog key={version.current} task={task} result={result} close={cancel} applying={applying}
           proceed={() => { planAction(task, result?.needsConsent ? 'consent' : 'retry'); void start(task, result?.needsConsent); }} settings={settings} confirm={choices => apply([], choices)} />
-      : <AiOrganizePreviewDialog workspaceName={task.name}
+      : <AiOrganizePreviewDialog key={task.combined ? result?.planId ?? version.current : 'organize'} workspaceName={task.name}
+          combined={task.combined ? {
+            selection,
+            plan: result?.planId ? result as CombinedPlan & Result : undefined, progress, batches: result?.batchCount,
+            proceed: () => void start(task, undefined, undefined, state, { batchCount: result?.batchCount, refresh: true }),
+            fallback: () => void start(task, undefined, undefined, state, { fallbackId: result?.planId }),
+            undo: result?.actionId ? () => void undo(result.actionId!) : undefined, apply: applyCombined,
+          } : undefined}
           moveToWorkspaces={task.moveToWorkspaces === true}
           onChangeScope={moveToWorkspaces => {
             const next = { ...task, moveToWorkspaces };
@@ -194,7 +271,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
           }}
           layout={result?.layout} tabs={result?.tabs ?? Object.values(state?.tabs ?? {})} targets={result?.targets}
           sections={result?.sections ?? null} loading={!result} applying={applying} error={result?.error ?? null}
-          onRegenerate={() => { planAction(task, result?.error ? 'retry' : 'regenerate'); void start(task); }}
+          onRegenerate={() => { planAction(task, result?.error ? 'retry' : 'regenerate'); void start(task, undefined, undefined, state, { refresh: true }); }}
           onApply={(sections, adjusted) => apply(sections, undefined, adjusted)} onClose={cancel} />)}
   </AiMenu.Provider>;
 }
@@ -210,46 +287,120 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
     return () => el.close();
   }, []);
   const [checked, setChecked] = useState<Record<number, boolean>>({});
-  const rows = result?.suggestions ?? [];
-  const chosen = rows.filter(row => checked[row.tabId]);
   const tabs = new Map(result?.tabs?.map(t => [t.tabId, t]));
+  const rows = (result?.suggestions ?? []).filter(row => tabs.has(row.tabId));
+  const chosen = rows.filter(row => checked[row.tabId]);
+  const allSelected = rows.length > 0 && chosen.length === rows.length;
   const consent = result?.needsConsent;
+  const showCleanupList = !consent && !!result && !result.error;
+  const toggleRow = (tabId: number, next: boolean) => setChecked(prev => ({ ...prev, [tabId]: next }));
+  const toggleAll = () => setChecked(allSelected ? {} : Object.fromEntries(rows.map(row => [row.tabId, true])));
   return <dialog ref={dialog} className="smart-dialog ai-plan-dialog" aria-labelledby="plan-title"
+    onClick={event => { if (event.target === dialog.current && !applying) close(); }}
     onCancel={e => { e.preventDefault(); if (!applying) close(); }}>
     <div className="smart-dialog-header">
-      <h2 className="dialog-title-with-icon" id="plan-title"><Sparkles size={14} />
-        {consent ? '允许 AI 分析页面？' : 'AI 清扫预览'}</h2>
-      <button className="icon-btn icon-btn-sm" aria-label="关闭" disabled={applying} onClick={close}><X size={14} /></button>
+      <div className="dialog-title-stack">
+        <h2 className="dialog-title-with-icon" id="plan-title">
+          <Sparkles size={14} className="dialog-title-icon" aria-hidden="true" />
+          {consent ? '允许 AI 分析页面？' : 'AI 清扫预览'}
+        </h2>
+        {showCleanupList && (
+          <span className="dialog-subtitle">
+            {rows.length > 0 ? `${task.name} · 已选 ${chosen.length} / ${rows.length}` : task.name}
+          </span>
+        )}
+      </div>
+      <button type="button" className="icon-btn icon-btn-sm" aria-label="关闭" disabled={applying} onClick={close}><X size={14} /></button>
     </div>
+    {showCleanupList && rows.length > 0 && (
+      <div className="ai-cleanup-toolbar">
+        <div className="ai-cleanup-toolbar-meta">
+          {result.protectedCount ? (
+            <span className="ai-cleanup-protected-pill">
+              <ShieldCheck size={12} aria-hidden="true" />
+              已保护 {result.protectedCount} 页
+            </span>
+          ) : (
+            <span className="ai-cleanup-toolbar-hint">点击任意一项勾选关闭</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className={`ai-cleanup-select-all${allSelected ? ' is-active' : ''}`}
+          disabled={applying}
+          aria-pressed={allSelected}
+          onClick={toggleAll}
+        >
+          {allSelected ? '取消全选' : '全选'}
+        </button>
+      </div>
+    )}
     <div className="smart-dialog-body ai-preview-body">
       {consent ? <div className="ai-consent">
         <strong>{consent === 'deep' ? '深度模式' : '标准模式'}</strong>
         <p>手动使用 AI 整理或清扫时，将向 AI 发送标题、精简网址、标签、页面来源关系、工作区信息、待办和近 7 天访问统计。开启「移入已有或新建工作区」后，还会参考同窗口的工作区名称和部分页面标题。</p>
         {consent === 'deep' && <p>深度模式会在本机提取并缓存正文片段，按需发送每页最多 280 字，可能包含私人信息。</p>}
         <p>同意后，开启 AI 时在本机统计访问次数与前台停留时间。可在设置中切换模式、排除网站和清除摘要。</p>
-        <button className="ws-dialog-btn-secondary" onClick={() => { close(); settings(); }}>查看设置</button>
-      </div> : !result ? <p role="status">正在分析可清扫的页面…</p> : result.error ? <p className="smart-dialog-error" role="alert">{result.error}</p> :
-      <>
-        <p className="ai-plan-hint">{task.name} · {rows.length ? '勾选要关闭的页面。' : '没有需要清扫的页面。'}
-          {!!result.protectedCount && ` 已保护 ${result.protectedCount} 页。`}</p>
-        {rows.map(({ tabId, reason }) => {
-          const tab = tabs.get(tabId);
-          if (!tab) return null;
-          return <div className="ai-choice" key={tabId}>
-            <label><input type="checkbox" checked={!!checked[tabId]} disabled={applying}
-              onChange={e => setChecked({ ...checked, [tabId]: e.target.checked })} />
-              <TabFavicon pageUrl={tab.url} src={tab.favIconUrl} size={14} />
-              <span title={tab.title || tab.url}>{tab.title || tab.url}</span></label>
-            <small>{reason}</small>
-          </div>;
-        })}
-      </>}
+        <button type="button" className="ws-dialog-btn-secondary" onClick={() => { close(); settings(); }}>查看设置</button>
+      </div> : !result ? (
+        <div className="ws-dialog-empty">
+          <EmptyIllustration variant="idle" size={96} />
+          <p className="ws-dialog-empty-title" role="status">正在分析可清扫的页面…</p>
+        </div>
+      ) : result.error ? <p className="smart-dialog-error" role="alert">{result.error}</p> :
+      rows.length === 0 ? (
+        <div className="ws-dialog-empty">
+          <EmptyIllustration variant="success" size={96} />
+          <p className="ws-dialog-empty-title">没有需要清扫的页面</p>
+          {!!result.protectedCount && <p className="ws-dialog-empty-desc">已自动保护 {result.protectedCount} 个活跃或重要页面。</p>}
+        </div>
+      ) : (
+        <div className="ai-choice-list" role="group" aria-label="建议清扫的页面">
+          {rows.map(({ tabId, reason }) => {
+            const tab = tabs.get(tabId)!;
+            const isChecked = !!checked[tabId];
+            return (
+              <label
+                className={`ai-choice${isChecked ? ' is-checked' : ''}`}
+                key={tabId}
+              >
+                <span className="ai-choice-check-wrap">
+                  <input
+                    type="checkbox"
+                    className="ai-choice-input"
+                    checked={isChecked}
+                    disabled={applying}
+                    onChange={e => toggleRow(tabId, e.target.checked)}
+                  />
+                  <span className={`ai-choice-checkbox${isChecked ? ' checked' : ''}`} aria-hidden="true">
+                    {isChecked && <Check size={10} strokeWidth={3} />}
+                  </span>
+                </span>
+                <div className="ai-choice-content">
+                  <div className="ai-choice-title-row">
+                    <TabFavicon pageUrl={tab.url} src={tab.favIconUrl} size={15} className="ai-choice-favicon" />
+                    <span className="ai-choice-title" title={tab.title || tab.url}>{tab.title || tab.url}</span>
+                  </div>
+                  <small className="ai-choice-reason">{reason}</small>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      )}
     </div>
     <div className="smart-dialog-footer ws-dialog-footer">
-      <button className="ws-dialog-btn-ghost" disabled={applying} onClick={close}>取消</button>
-      {consent || result?.error ? <button className="smart-dialog-button" onClick={proceed}>{consent ? '同意并分析' : '重新预览'}</button>
-        : <button className="smart-dialog-button" disabled={!chosen.length || applying} onClick={() => confirm(chosen)}>
-          {applying ? '关闭中…' : `关闭所选 (${chosen.length})`}</button>}
+      <button type="button" className="ws-dialog-btn-ghost" disabled={applying} onClick={close}>取消</button>
+      {consent || result?.error ? (
+        <button type="button" className="smart-dialog-button smart-dialog-confirm" onClick={proceed}>
+          {consent ? '同意并分析' : '重新预览'}
+        </button>
+      ) : (
+        <button type="button" className="smart-dialog-button ws-dialog-btn-danger" disabled={!chosen.length || applying} onClick={() => confirm(chosen)}>
+          <Trash2 size={13} aria-hidden="true" />
+          {applying ? '关闭中…' : `关闭所选 (${chosen.length})`}
+        </button>
+      )}
     </div>
   </dialog>;
 }

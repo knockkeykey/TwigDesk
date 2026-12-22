@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { MOTION_EASE_SMOOTH, triggerArrivalFlash } from '../../shared/motion';
+import { MOTION_EASE_SMOOTH, tabRemovalMotion, triggerArrivalFlash } from '../../shared/motion';
 import type { TreeTabItem, WorkspaceTreeRow } from '../../shared/tree';
 
 type RowSnapshot = {
@@ -70,7 +70,8 @@ export function useTreeRemovalMotion(
   structure: string,
   indent: number,
   motionEnabled = true,
-  dragLayout = ''
+  dragLayout = '',
+  removalSpeed?: number
 ): void {
   const previous = useRef(new Map<string, RowSnapshot>());
   const prevTabIds = useRef(new Set<string>());
@@ -147,13 +148,7 @@ export function useTreeRemovalMotion(
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const canAnimate = typeof tree.animate === 'function';
 
-    const play = (
-      element: HTMLElement,
-      frames: Keyframe[],
-      options: KeyframeAnimationOptions,
-      cleanup = () => {}
-    ) => {
-      const animation = element.animate(frames, options);
+    const track = (animation: Animation, cleanup = () => {}) => {
       tree.classList.add('is-removing');
       const finish = () => {
         cleanup();
@@ -167,6 +162,13 @@ export function useTreeRemovalMotion(
       animation.onfinish = animation.oncancel = finish;
       return animation;
     };
+
+    const play = (
+      element: HTMLElement,
+      frames: Keyframe[],
+      options: KeyframeAnimationOptions,
+      cleanup?: () => void
+    ) => track(element.animate(frames, options), cleanup);
 
     let hasCollapseToggle = false;
     const expandedChildKeys = new Set<string>();
@@ -220,7 +222,8 @@ export function useTreeRemovalMotion(
           { duration: 260, easing: MOTION_EASE_SMOOTH });
       }
     } else if (removed.length && canAnimate) {
-      // Exact removal contract: smooth ghost dismissal + staged FLIP for surviving rows.
+      // Sample speed only when a removal starts. Editing it must not restart a running transition.
+      const { timeScale, gapTiming, exit } = tabRemovalMotion(removalSpeed);
       removed.forEach(([key, snapshot], index) => {
         const ghost = snapshot.element.cloneNode(true) as HTMLElement;
         ghost.removeAttribute('id');
@@ -239,34 +242,14 @@ export function useTreeRemovalMotion(
         });
         ghost.style.setProperty('--row-bg-left', snapshot.backgroundLeft);
         tree.prepend(ghost);
-        const stagger = reduceMotion ? 0 : Math.min(index * 18, 72);
-        const exitFrames: Keyframe[] = reduceMotion
-          ? [
-              { opacity: snapshot.opacity, transform: 'none' },
-              { opacity: 0, transform: 'none' },
-            ]
-          : [
-              { opacity: snapshot.opacity, transform: 'translateX(0)' },
-              { opacity: 0, transform: 'translateX(32%)' },
-            ];
-        play(
-          ghost,
-          exitFrames,
-          {
-            duration: reduceMotion ? 90 : 360,
-            delay: stagger,
-            easing: reduceMotion ? 'ease-out' : MOTION_EASE_SMOOTH,
-            fill: 'forwards',
-          },
-          () => ghost.remove()
-        );
+        track(exit(ghost, snapshot.opacity, index), () => ghost.remove());
       });
       if (!reduceMotion && !indentChanged) {
         for (const [, snapshot, dx, dy] of moved) {
           const animation = play(
             snapshot.element,
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-            { duration: 420, delay: 110, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+            gapTiming
           );
           snapshot.motion = { animation, dx, dy };
         }
@@ -275,7 +258,7 @@ export function useTreeRemovalMotion(
           const hAnim = play(
             tree,
             [{ height: `${startHeight}px` }, { height: `${nextHeight}px` }],
-            { duration: 420, delay: 110, easing: MOTION_EASE_SMOOTH, fill: 'backwards' },
+            gapTiming,
             () => {
               if (heightAnimRef.current === hAnim) heightAnimRef.current = null;
             }
@@ -293,7 +276,7 @@ export function useTreeRemovalMotion(
                 { opacity: 0.01, transform: 'translateY(-5px) scale(0.98)' },
                 { opacity: 1, transform: 'none' },
               ],
-              { duration: 320, delay: 90, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+              { duration: 320 * timeScale, delay: 90 * timeScale, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
             );
           }
           if (!isFromExpand) {

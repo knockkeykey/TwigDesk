@@ -14,6 +14,10 @@ export function PercentSliderRow({
   label,
   description,
   toggle,
+  min = 0,
+  max = 100,
+  saveOnRelease = false,
+  preview,
   value,
   defaultValue,
   onChange,
@@ -23,16 +27,28 @@ export function PercentSliderRow({
   label: string;
   description: string;
   toggle?: { enabled: boolean; onChange: (enabled: boolean) => void };
+  min?: number;
+  max?: number;
+  saveOnRelease?: boolean;
+  preview?: (value: number, dragging: boolean) => React.ReactNode;
   value: number;
   defaultValue: number;
   onChange: (next: number) => void;
 }) {
   const disabled = toggle?.enabled === false;
   const sliderLabel = toggle ? `${label}深浅` : label;
+  const [draft, setDraft] = React.useState<number | null>(null);
+  const displayed = draft ?? value;
+  const finishDrag = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft !== value) onChange(draft);
+  };
   return (
     <div className="opt-row opt-slider-row">
       {icon ? (
-        <SettingRowLead icon={icon} tint={tint} title={label} description={description} />
+        <SettingRowLead icon={icon} tint={tint} title={label} description={description}
+          extra={preview?.(displayed, draft !== null)} />
       ) : (
         <div>
           <div className="opt-row-title">{label}</div>
@@ -42,16 +58,28 @@ export function PercentSliderRow({
       <div className="opt-slider-control">
         <input
           type="range"
-          min={0}
-          max={100}
+          min={min}
+          max={max}
           step={1}
-          value={value}
+          value={displayed}
           aria-label={sliderLabel}
+          aria-valuetext={`${displayed}%`}
           disabled={disabled}
           className="opt-range"
-          onChange={(e) => onChange(Number(e.target.value))}
+          onPointerDown={e => {
+            if (!saveOnRelease || !e.isPrimary || e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDraft(value);
+          }}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onBlur={finishDrag}
+          onChange={e => {
+            if (draft === null) onChange(e.target.valueAsNumber);
+            else setDraft(e.target.valueAsNumber);
+          }}
         />
-        <span className="opt-range-value">{value}%</span>
+        <span className="opt-range-value">{displayed}%</span>
         <button
           type="button"
           className="btn-secondary opt-reset-btn"

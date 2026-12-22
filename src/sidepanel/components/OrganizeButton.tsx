@@ -1,7 +1,7 @@
 import { AiMenu } from './AiPlanning';
 import React, { useState } from 'react';
 import { Broom } from '@phosphor-icons/react';
-import { CircleHelp, FolderPlus, Sparkles, Zap } from 'lucide-react';
+import { CircleHelp, Sparkles, Zap } from 'lucide-react';
 import { useWorkspaceMenu } from './useWorkspaceMenu';
 import type { CleanupTarget } from '../../shared/types';
 import { useWorkspaceCleanup } from './WorkspaceCleanupDialog';
@@ -12,12 +12,10 @@ interface OrganizeButtonProps {
   onShowToast: (message: string) => void;
   onOpen?: () => void;
   onSmart: () => void;
-  smartBusy?: boolean;
-  onGroupByRule?: () => void;
 }
 
 export function OrganizeButton(props: OrganizeButtonProps) {
-  const { target, onOpen, onSmart, smartBusy } = props;
+  const { target, onOpen, onSmart } = props;
   const ai = React.useContext(AiMenu);
   const loose = target?.workspaceId === null;
   const [open, setOpen] = useState(false);
@@ -47,15 +45,11 @@ export function OrganizeButton(props: OrganizeButtonProps) {
             target={target}
             reopen={reopen}
             onSmart={() => run(onSmart)}
-            smartBusy={smartBusy}
             onAi={() => run(() => start(false))}
+            onCombined={() => run(() => target && ai.start({ target, name: props.name, cleanup: false, combined: true }, reopen))}
             onCleanup={() => run(ai.cleanupUseAi ? () => start(true) : cleanup.preview)}
             cleanupDisabled={!target || cleanup.busy}
           />
-          {props.onGroupByRule && <button type="button" className="popover-item" disabled={smartBusy}
-            onClick={() => run(props.onGroupByRule!)}>
-            <FolderPlus size={13} />按规则移入新工作区
-          </button>}
         </div>
       )}
       {cleanup.dialog}
@@ -63,17 +57,18 @@ export function OrganizeButton(props: OrganizeButtonProps) {
   );
 }
 
-type MenuProps = Pick<OrganizeButtonProps, 'onSmart' | 'smartBusy'> & {
+type MenuProps = Pick<OrganizeButtonProps, 'onSmart'> & {
   target?: CleanupTarget;
   reopen: () => void;
   onAi: () => void;
+  onCombined: () => void;
   onCleanup: () => void;
   cleanupDisabled: boolean;
 };
 
 type HelpKey = 'organize' | 'cleanup';
 
-function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cleanupDisabled }: MenuProps) {
+function OrganizeMenu({ target, reopen, onSmart, onAi, onCombined, onCleanup, cleanupDisabled }: MenuProps) {
   const { organizeUseAi: aiActive, cleanupUseAi, toggle } = React.useContext(AiMenu);
   const [hovered, setHovered] = useState<HelpKey | null>(null);
   const [pinned, setPinned] = useState<HelpKey | null>(null);
@@ -82,7 +77,7 @@ function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cle
   const helpText: Record<HelpKey, string> = {
     organize: aiActive
       ? '默认在当前工作区内分类。先预览，再选择是否移入已有或新建工作区。'
-      : '本机整理按规则、标签和网站在当前工作区内分类，保留手动命名的分隔线。选择「按规则移入新工作区」可先预览再移入。',
+      : '本机整理按规则、标签和网站在当前工作区内分类，保留手动命名的分隔线。',
     cleanup: cleanupUseAi ? 'AI 会列出建议关闭的页面和理由，确认后只关闭勾选的页面。'
       : '查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。',
   };
@@ -99,7 +94,6 @@ function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cle
 
   const OrganizeIcon = aiActive ? Sparkles : Zap;
   const handleOrganize = aiActive ? onAi : onSmart;
-  const organizeDisabled = !aiActive && smartBusy;
 
   const renderHelpBtn = (key: HelpKey, label: string) => (
     <button
@@ -126,7 +120,6 @@ function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cle
             type="button"
             className="popover-item"
             onClick={handleOrganize}
-            disabled={organizeDisabled}
           >
             <OrganizeIcon size={13} className={aiActive ? 'ws-organize-ai-icon' : undefined} />
             <span>整理</span>
@@ -144,6 +137,12 @@ function OrganizeMenu({ target, reopen, onSmart, smartBusy, onAi, onCleanup, cle
           {aiSwitch(true)}
         </div>
         {renderHelpBtn('cleanup', '清扫')}
+      </div>
+      <div className="combined-entry">
+        <button type="button" className="popover-item" disabled={cleanupDisabled} onClick={onCombined}>
+          <Zap size={13} className="ws-organize-ai-icon" />
+          <span>清扫并整理</span>
+        </button>
       </div>
       {activeKey && <div className="ws-organize-help" role="status">{helpText[activeKey]}</div>}
     </>

@@ -219,6 +219,7 @@ export function planWorkspaceCleanup(
         url: dup.url,
         favIconUrl: dup.favIconUrl,
         category: 'duplicate',
+        keptTabId: kept.tabId,
         reason,
         defaultChecked: true,
         lastAccessed: dup.lastAccessed,

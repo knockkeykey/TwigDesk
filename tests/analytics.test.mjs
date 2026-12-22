@@ -375,7 +375,6 @@ test('actual outcomes separate no change, partial failure, consent and internal 
   };
   assert.equal(mapped({ type: 'EXPORT_SNAPSHOT_BACKUP' }), null);
   assert.equal(mapped({ type: 'QUICK_ORGANIZE_WORKSPACE' }, { ...ok, changed: false }).properties.changed, false);
-  assert.equal(mapped({ type: 'SMART_ORGANIZE_UNGROUPED', plan: [{}, {}, {}] }, { ...ok, created: 1 }).properties.group_count, 1);
   assert.equal(mapped({ type: 'QUICK_LINK_IMPORT', links: [{}, {}] }, { ...ok, added: 0 }).properties.count_bucket, '0');
   const plan = { type: 'APPLY_AI_UNGROUPED', moveToWorkspaces: true, sections: [{ title: 'secret' }, { destination: 'secret' }] };
   const applied = mapped(plan, { ...ok, created: 1, groupCount: 2 });

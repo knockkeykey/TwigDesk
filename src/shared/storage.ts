@@ -1,5 +1,6 @@
 import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
 import { DEFAULT_EXPANDED_TREES, treeLimit } from './treeExpansion';
+import { ANIMATION_SPEED, animationSpeed } from './animationSpeed';
 import { toolbarOrder, DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR } from './toolbar';
 import {
   evaluateTagRules,
@@ -71,6 +72,9 @@ export function createDefaultSettings(): Settings {
     originRailEnabled: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
+    treeExpandSpeed: ANIMATION_SPEED.defaultValue,
+    treeCollapseSpeed: ANIMATION_SPEED.defaultValue,
+    tabRemovalSpeed: ANIMATION_SPEED.defaultValue,
     newWorkspaceTabFirst: true,
     newChildFirst: true,
     autoLocateOnBackgroundChild: true,
@@ -194,6 +198,9 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       ? saved.toolbarSearchIndex : 0,
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
+    treeExpandSpeed: animationSpeed(saved.treeExpandSpeed),
+    treeCollapseSpeed: animationSpeed(saved.treeCollapseSpeed),
+    tabRemovalSpeed: animationSpeed(saved.tabRemovalSpeed),
     cleanupNormalizeUrl:
       typeof saved.cleanupNormalizeUrl === 'boolean'
         ? saved.cleanupNormalizeUrl

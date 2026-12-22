@@ -25,11 +25,12 @@ import {
   getColorSpec,
   pickNextWorkspaceColor,
 } from '../shared/colors';
-import { planSmartOrganize } from '../shared/smartOrganize';
 import { aiRoots, applyWorkspacePlan, destinations, layoutSignature, parseSections } from '../shared/aiPlan';
 import { isAiConfigured, testAiConnection } from '../shared/aiClient';
 import { getAiUsage, resetAiUsage } from '../shared/aiUsage';
 import { clearContext, readCachedContexts, trackActivity } from './aiContext';
+import { previewCombined, cancelCombined, clearCombinedPlans } from './combinedPreview';
+import { applyCombined } from './combinedApply';
 import { cleanupPool, previewAi } from './aiPreview';
 import { collectVirtualDescendants, generateVirtualTabName } from './aiVirtualName';
 import { runAiSemanticSearch } from './aiSemanticSearch';
@@ -1908,7 +1909,7 @@ async function applyCrossWorkspacePlan(
           const t = live.get(id), prev = expected.get(id), current = state.tabs[id];
           return !t || !prev || !current || t.pinned || t.pendingUrl || t.url !== prev.url || current.url !== prev.url ||
             current.parentTabId !== prev.parent || current.workspaceId !== sourceId || (t.groupId ?? TAB_GROUP_NONE) !== (source?.chromeGroupId ?? TAB_GROUP_NONE);
-        })) return applied ? { ok: false, partial: true, error: '部分分组已应用，后续页面有变化，请撤销或重新预览' } : stale;
+        })) return applied ? { ok: false, applied, partial: true, error: '部分分组已应用，后续页面有变化，请撤销或重新预览' } : stale;
     const ws = existing ?? createWorkspaceObject(section.title, undefined, null, windowId);
     const toDefault = defaultWindow(ws.id) !== undefined;
     const targetId = toDefault ? null : ws.id;
@@ -1941,7 +1942,7 @@ async function applyCrossWorkspacePlan(
       }
       if (!existing) state.workspaces = state.workspaces.filter(w => w.id !== ws.id);
       persistAndBroadcast(true);
-      return { ok: false, partial: applied > 0, error: applied ? '部分分组已应用，可撤销后重试' : '浏览器未能分组，请重试' };
+      return { ok: false, applied, partial: applied > 0, error: applied ? '部分分组已应用，可撤销后重试' : '浏览器未能分组，请重试' };
     }
     const moved = new Set(ids);
     if (source) source.rootOrder = getNormalizedRootOrder(state.tabs, source);
@@ -1980,57 +1981,6 @@ async function applyCrossWorkspacePlan(
   trace.detail = '归入已有工作区 ' + sections.filter(s => s.destination).length + ' 组';
   trace.step('浏览器分组', '已应用 ' + applied + ' 组');
   return { ok: true, groupCount: applied, created };
-}
-
-// Explicit rule-based transfer is separate from in-place organization.
-async function createPlannedWorkspaces(groups: ReturnType<typeof planSmartOrganize>, sourceId: string | null) {
-  const source = findWorkspaceById(sourceId);
-  let createdCount = 0;
-  for (const group of groups) {
-    // Browser events replace state.tabs entries while a preceding group is awaited.
-    // Resolve IDs against live state, never mutate captured TabNode references.
-    const ids = group.tabs.map((tab) => tab.tabId).filter((id) =>
-      state.tabs[id]?.workspaceId === sourceId && state.tabs[id]?.windowId === group.windowId);
-    if (!ids.length) continue;
-    const ws = createWorkspaceObject(group.name, undefined, null, group.windowId);
-    state.workspaces.push(ws);
-    const previous = new Map(ids.map(id => [id, { ...state.tabs[id] }]));
-    const assignTabs = () => {
-      for (const id of ids) {
-        const tab = state.tabs[id];
-        if (!tab || tab.windowId !== group.windowId || (tab.workspaceId !== sourceId && tab.workspaceId !== ws.id)) continue;
-        if (!source) releaseUngroupedDividers(state.tabs, tab);
-        tab.workspaceId = ws.id;
-        if (tab.parentTabId !== null && !previous.has(tab.parentTabId)) tab.parentTabId = null;
-        tab.openedExternally = false;
-      }
-      ws.rootOrder = ids.filter((id) => state.tabs[id]?.workspaceId === ws.id && state.tabs[id]?.parentTabId === null)
-        .map((tabId) => ({ kind: 'tab' as const, tabId }));
-    };
-    assignTabs();
-    const grouped = await syncTabsToChromeGroup(ws, ids);
-    if (!grouped) {
-      // Do not leave an empty workspace when Chrome refuses the move.
-      state.workspaces = state.workspaces.filter((workspace) => workspace.id !== ws.id);
-      for (const id of ids) {
-        if (state.tabs[id]?.workspaceId === ws.id) {
-          state.tabs[id].workspaceId = sourceId;
-          state.tabs[id].parentTabId = previous.get(id)!.parentTabId;
-          state.tabs[id].openedExternally = previous.get(id)!.openedExternally;
-        }
-      }
-      persistAndBroadcast(true);
-      throw new Error('浏览器未能移动标签，请重新预览后重试');
-    }
-    assignTabs();
-    if (source) source.rootOrder = getNormalizedRootOrder(state.tabs, source);
-    for (const tab of Object.values(state.tabs)) {
-      if (tab.workspaceId === sourceId && tab.parentTabId !== null && previous.has(tab.parentTabId)) tab.parentTabId = null;
-    }
-    createdCount += 1;
-  }
-  if (createdCount > 0) persistAndBroadcast(true);
-  return createdCount;
 }
 
 // Save native members separately from the virtual rows. Window removal and
@@ -3984,6 +3934,8 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return recoverWorkspaceTabs(msg.workspaceId);
     case 'UNDO':
     case 'REDO':
+      if (msg.expectedAction && history.undo.at(-1)?.actionId !== msg.expectedAction)
+        return { ok: false, error: '已有新的操作，请从历史记录中撤销' };
       return replayHistory(msg.type === 'UNDO' ? 'undo' : 'redo');
 
     case 'CREATE_WORKSPACE_WITH_TAB': {
@@ -4608,6 +4560,13 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       const node = state.tabs[msg.tabId];
       if (!node) return trace.reject('标签不存在');
       if (node.virtual) return executeMessage({ type: 'TOGGLE_TAB_COLLAPSE', tabId: msg.tabId }, trace);
+      if (msg.reveal) {
+        // Activate first so a closed destination never pulls another window forward.
+        const active = await chrome.tabs.update(msg.tabId, { active: true });
+        if (!active?.active) return trace.reject('标签页未激活');
+        await chrome.windows.update(active.windowId, { focused: true });
+        return executeMessage({ type: 'LOCATE_ACTIVE_TAB', windowId: active.windowId, returnedTabId: msg.tabId }, trace);
+      }
       await chrome.windows.update(node.windowId, { focused: true }).catch(error =>
         trace.warn('聚焦窗口失败 · ' + failureCode(error)));
       await chrome.tabs.update(msg.tabId, { active: true }).catch(error =>
@@ -4779,8 +4738,10 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
     }
 
     case 'REPLACE_WITH_VIRTUAL_TAB':
+    case 'CLOSE_TABS':
     case 'CLOSE_TAB': {
-      const source = state.tabs[msg.tabId];
+      if (msg.type === 'CLOSE_TABS' && !Array.isArray(msg.tabIds)) return trace.reject('所选标签无效');
+      const source = state.tabs[msg.type === 'CLOSE_TABS' ? msg.tabIds[0] : msg.tabId];
       if (!source) return trace.reject('标签不存在');
       const { windowId } = source;
       if (msg.type === 'REPLACE_WITH_VIRTUAL_TAB') {
@@ -4790,7 +4751,21 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         if (live.length === 1) return { ok: false, error: '替换会关闭整个窗口，请先在此窗口新建一个标签页。' };
       }
       const includeSubtree = msg.type === 'CLOSE_TAB' && msg.includeSubtree;
-      const ids = includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
+      const ids = msg.type === 'CLOSE_TABS' ? [...new Set(msg.tabIds)]
+        : includeSubtree ? collectSubtreeIds(state.tabs, msg.tabId) : [msg.tabId];
+      if (msg.type === 'CLOSE_TABS') {
+        if (ids.length < 2 || !ids.every(Number.isSafeInteger)) return trace.reject('请选择至少两个标签页');
+        const groupId = findWorkspaceById(msg.workspaceId)?.chromeGroupId ?? TAB_GROUP_NONE;
+        const live = new Map((await chrome.tabs.query({ windowId })).map(tab => [tab.id, tab]));
+        if (ids.some(id => {
+          const node = state.tabs[id];
+          return !node || node.windowId !== msg.windowId || node.workspaceId !== msg.workspaceId ||
+            (!node.virtual && live.get(id)?.groupId !== groupId);
+        })) {
+          const error = '所选标签页已关闭或移动，请重新选择';
+          return { ...trace.reject(error), closedCount: 0, error };
+        }
+      }
       const nativeIds = ids.filter(id => !state.tabs[id]?.virtual);
       const displacedId = nativeIds.length && state.settings.closeTabReturnToPrevious !== false
         ? await tabCloseFocus.activatePreviousBeforeRemoval(windowId, nativeIds)
@@ -4814,6 +4789,13 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         if (beforeClose) await rememberClosedLayout(beforeClose, id);
       }
       persistAndBroadcast(true);
+      if (msg.type === 'CLOSE_TABS') {
+        const closedCount = closedIds.length;
+        return partial
+          ? { ...trace.reject('浏览器未能关闭全部标签页'), closedCount,
+              error: `已删除 ${closedCount} 项，剩余 ${ids.length - closedCount} 项未删除，可重新选择后重试` }
+          : { ok: true, closedCount };
+      }
       return partial ? { ok: false, error: '部分标签页未关闭，仍保留在原位置' } : { ok: true };
     }
 
@@ -5317,7 +5299,21 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return { ok: true, closedCount: closedIds.length };
     }
 
+    case 'CANCEL_COMBINED':
+      cancelCombined(msg.requestId);
+      return { ok: true };
+    case 'PREVIEW_COMBINED':
+      try { return await previewCombined(state, msg, trace); }
+      catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return { ok: true, cancelled: true };
+        const reason = failureCode(error);
+        return { ...trace.reject(reason), error: error instanceof Error && error.message.endsWith('请重新分析')
+          ? error.message : '未能生成预览，请检查工作区和本地存储后重新分析。' };
+      }
+    case 'APPLY_COMBINED':
+      return applyCombined(state, msg, inner => executeMessage(inner, trace));
     case 'CLEAR_AI_CONTEXT':
+      await clearCombinedPlans();
       await clearContext();
       return { ok: true };
 
@@ -5445,21 +5441,6 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
       return { ok: true, tabId: created.id };
     }
 
-    case 'PREVIEW_SMART_ORGANIZE': {
-      const targetWindowId = msg.windowId ?? (await getDefaultTargetWindowId());
-      return { ok: true, plan: planSmartOrganize(state, targetWindowId, 1, true, msg.workspaceId ?? null) };
-    }
-
-    case 'SMART_ORGANIZE_UNGROUPED': {
-      const targetWindowId = msg.windowId ?? (await getDefaultTargetWindowId());
-      const currentPlan = planSmartOrganize(state, targetWindowId, 1, true, msg.workspaceId ?? null);
-      if (!msg.plan || JSON.stringify(msg.plan) !== JSON.stringify(currentPlan)) {
-        return { ok: false, stale: true, plan: currentPlan };
-      }
-      const created = await createPlannedWorkspaces(currentPlan, msg.workspaceId ?? null);
-      return { ok: true, created };
-    }
-
     case 'LOCATE_ACTIVE_TAB': {
       const queryInfo: chrome.tabs.QueryInfo =
         msg.windowId !== undefined
@@ -5467,6 +5448,9 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
           : { active: true, lastFocusedWindow: true };
       const [activeTab] = await chrome.tabs.query(queryInfo);
       if (!activeTab?.id) return trace.reject('未找到活动标签');
+      if (msg.returnedTabId !== undefined && activeTab.id !== msg.returnedTabId) {
+        return trace.reject('已切换到其他标签页');
+      }
       const node = state.tabs[activeTab.id];
       if (!node) return trace.reject('活动标签未同步');
       const treeRevealed = revealTabInTree(state, node.tabId);
@@ -5486,19 +5470,26 @@ async function executeMessage(msg: RuntimeMessage, trace: ReturnType<typeof trac
         revealDefaultTree(state, node.windowId);
         persistAndBroadcast();
       }
+      const title = activeTab.title?.trim() || node.title?.trim();
+      const toast = msg.returnedTabId === undefined ? undefined
+        : title ? `已回到「${title}」` : '已回到声音所在的标签页';
       broadcast({
         type: 'LOCATE_TAB_EFFECT',
         tabId: node.tabId,
         workspaceId: node.workspaceId,
         windowId: node.windowId,
+        toast,
       });
-      return { ok: true, tabId: node.tabId, workspaceId: node.workspaceId };
+      return { ok: true, tabId: node.tabId, workspaceId: node.workspaceId, windowId: node.windowId, toast };
     }
 
     case 'UPDATE_SETTINGS': {
       const wasAnalyticsEnabled = state.settings.analyticsEnabled !== false;
       if (state.settings.aiReading !== msg.settings.aiReading || state.settings.aiExcludedSites !== msg.settings.aiExcludedSites ||
-          state.settings.aiReadPageHeading !== msg.settings.aiReadPageHeading) await clearContext();
+          state.settings.aiReadPageHeading !== msg.settings.aiReadPageHeading) {
+        await clearCombinedPlans();
+        await clearContext();
+      }
       // An editor opened before opt-out must not re-enable analytics on an unrelated save.
       applySettings(msg.preserveAnalytics ? { ...msg.settings, analyticsEnabled: state.settings.analyticsEnabled } : msg.settings);
       if (wasAnalyticsEnabled && state.settings.analyticsEnabled === false) {
@@ -5618,7 +5609,8 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
     if (msg.type === 'IMPORT_STATE' && !isStateBackup(msg.payload)) {
       return { ok: false, error: '无效的备份文件' };
     }
-    if (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP') {
+    if (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP' ||
+        msg.type === 'PREVIEW_COMBINED' || msg.type === 'CANCEL_COMBINED') {
       return executeMessage(msg, trace);
     }
     // Keep the selected source in memory even if the safety snapshot prunes old history.
@@ -5627,9 +5619,9 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
     const protectedActions: Partial<Record<RuntimeMessage['type'], string>> = {
       CREATE_VIRTUAL_TAB: '创建虚拟标签页前',
       REPLACE_WITH_VIRTUAL_TAB: '替换为虚拟标签页前', REPLACE_WITH_NEW_TAB: '替换为新标签页前',
-      CLOSE_TAB: '关闭标签前', DELETE_WORKSPACE: '解散工作区前',
+      CLOSE_TAB: '关闭标签前', CLOSE_TABS: '一起删除标签页前', DELETE_WORKSPACE: '解散工作区前',
       APPLY_AI_UNGROUPED: 'AI 整理未分组前', QUICK_ORGANIZE_WORKSPACE: '整理工作区前', APPLY_AI_ORGANIZE_WORKSPACE: 'AI 整理前',
-      SMART_ORGANIZE_UNGROUPED: '智能整理前', EXECUTE_WORKSPACE_CLEANUP: '清理标签前',
+      APPLY_COMBINED: '清扫并整理前', EXECUTE_WORKSPACE_CLEANUP: '清理标签前',
       MOVE_TAB: '移动标签前', MOVE_WORKSPACE_TO_WINDOW: '移动工作区前', REORDER_WORKSPACE_ITEM: '调整标签顺序前',
       MOVE_TAB_TO_NEW_WINDOW: '移至新窗口前',
       DELETE_DIVIDER: '删除分隔线前', DELETE_TODO: '删除待办前',
@@ -5638,20 +5630,21 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
       UNDO: '撤回前', REDO: '重做前',
     };
     const snapshotLabel = protectedActions[msg.type];
-    if (snapshotLabel && (msg.type === 'REPAIR_GROUPS' || !msg.skipSafetySnapshot)) {
+    if (snapshotLabel && (msg.type === 'APPLY_COMBINED' || msg.type === 'REPAIR_GROUPS' || !msg.skipSafetySnapshot)) {
       trace.phase = '安全快照';
       try { await snapshotStore.capture(state, 'before-change', snapshotLabel); state.snapshotError = undefined; }
       catch (error) {
         state.snapshotError = error instanceof Error ? error.message : String(error);
         publishState();
+        if (msg.type === 'APPLY_COMBINED') return { ok: false, error: '安全快照保存失败，未执行清扫或整理。请检查存储空间后重试。' };
         return { ok: false, snapshotBlocked: true, error: `${state.snapshotError}；本次操作尚未执行。可重试、导出完整备份，或明确选择本次仍然继续。` };
       }
     }
     trace.phase = '执行';
     const label = HISTORY_LABELS[msg.type];
     const before = label ? clone(state) : null;
-    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'REPLACE_WITH_VIRTUAL_TAB' ||
-      msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
+    const willClose = msg.type === 'CLOSE_TAB' || msg.type === 'CLOSE_TABS' || msg.type === 'REPLACE_WITH_VIRTUAL_TAB' ||
+      msg.type === 'EXECUTE_WORKSPACE_CLEANUP' || msg.type === 'APPLY_COMBINED' || (msg.type === 'DELETE_WORKSPACE' && msg.closeTabs);
     const closedBefore = willClose ? await recentlyClosedTabs() : [];
     historyBusy = Boolean(label || msg.type === 'UNDO' || msg.type === 'REDO');
     if (historyBusy) publishState();
@@ -5671,6 +5664,9 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
       if (before && label) {
         let entry = createHistoryEntry(before, state, label);
         if (entry) sanitizeCloseHistory(entry);
+        // A rejected selection can still trigger expansion bookkeeping during publishState.
+        if (msg.type === 'CLOSE_TABS' && !entry?.tabs.some(change =>
+          change.before && !change.after && msg.tabIds.includes(Number(change.id)))) entry = null;
         // Creation history also owns a card folded by the expansion limit.
         const autoCollapsed = (change: HistoryEntry['workspaces'][number]) =>
           change.before?.collapsed === false && change.after?.collapsed === true &&
@@ -5693,6 +5689,10 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
           delete entry.workspaceOrder;
           delete entry.panelOrder;
           if (!entry.tabs.length && !entry.workspaces.length) entry = null;
+        }
+        if (entry && msg.type === 'APPLY_COMBINED' && result) {
+          entry.actionId = crypto.randomUUID();
+          Object.assign(result, { actionId: entry.actionId });
         }
         if (entry && willClose) await captureClosedSessions(entry, closedBefore);
         recordHistory(history, entry);
@@ -5723,6 +5723,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
       trace.phase = '保存';
       try { await persistState(trace.id, msg.type === 'RETRY_SAVE' ? '手动重试' : '请求提交'); }
       catch (error) {
+        if (msg.type === 'APPLY_COMBINED') return { ...result as object, ok: false, error: '本地保存失败，请重试保存或导出备份。' };
         if (msg.type === 'EXECUTE_WORKSPACE_CLEANUP' && msg.aiActions) {
           const { closedCount } = result as { closedCount: number };
           return { ...trace.reject('清扫后保存失败'), closedCount,
@@ -5761,7 +5762,7 @@ function handleMessage(msg: RuntimeMessage, source: LogSource = '后台'): Promi
   // Remote previews and read-only AI queries have no layout side effects. Never stall tabs or undo while the model responds.
   if (
     msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' ||
-    msg.type === 'PREVIEW_AI_CLEANUP' ||
+    msg.type === 'PREVIEW_AI_CLEANUP' || msg.type === 'PREVIEW_COMBINED' || msg.type === 'CANCEL_COMBINED' ||
     msg.type === 'AI_SEMANTIC_SEARCH' ||
     msg.type === 'GET_AI_USAGE' ||
     msg.type === 'TEST_AI_CONNECTION'
@@ -5878,7 +5879,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     return false;
   }
-  if (['REPAIR_GROUPS','PREVIEW_AI_CLEANUP','PREVIEW_AI_ORGANIZE_WORKSPACE','APPLY_AI_UNGROUPED',
+  if (['PREVIEW_COMBINED','CANCEL_COMBINED','APPLY_COMBINED','REPAIR_GROUPS','PREVIEW_AI_CLEANUP','PREVIEW_AI_ORGANIZE_WORKSPACE','APPLY_AI_UNGROUPED',
       'APPLY_AI_ORGANIZE_WORKSPACE','EXECUTE_WORKSPACE_CLEANUP','CLEAR_AI_CONTEXT',
       'AI_NAME_VIRTUAL_TAB','AI_SEMANTIC_SEARCH','TEST_AI_CONNECTION','GET_AI_USAGE','RESET_AI_USAGE','OPEN_SNAPSHOT_URL']
       .includes(message?.type) && !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;

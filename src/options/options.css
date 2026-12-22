@@ -1942,6 +1942,72 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
 
 }
 
+.motion-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.motion-sample {
+  width: 212px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  pointer-events: none;
+}
+
+.tree-sample .sample-row,
+.removal-sample > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.removal-sample > div:first-child { background: var(--bg-surface-hover); }
+.removal-sample > div:first-child svg:first-child { color: var(--accent-system); }
+.removal-sample > div:first-child svg:last-child { margin-left: auto; color: var(--text-secondary); }
+.removal-sample > div:last-child svg { color: var(--success, #26986a); }
+
+.tree-sample {
+  height: 97px;
+  clip-path: inset(0 round 10px);
+}
+.tree-sample .sample-row { padding-left: 28px; }
+.tree-sample .sample-row:first-child { background: var(--bg-surface-hover); }
+.tree-sample > .sample-row:first-child { padding-left: 6px; gap: 6px; }
+.tree-sample .sample-children { overflow: hidden; }
+.tree-sample .sample-children .sample-row { padding-left: 42px; background: transparent; }
+.tree-sample .sample-row svg { color: var(--accent-system); }
+.tree-sample > .sample-row:first-child svg:first-child { color: var(--text-secondary); }
+.tree-sample[data-opening="true"] .sample-children { height: 0; }
+.tree-sample[data-opening="false"] > .sample-row:first-child svg:first-child { transform: rotate(90deg); }
+
+.motion-preview button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.motion-preview button:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
 .opt-slider-control {
   display: inline-flex;
   align-items: center;
@@ -1984,6 +2050,10 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
   .opt-slider-row {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .opt-slider-row .opt-row-lead {
+    width: 100%;
   }
 
   .opt-slider-control {

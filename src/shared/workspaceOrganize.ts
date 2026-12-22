@@ -362,6 +362,14 @@ function groupSegmentItems(
   return sections;
 }
 
+// Produce an editable draft using the same rules as quick organize.
+export function localSections(tabs: TabNode[], settings: Settings): AiOrganizeSection[] {
+  const items = buildWorkspaceRootRows(tabs).flatMap(row => row.kind === 'tab' ? [row.item] : []);
+  return groupSegmentItems(items, 'smart', buildRuleLookup(settings), Date.now()).map(group => ({
+    title: group.kind === 'other' ? '其他页面' : group.title, tabIds: group.tabIds,
+  }));
+}
+
 /**
  * Pure planner for organizing root tabs inside a single workspace.
  * - Preserves parent-child subtrees (only root tabs are reordered).
