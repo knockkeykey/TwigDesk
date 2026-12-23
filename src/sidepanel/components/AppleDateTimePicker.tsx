@@ -1,3 +1,4 @@
+import { monthTitle, tr, weekdays } from '../../shared/i18n';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
@@ -12,7 +13,6 @@ interface AppleDateTimePickerProps {
   onChange: (timestamp: number | null) => void;
 }
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 const QUICK_TIMES: Array<{ label: string; hour: number; minute: number }> = [
   { label: '09:30', hour: 9, minute: 30 },
   { label: '12:00', hour: 12, minute: 0 },
@@ -51,10 +51,10 @@ function formatTriggerLabel(ts: number): string {
   const now = new Date();
   const d = new Date(ts);
   const hhmm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  if (isSameDay(now, d)) return `今天 ${hhmm}`;
+  if (isSameDay(now, d)) return tr("今天 {0}", hhmm);
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (isSameDay(tomorrow, d)) return `明天 ${hhmm}`;
+  if (isSameDay(tomorrow, d)) return tr("明天 {0}", hhmm);
   if (d.getFullYear() === now.getFullYear()) {
     return `${d.getMonth() + 1}/${d.getDate()} ${hhmm}`;
   }
@@ -341,18 +341,18 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
         type="button"
         className={`apple-dt-trigger ${showActiveValue ? 'active' : ''} ${open ? 'open' : ''}`}
         onClick={handleOpenToggle}
-        title="选择自定义日期和时间"
+        title={tr("选择自定义日期和时间")}
       >
         <Calendar size={11} className="apple-dt-trigger-icon" />
         <span className="apple-dt-trigger-text">
-          {showActiveValue ? formatTriggerLabel(value) : '自定义日期'}
+          {showActiveValue ? formatTriggerLabel(value) : tr("自定义日期")}
         </span>
         {showActiveValue && (
           <span
             role="button"
             tabIndex={-1}
             className="apple-dt-trigger-clear"
-            title="清除时间"
+            title={tr("清除时间")}
             onClick={(e) => {
               e.stopPropagation();
               onChange(null);
@@ -375,23 +375,20 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
           >
             {/* Month Navigation Header */}
             <div className="apple-dt-header">
-              <div className="apple-dt-month-title">
-                {viewYear}年{viewMonth + 1}月
-              </div>
+              <div className="apple-dt-month-title">{monthTitle(viewYear, viewMonth)}</div>
               <div className="apple-dt-nav">
                 <button
                   type="button"
                   className="apple-dt-today-btn"
                   onClick={handleJumpToday}
-                  title="跳到今天"
+                  title={tr("跳到今天")}
                 >
-                  今天
-                </button>
+                  {tr("今天")} </button>
                 <button
                   type="button"
                   className="apple-dt-nav-btn"
                   onClick={handlePrevMonth}
-                  title="上个月"
+                  title={tr("上个月")}
                 >
                   <ChevronLeft size={14} />
                 </button>
@@ -399,7 +396,7 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
                   type="button"
                   className="apple-dt-nav-btn"
                   onClick={handleNextMonth}
-                  title="下个月"
+                  title={tr("下个月")}
                 >
                   <ChevronRight size={14} />
                 </button>
@@ -408,7 +405,7 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
 
             {/* Weekday Header */}
             <div className="apple-dt-weekdays">
-              {WEEKDAYS.map((w) => (
+              {weekdays().map((w) => (
                 <div key={w} className="apple-dt-weekday">
                   {w}
                 </div>
@@ -448,14 +445,13 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
               <div className="apple-dt-time-row">
                 <span className="apple-dt-time-label">
                   <Clock size={12} />
-                  时间
-                </span>
+                  {tr("时间")} </span>
                 <div className="apple-dt-time-pill">
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={2}
-                    aria-label="小时"
+                    aria-label={tr("小时")}
                     className="apple-dt-time-num"
                     value={hourText}
                     onFocus={(e) => e.currentTarget.select()}
@@ -472,7 +468,7 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
                     type="text"
                     inputMode="numeric"
                     maxLength={2}
-                    aria-label="分钟"
+                    aria-label={tr("分钟")}
                     className="apple-dt-time-num"
                     value={minuteText}
                     onFocus={(e) => e.currentTarget.select()}
@@ -510,11 +506,9 @@ export const AppleDateTimePicker: React.FC<AppleDateTimePickerProps> = ({
             {/* Footer */}
             <div className="apple-dt-footer">
               <button type="button" className="apple-dt-clear-btn" onClick={handleClear}>
-                清除
-              </button>
+                {tr("清除")} </button>
               <button type="button" className="apple-dt-done-btn" onClick={handleDone}>
-                完成
-              </button>
+                {tr("完成")} </button>
             </div>
           </div>,
           document.body,

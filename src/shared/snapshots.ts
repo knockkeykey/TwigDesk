@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { ungroupedLayout } from './ungroupedDividers';
 import type { AppState, Settings, TabNode } from './types';
 import { createDefaultSettings, migrateSettings } from './storage';
@@ -164,7 +165,7 @@ export class SnapshotStore {
   private async read(): Promise<SnapshotStoreData> {
     const raw = (await this.storage.get(SNAPSHOT_STORAGE_KEY))[SNAPSHOT_STORAGE_KEY];
     if (raw !== undefined && (raw?.version !== 1 || !Array.isArray(raw.snapshots))) {
-      throw new Error('快照记录无法读取，已保留原记录，请导出完整备份');
+      throw new Error(tr("快照记录无法读取，已保留原记录，请导出完整备份"));
     }
     const snapshots: Snapshot[] = [], invalidSnapshots: unknown[] = [...(Array.isArray(raw?.invalidSnapshots) ? raw.invalidSnapshots : [])];
     const ids = new Set<string>();
@@ -211,7 +212,7 @@ export class SnapshotStore {
   async get(id: string): Promise<Snapshot> {
     await this.queue;
     const snapshot = (await this.read()).snapshots.find(s => s.id === id);
-    if (!snapshot) throw new Error('快照不存在、已损坏或已过期，请刷新列表');
+    if (!snapshot) throw new Error(tr("快照不存在、已损坏或已过期，请刷新列表"));
     return clone(snapshot);
   }
   async recent(limit = 6): Promise<Snapshot[]> {
@@ -232,8 +233,8 @@ export class SnapshotStore {
   async rename(id: string, label: string): Promise<void> {
     return this.serialized(async () => {
       const store = await this.read(), entry = store.snapshots.find(s => s.id === id);
-      if (!entry) throw new Error('快照不存在');
-      const name = label.trim(); if (!name || name.length > 80) throw new Error('名称需要 1–80 个字');
+      if (!entry) throw new Error(tr("快照不存在"));
+      const name = label.trim(); if (!name || name.length > 80) throw new Error(tr("名称需要 1–80 个字"));
       entry.label = name;
       await this.storage.set({ [SNAPSHOT_STORAGE_KEY]: store });
     });
@@ -252,7 +253,7 @@ export class SnapshotStore {
       let added = 0;
       const additions: Snapshot[] = [];
       for (const entry of imported) {
-        const parsed = parseSnapshot(entry); if (!parsed) throw new Error('导入快照结构无效');
+        const parsed = parseSnapshot(entry); if (!parsed) throw new Error(tr("导入快照结构无效"));
         const key = parsed.importKey ?? parsed.id;
         if (keys.has(key)) continue;
         let id = parsed.id;
@@ -267,10 +268,10 @@ export class SnapshotStore {
         })];
       }
       if (store.snapshots.length > SNAPSHOT_LIMIT || bytes(store) > await this.budget()) {
-        throw new Error('导入空间不足或超过 50 份上限；未导入任何记录，请先导出备份并删除不需要的快照');
+        throw new Error(tr("导入空间不足或超过 50 份上限；未导入任何记录，请先导出备份并删除不需要的快照"));
       }
       await this.storage.set({ [SNAPSHOT_STORAGE_KEY]: store });
-      await this.status(null, invalid.length ? '损坏记录已隔离保留，可再次导出排查' : '快照已合并，原拍摄时间保留，保留期限从本次导入起计算');
+      await this.status(null, invalid.length ? tr("损坏记录已隔离保留，可再次导出排查") : tr("快照已合并，原拍摄时间保留，保留期限从本次导入起计算"));
       return added;
     });
   }
@@ -311,13 +312,13 @@ export class SnapshotStore {
           if (drop < 0) break;
           retained.splice(drop, 1);
         }
-        if (bytes(next) > budget) throw new Error('快照空间不足；旧快照已保留，请导出完整备份后释放空间');
+        if (bytes(next) > budget) throw new Error(tr("快照空间不足；旧快照已保留，请导出完整备份后释放空间"));
         await this.storage.set({ [SNAPSHOT_STORAGE_KEY]: next });
         const removed = store.snapshots.length + 1 - retained.length;
-        await this.status(null, removed ? `按数量、期限或空间限制清理了 ${removed} 份旧快照，当前保留 ${retained.length} 份` : '');
+        await this.status(null, removed ? tr("按数量、期限或空间限制清理了 {0} 份旧快照，当前保留 {1} 份", removed, retained.length) : '');
         return snapshotSummary(snapshot);
       } catch (error) {
-        const text = `快照保存失败：${message(error)}`; await this.status(text); throw new Error(text);
+        const text = tr("快照保存失败：{0}", message(error)); await this.status(text); throw new Error(text);
       }
     });
   }

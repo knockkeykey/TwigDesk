@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { aiConfigSignature, resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
 import { realTabCount } from '../../shared/virtualTabs';
 import { nextTrace, tabAlias } from '../operationLog';
@@ -66,7 +67,7 @@ export class TitleService {
       this.points = saved.points ?? [];
       this.damaged = saved.damaged;
       if (saved.damaged || saved.skipped) logEvent('AI 标题缓存校验', '跳过 ' + saved.skipped + ' · 快照 ' + this.points.length,
-        true, { reason: saved.damaged ? '标题设置或队列损坏' : '标题记录或快照无效' });
+        true, { reason: saved.damaged ? tr("标题设置或队列损坏") : tr("标题记录或快照无效") });
       this.pointsChanged = false;
       this.dirty.clear();
       this.pages.clear();
@@ -85,12 +86,12 @@ export class TitleService {
       this.aiConfig = resolveAiConfig(this.state().settings);
       this.aiSig = aiConfigSignature(this.state().settings);
       this.initialized = true;
-      if (this.damaged) this.storageError = '标题设置或队列损坏，已停止写入。请恢复标题快照或导入完整备份。';
+      if (this.damaged) this.storageError = tr("标题设置或队列损坏，已停止写入。请恢复标题快照或导入完整备份。");
       else if (this.writeBlocked) this.meta.progress.paused = true;
       else this.storageError = '';
       log('缓存加载', this.records.size + ' 条 · 待处理 ' + this.meta.queue.length);
     } catch (error) {
-      this.storageError = 'AI 标题缓存无法读取，已保留原标题。请稍后重试。';
+      this.storageError = tr("AI 标题缓存无法读取，已保留原标题。请稍后重试。");
       log('缓存读取失败', failureCode(error), true);
       throw new Error(this.storageError);
     }
@@ -131,7 +132,7 @@ export class TitleService {
       // Discard the uncommitted in-memory revision. A later scan must not replay it.
       this.initialized = false;
       this.writeBlocked = true;
-      this.storageError = 'AI 标题保存失败，已暂停任务。请检查存储空间后重试。';
+      this.storageError = tr("AI 标题保存失败，已暂停任务。请检查存储空间后重试。");
       this.meta.progress.paused = true;
       this.abort();
       logEvent('AI 标题缓存写入失败', '变更 ' + changed + ' · 待处理 ' + this.meta.queue.length +
@@ -287,7 +288,7 @@ export class TitleService {
     const total = realTabCount(Object.values(state.tabs));
     const points = this.points.map(({ data, ...summary }) => summary);
     const missingKeyError = config.enabled && !this.aiConfig.ready && (this.records.size > 0 || this.meta.queue.length > 0)
-      ? '请配置 AI 服务'
+      ? tr("请配置 AI 服务")
       : '';
     return { points, config, rows, decided, error: this.storageError || error || missingKeyError,
       usage, progress, pending, total, excluded: total - this.pages.size, cached: this.records.size,
@@ -313,11 +314,11 @@ export class TitleService {
         this.pointsChanged = true;
       } else if (action.kind === 'recover') {
         const point = this.points.find(p => p.id === action.id);
-        if (!point) throw new Error('标题快照不存在');
+        if (!point) throw new Error(tr("标题快照不存在"));
         const restored = new Map<string, TitleRecord>();
         for (const item of point.data.records) {
           const row = validRecord(item);
-          if (!row || restored.has(row.key) || item.custom !== row.custom || item.ai !== row.ai) throw new Error('标题快照损坏');
+          if (!row || restored.has(row.key) || item.custom !== row.custom || item.ai !== row.ai) throw new Error(tr("标题快照损坏"));
           restored.set(row.key, row);
         }
         this.checkpoint('recover');
@@ -332,7 +333,7 @@ export class TitleService {
       } else if (action.kind === 'settings') {
         const next = titleConfig(action.config);
         if (next.enabled && !m.config.enabled) {
-          if (!action.confirm || !resolveAiConfig(this.state().settings).ready) throw new Error('请先配置 AI 服务并确认启用');
+          if (!action.confirm || !resolveAiConfig(this.state().settings).ready) throw new Error(tr("请先配置 AI 服务并确认启用"));
           m.decided = true;
         }
         if (JSON.stringify(m.config) !== JSON.stringify(next)) this.checkpoint('settings');
@@ -366,7 +367,7 @@ export class TitleService {
         }
         for (const id of prune(this.records, live, action.kind === 'clear' ? 'all' : 'idle')) this.dirty.add(id);
       } else if (action.kind === 'batch') {
-        if (!m.config.enabled || !this.aiConfig.ready) throw new Error('请先开启 AI 标题精简');
+        if (!m.config.enabled || !this.aiConfig.ready) throw new Error(tr("请先开启 AI 标题精简"));
         for (const page of this.pages.values()) {
           const t = this.samePage(page), r = this.records.get(page.key);
           if (!t || r?.custom || r?.original || (r?.ai && r.variant === this.variant)) continue;
@@ -377,9 +378,9 @@ export class TitleService {
       } else if (action.kind === 'edit' || action.kind === 'generate' || action.kind === 'original') {
         const page = this.pages.get(action.tabId);
         if (!m.config.enabled || !page || action.identity !== page.identity || !await this.current(page))
-          throw new Error('页面已变化或被排除，请重新打开菜单');
-        if (action.kind === 'edit' && (!action.text?.trim() || /[\x00-\x1f]/.test(action.text))) throw new Error('请输入标题');
-        if (action.kind === 'generate' && !this.aiConfig.ready) throw new Error('请先配置 AI 服务');
+          throw new Error(tr("页面已变化或被排除，请重新打开菜单"));
+        if (action.kind === 'edit' && (!action.text?.trim() || /[\x00-\x1f]/.test(action.text))) throw new Error(tr("请输入标题"));
+        if (action.kind === 'generate' && !this.aiConfig.ready) throw new Error(tr("请先配置 AI 服务"));
         this.checkpoint(action.kind);
         const record = this.records.get(page.key) ?? { key: page.key, lastUsed: Date.now() };
         for (const j of [...m.queue]) if (j.key === page.key) this.finish(j);
@@ -392,7 +393,7 @@ export class TitleService {
         else this.records.delete(page.key);
         this.dirty.add(page.key);
         log('手动操作', action.kind + ' · ' + tabAlias(page.id));
-      } else throw new Error('未知标题操作');
+      } else throw new Error(tr("未知标题操作"));
       await this.scan(true, trace);
       if (this.storageError) throw new Error(this.storageError);
       return this.view();
@@ -521,7 +522,7 @@ export class TitleService {
       }
     } catch (e) {
       if (attempts) failurePhase = e instanceof TitleResponseFailure ? '解析响应' : '模型请求';
-      failure = e instanceof RequestFailure ? e.reason : '标题生成失败';
+      failure = e instanceof RequestFailure ? e.reason : tr("标题生成失败");
       reason = e instanceof RequestFailure ? (e.status ? aiHttpFailure(e.status) : e.reason) : failureCode(e);
     }
     await this.serialize(async () => {
@@ -610,9 +611,9 @@ export class TitleService {
     return this.serialize(async () => {
       await this.open();
       if (!this.damaged && this.writeBlocked) throw new Error(this.storageError);
-      if (data?.version !== 1 || !Array.isArray(data.records)) throw new Error('标题备份格式错误');
+      if (data?.version !== 1 || !Array.isArray(data.records)) throw new Error(tr("标题备份格式错误"));
       const incoming = data.records.map(validRecord);
-      if (incoming.some((row, i) => !row || data.records[i].custom !== row.custom || data.records[i].ai !== row.ai)) throw new Error('标题备份格式错误');
+      if (incoming.some((row, i) => !row || data.records[i].custom !== row.custom || data.records[i].ai !== row.ai)) throw new Error(tr("标题备份格式错误"));
       this.checkpoint('import');
       this.damaged = false;
       this.writeBlocked = false;

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { TabFavicon } from '../../shared/TabFavicon';
@@ -22,7 +23,7 @@ export interface CombinedOptions {
 }
 
 const categories = {
-  duplicate: '重复页面', ephemeral: '空白及异常页面', search: '临时搜索页面', stale: '长期未访问', ai: 'AI 建议关闭',
+  get duplicate() { return tr("重复页面"); }, get ephemeral() { return tr("空白及异常页面"); }, get search() { return tr("临时搜索页面"); }, get stale() { return tr("长期未访问"); }, get ai() { return tr("AI 建议关闭"); },
 };
 
 export function useCombinedDraft(options: CombinedOptions | undefined, draft: AiOrganizeSection[], tabs: TabNode[]) {
@@ -53,8 +54,9 @@ export function useCombinedDraft(options: CombinedOptions | undefined, draft: Ai
   const visible = options ? retainedSections(draft, hidden) : draft;
   const sections = organize ? visible.filter(s => s.tabIds.length) : [];
   const count = options ? groupedPages(tabs, sections, hidden).size : 0;
-  const label = hidden.size ? '关闭 ' + hidden.size + ' 个' + (count ? '并整理' : '页面')
-    : count ? '仅整理 ' + count + ' 个页面' : '确认执行';
+  const label = hidden.size
+    ? count ? tr("关闭 {0} 个并整理", hidden.size) : tr("关闭 {0} 个页面", hidden.size)
+    : count ? tr("仅整理 {0} 个页面", count) : tr("确认执行");
   function change(ids: number[], checked: boolean) {
     setSelected(prev => {
       const next = new Set(prev);
@@ -91,22 +93,22 @@ export function CombinedControls({ plan, draft, tabMap, busy, expanded, toggle, 
   const all = draft.selected.size === suggestions.length;
   return <fieldset className="combined-controls" disabled={busy}>
     {(cleanupError || organizeError) && <div className="combined-notice" role="alert">
-      {cleanupError && <div>清扫失败 · {cleanupError}</div>}
-      {organizeError && <div>整理失败 · {organizeError}</div>}
-      <button className="combined-link" onClick={fallback}>对失败项使用本地规则</button>
+      {cleanupError && <div>{tr("清扫失败 · {0}", cleanupError)}</div>}
+      {organizeError && <div>{tr("整理失败 · {0}", organizeError)}</div>}
+      <button className="combined-link" onClick={fallback}>{tr("对失败项使用本地规则")}</button>
     </div>}
     {!cleanupError && (suggestions.length ? <>
       <div className="combined-line combined-heading">
-        <label><input type="checkbox" checked={draft.clean} onChange={e => draft.setClean(e.target.checked)} />清扫</label>
-        <small>{plan.aiCleanup ? 'AI' : '本地'}</small>
-        <span>已选 {draft.hidden.size} / {suggestions.length}</span>
-        <Fold open={!folded.has('clean')} label="清扫建议" toggle={() => fold('clean')} />
+        <label><input type="checkbox" checked={draft.clean} onChange={e => draft.setClean(e.target.checked)} />{tr("清扫")}</label>
+        <small>{plan.aiCleanup ? 'AI' : tr("本地")}</small>
+        <span>{tr("已选 {0} / {1}", draft.hidden.size, suggestions.length)}</span>
+        <Fold open={!folded.has('clean')} label={tr("清扫建议")} toggle={() => fold('clean')} />
       </div>
       {draft.clean && !folded.has('clean') && <>
         <div className="combined-line combined-help">
-          <span>{draft.organize ? '勾选关闭，未勾选的页面参与整理' : '只关闭勾选的页面'}</span>
+          <span>{draft.organize ? tr("勾选关闭，未勾选的页面参与整理") : tr("只关闭勾选的页面")}</span>
           <button className="combined-link" onClick={() => draft.change(suggestions.map(s => s.tabId), !all)}>
-            {all ? '取消全选' : '全选'}
+            {all ? tr("取消全选") : tr("全选")}
           </button>
         </div>
         {Object.entries(categories).map(([key,label]) => {
@@ -133,12 +135,12 @@ export function CombinedControls({ plan, draft, tabMap, busy, expanded, toggle, 
           </div>;
         })}
       </>}
-    </> : <div className="combined-help">没有需要清扫的页面</div>)}
+    </> : <div className="combined-help">{tr("没有需要清扫的页面")}</div>)}
     {!organizeError && <div className="combined-line combined-heading combined-organize">
-      <label><input type="checkbox" checked={draft.organize} onChange={e => draft.setOrganize(e.target.checked)} />整理</label>
-      <small>{plan.aiOrganize ? 'AI' : '本地'}</small>
-      <span>{draft.count} 页</span>
-      <Fold open={expanded} label="整理方案" toggle={toggle} />
+      <label><input type="checkbox" checked={draft.organize} onChange={e => draft.setOrganize(e.target.checked)} />{tr("整理")}</label>
+      <small>{plan.aiOrganize ? 'AI' : tr("本地")}</small>
+      <span>{tr("{0} 页", draft.count)}</span>
+      <Fold open={expanded} label={tr("整理方案")} toggle={toggle} />
     </div>}
   </fieldset>;
 }

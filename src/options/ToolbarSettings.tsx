@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeft, ChevronsDownUp, Inbox, LocateFixed, Minus, PanelTop, Plus, Redo2,
@@ -8,14 +9,14 @@ import { DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR, toolbarItems, toolbarLayout, typ
 import './toolbar.css';
 
 export const toolbarButtons = {
-  search: { label: '搜索', Icon: Search },
-  undo: { label: '撤回', Icon: Undo2 },
-  redo: { label: '重做', Icon: Redo2 },
-  collapse: { label: '折叠', Icon: ChevronsDownUp },
-  playing: { label: '静音', Icon: Volume2 },
-  locate: { label: '定位', Icon: LocateFixed },
-  recent: { label: '返回', Icon: ArrowLeft },
-  add: { label: '新建', Icon: Plus },
+  search: { get label() { return tr("搜索"); }, Icon: Search },
+  undo: { get label() { return tr("撤回"); }, Icon: Undo2 },
+  redo: { get label() { return tr("重做"); }, Icon: Redo2 },
+  collapse: { get label() { return tr("折叠"); }, Icon: ChevronsDownUp },
+  playing: { get label() { return tr("静音"); }, Icon: Volume2 },
+  locate: { get label() { return tr("定位"); }, Icon: LocateFixed },
+  recent: { get label() { return tr("返回"); }, Icon: ArrowLeft },
+  add: { get label() { return tr("新建"); }, Icon: Plus },
 };
 
 // Keep tiles still while dragging. Find the closest insertion edge, even on wrapped rows.
@@ -96,7 +97,7 @@ export function ToolbarSettings({ value, searchWidth = DEFAULT_SEARCH_WIDTH, sea
     const { Icon, label } = toolbarButtons[key];
     const parked = stash.includes(key);
     const Tool = parked ? 'button' : 'span';
-    const hint = parked ? `添加「${label}」到工具栏` : `将「${label}」移到暂存区`;
+    const hint = parked ? tr("添加「{0}」到工具栏", label) : tr("将「{0}」移到暂存区", label);
     const search = key === 'search' && !parked;
     const marker = parked ? undefined : target === index ? 'before'
       : target === active.length && index === active.length - 1 ? 'after' : undefined;
@@ -106,7 +107,7 @@ export function ToolbarSettings({ value, searchWidth = DEFAULT_SEARCH_WIDTH, sea
         <Tool className="toolbar-tool" draggable tabIndex={0}
           role={parked ? undefined : 'group'}
           aria-label={parked ? hint : label}
-          title={parked ? hint : `${label} · 拖动或按左右方向键排序，按删除键移到暂存区`}
+          title={parked ? hint : tr("{0} · 拖动或按左右方向键排序，按删除键移到暂存区", label)}
           onDragStart={event => {
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData('application/x-tabspace-toolbar', key);
@@ -123,7 +124,7 @@ export function ToolbarSettings({ value, searchWidth = DEFAULT_SEARCH_WIDTH, sea
             event.preventDefault();
           }}>
           <Icon size={search ? 15 : 18} />
-          {search ? '搜索…' : label}
+          {search ? tr("搜索…") : label}
           {parked && <span className="toolbar-badge"><Plus size={12} strokeWidth={3} /></span>}
         </Tool>
         {!parked && (
@@ -141,37 +142,33 @@ export function ToolbarSettings({ value, searchWidth = DEFAULT_SEARCH_WIDTH, sea
       <div className="opt-section-head">
         <h2 className="opt-section-title-lg">
           <PanelTop size={16} aria-hidden="true" />
-          侧边栏顶部工具栏
-        </h2>
+          {tr("侧边栏顶部工具栏")} </h2>
         <button type="button" className="toolbar-reset"
           disabled={active.join() === toolbarItems(DEFAULT_TOOLBAR).join() && searchWidth === DEFAULT_SEARCH_WIDTH}
           onClick={() => onChange({ toolbarOrder: [...DEFAULT_TOOLBAR], toolbarSearchWidth: DEFAULT_SEARCH_WIDTH, toolbarSearchHidden: false, toolbarSearchIndex: 0 })}>
-          <RotateCcw size={13} />恢复默认
-        </button>
+          <RotateCcw size={13} />{tr("恢复默认")} </button>
       </div>
       <div className="opt-card toolbar-editor" ref={editor}>
         <label className="toolbar-width">
-          <span className="opt-row-title">搜索框宽度</span>
+          <span className="opt-row-title">{tr("搜索框宽度")}</span>
           <span className="opt-slider-control">
-            窄
-            <input className="opt-range" type="range" min="0" max="100" value={searchWidth}
-              aria-label="搜索框宽度" disabled={searchHidden}
+            {tr("窄")} <input className="opt-range" type="range" min="0" max="100" value={searchWidth}
+              aria-label={tr("搜索框宽度")} disabled={searchHidden}
               onChange={e => onChange({ toolbarSearchWidth: e.currentTarget.valueAsNumber })} />
-            宽
-          </span>
+            {tr("宽")} </span>
         </label>
-        <p className="opt-row-desc">拖一拖就能排顺序；不常用的按钮拖进暂存区或点「−」藏起来。静音按钮只在有网页出声时显示。</p>
-        <div className="toolbar-strip" role="group" aria-label="顶部工具栏"
+        <p className="opt-row-desc">{tr("拖一拖就能排顺序；不常用的按钮拖进暂存区或点「−」藏起来。静音按钮只在有网页出声时显示。")}</p>
+        <div className="toolbar-strip" role="group" aria-label={tr("顶部工具栏")}
           data-over={typeof target === 'number' || undefined} {...dropZone(false)}>
           <div className="toolbar-items" style={toolbarLayout(active, searchWidth)}>
             {active.map(tile)}
           </div>
         </div>
-        <div className="toolbar-stash" role="group" aria-label="暂存区"
+        <div className="toolbar-stash" role="group" aria-label={tr("暂存区")}
           data-over={target === 'stash' || undefined} {...dropZone(true)}>
-          <span className="toolbar-caption"><Inbox size={16} />暂存区</span>
+          <span className="toolbar-caption"><Inbox size={16} />{tr("暂存区")}</span>
           {stash.map(tile)}
-          <span className="toolbar-empty">{stash.length ? '向上拖动或点击添加' : '可将上方按钮拖到这里'}</span>
+          <span className="toolbar-empty">{stash.length ? tr("向上拖动或点击添加") : tr("可将上方按钮拖到这里")}</span>
         </div>
       </div>
     </section>

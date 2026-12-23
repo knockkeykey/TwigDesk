@@ -6,6 +6,9 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './src/shared/aiClient';
+      export { localAiConnection } from './src/shared/aiProvider';
+      export { languageKey, startLanguage } from './src/shared/i18n';
+      export { migrateSettings, createDefaultSettings } from './src/shared/storage';
       export * from './src/shared/aiUsage';
       export * from './src/shared/aiPlan';
       export * from './src/shared/tabTitles';
@@ -70,6 +73,46 @@ function mockChromeStorage(initial = {}) {
     },
   };
 }
+
+test('language defaults follow the UI until selection and preserve legacy keys and endpoints', async () => {
+  const env = mockChromeStorage({ [api.languageKey]: 'en' });
+  const previousFetch = globalThis.fetch;
+  try {
+    globalThis.chrome.runtime = { getURL: path => path };
+    globalThis.chrome.storage.onChanged = { addListener() {} };
+    globalThis.fetch = async () => Response.json({});
+    await api.startLanguage();
+    const fresh = api.createDefaultSettings();
+    assert.equal(fresh.aiProvider, 'openai');
+    assert.equal(resolveAiConfig(fresh).baseUrl, 'https://api.openai.com/v1');
+    const emptyLegacy = api.migrateSettings({ aiProvider: 'deepseek', aiBaseUrl: '', aiModel: '', deepseekApiKey: '' });
+    assert.equal(emptyLegacy.aiProvider, 'openai');
+    for (const original of [{ deepseekApiKey: 'legacy' }, { aiProvider: 'deepseek', aiModel: 'deepseek-flash' },
+      { aiProvider: 'deepseek', aiBaseUrl: 'https://api.deepseek.com' }, { aiProvider: 'deepseek', aiProviderAuto: false }]) {
+      const saved = api.migrateSettings(original);
+      assert.equal(resolveAiConfig(saved).provider, 'deepseek');
+      assert.equal(saved.aiProviderAuto, false);
+    }
+    const configured = api.migrateSettings({ ...fresh, deepseekApiKey: 'openai-test' });
+    env.data[api.languageKey] = 'zh-TW';
+    await api.startLanguage();
+    assert.equal(resolveAiConfig(emptyLegacy).provider, 'deepseek');
+    assert.equal(resolveAiConfig(fresh).model, 'deepseek-flash');
+    assert.equal(resolveAiConfig(configured).baseUrl, 'https://api.openai.com/v1');
+    const restored = api.migrateSettings({ ...api.createDefaultSettings(), ...api.localAiConnection(configured) });
+    assert.equal(resolveAiConfig(restored).provider, 'openai');
+    assert.equal(restored.deepseekApiKey, 'openai-test');
+    assert.deepEqual(api.localAiConnection(fresh), {});
+    for (const aiProvider of ['openai', 'custom', 'ollama']) {
+      assert.equal(resolveAiConfig(api.migrateSettings({ aiProvider })).provider, aiProvider);
+    }
+  } finally {
+    env.data[api.languageKey] = 'zh-CN';
+    await api.startLanguage();
+    globalThis.fetch = previousFetch;
+    env.restore();
+  }
+});
 
 test('unified AI client resolves DeepSeek, OpenAI, local Ollama and custom endpoints cleanly', () => {
   assert.equal(normalizeAiBaseUrl('https://api.example.com/v1/chat/completions/'), 'https://api.example.com/v1');

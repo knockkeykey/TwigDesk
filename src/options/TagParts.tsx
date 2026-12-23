@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, ChevronUp, Folder, X } from 'lucide-react';
 import type { Settings, TabNode, TagRule, Workspace } from '../shared/types';
@@ -23,10 +24,9 @@ export function Modal({ children, close, title, picking }: { children: ReactNode
     >
       {picking ? (
         <button className="tg-collapse tg-link" onClick={close}>
-          <ChevronUp size={16} />收起
-        </button>
+          <ChevronUp size={16} />{tr("收起")} </button>
       ) : (
-        <button className="tg-close" aria-label="关闭" onClick={close}>
+        <button className="tg-close" aria-label={tr("关闭")} onClick={close}>
           <X size={17} />
         </button>
       )}
@@ -78,7 +78,7 @@ export function Pattern({ rule }: { rule: TagRule }) {
         short
           .slice(first)
           .split(/(任意段|数字|…)/)
-          .map((s, i) => (!s ? null : i % 2 ? <strong key={i}>{s}</strong> : <i key={i}>{s}</i>))}
+          .map((s, i) => (!s ? null : i % 2 ? <strong key={i}>{tr(s)}</strong> : <i key={i}>{s}</i>))}
     </code>
   );
 }
@@ -103,7 +103,7 @@ export function PagePicker({
       if (!byId.has(tab.workspaceId)) byId.set(tab.workspaceId, []);
       byId.get(tab.workspaceId)!.push(tab);
     }
-    return [{ id: null, name: ungrouped?.name || '未分组', color: ungrouped?.color ?? 'blue' }, ...workspaces]
+    return [{ id: null, name: ungrouped?.name || tr("未分组"), color: ungrouped?.color ?? 'blue' }, ...workspaces]
       .map(({ id, name, color }) => ({ id, name, color, pages: byId.get(id) ?? [] }))
       .filter((group) => group.pages.length);
   }, [tabs, workspaces, ungrouped]);
@@ -111,7 +111,7 @@ export function PagePicker({
   const keyword = query.trim().toLowerCase();
   const visible = current?.pages.filter((t) => (t.title + ' ' + t.url).toLowerCase().includes(keyword));
   const matching = groups.filter((group) => group.name.toLowerCase().includes(keyword));
-  const placeholder = current ? '搜索标题或网址' : '搜索工作区';
+  const placeholder = current ? tr("搜索标题或网址") : tr("搜索工作区");
   function navigate(id?: string | null) {
     search('');
     setScope(id);
@@ -120,11 +120,10 @@ export function PagePicker({
     <div className="tg-picker">
       <header>
         {current && (
-          <button className="tg-link" aria-label="返回工作区" onClick={() => navigate()}>
-            <ChevronLeft size={16} />工作区
-          </button>
+          <button className="tg-link" aria-label={tr("返回工作区")} onClick={() => navigate()}>
+            <ChevronLeft size={16} />{tr("工作区")} </button>
         )}
-        <h2 title={current?.name}>{current ? current.name : '选择工作区'}</h2>
+        <h2 title={current?.name}>{current ? current.name : tr("选择工作区")}</h2>
       </header>
       <input key={placeholder} autoFocus type="text" aria-label={placeholder} placeholder={placeholder}
         value={query} onChange={(e) => search(e.target.value)} />
@@ -146,20 +145,20 @@ export function PagePicker({
           <button key={id ?? 'ungrouped'} data-ws-color={color} onClick={() => navigate(id)}>
             <Folder size={18} />
             <span title={name}>{name}</span>
-            {!single && pages.some((t) => selected.includes(t.url)) && <small className="tg-picked">已选</small>}
-            <small>{pages.length} 个网页</small>
+            {!single && pages.some((t) => selected.includes(t.url)) && <small className="tg-picked">{tr("已选")}</small>}
+            <small>{tr("{0} 个网页", pages.length)}</small>
             <ChevronRight size={15} />
           </button>
         ))}
         {!(visible ?? matching).length && (
-          <p>{!groups.length ? '暂无可选择的网页' : current ? '没有符合条件的网页' : '没有符合条件的工作区'}</p>
+          <p>{!groups.length ? tr("暂无可选择的网页") : current ? tr("没有符合条件的网页") : tr("没有符合条件的工作区")}</p>
         )}
       </div>
       {!single && (current || selected.length > 0) && (
         <footer className="tg-footer">
-          <span aria-live="polite">共选 {selected.length} 个网址</span>
-          <button className="tg-link" disabled={!selected.length} onClick={() => select([])}>清空</button>
-          <button className="tg-primary" disabled={!selected.length} onClick={() => onPick(selected)}>添加网址</button>
+          <span aria-live="polite">{tr("共选 {0} 个网址", selected.length)}</span>
+          <button className="tg-link" disabled={!selected.length} onClick={() => select([])}>{tr("清空")}</button>
+          <button className="tg-primary" disabled={!selected.length} onClick={() => onPick(selected)}>{tr("添加网址")}</button>
         </footer>
       )}
     </div>

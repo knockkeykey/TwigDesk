@@ -12,6 +12,7 @@ export const suites = [
   ['标签树展开上限与收起伸展动效', 'test:browser:tree-expansion'],
   ['关闭标签页动画速度与恢复默认', 'test:browser:tab-removal-speed'],
   ['设置页分类与新开关', 'test:browser:settings'],
+  ['自动跟随浏览器、语言切换与重启恢复', 'test:browser:i18n'],
   ['后台开子标签页自动定位当前页', 'test:browser:bg-child-locate'],
   ['吸顶标题与拖动（Vite 模拟数据）', 'test:browser:sticky'],
   ['宽面板自适应多列与跨列拖动（Vite 模拟数据）', 'test:browser:columns'],

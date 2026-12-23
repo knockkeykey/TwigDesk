@@ -1,6 +1,6 @@
 {
   "name": "twigdesk",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "private": true,
   "type": "module",
   "scripts": {
@@ -41,6 +41,7 @@
     "typecheck": "tsc --noEmit",
     "test:browser:analytics": "node tests/analytics.browser.mjs",
     "test:browser:settings": "node tests/settingsSwitches.browser.mjs",
+    "test:browser:i18n": "node tests/i18n.browser.mjs",
     "test:browser:bg-child-locate": "node tests/backgroundChildLocate.browser.mjs",
     "test:browser:snapshots": "node tests/snapshotCompleteness.browser.mjs"
   },

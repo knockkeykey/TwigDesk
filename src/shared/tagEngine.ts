@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { getTagHost } from './domainTagging';
 import type { SmartGroupRule, TagBadge, TagRule } from './types';
 
@@ -90,6 +91,13 @@ export const DEFAULT_SMART_GROUP_RULES: SmartGroupRule[] = [
     tagRuleIds: ['rule-gitlab'],
   },
 ];
+
+// Keep built-in names stable in saved rules. Only translate an unchanged preset
+// with the matching ID, never a user-created tag that happens to use the same name.
+const presetNames = new Map([...DEFAULT_TAG_RULES, ...DEFAULT_SMART_GROUP_RULES].map(rule => [rule.id, rule.name]));
+export function ruleDisplayName(rule: { id: string; name: string }) {
+  return presetNames.get(rule.id) === rule.name ? tr(rule.name) : rule.name;
+}
 
 export function deriveSmartGroupRulesFromTagRules(rules: TagRule[]): SmartGroupRule[] {
   const buckets = new Map<string, SmartGroupRule>();

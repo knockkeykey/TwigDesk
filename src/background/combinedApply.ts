@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { aiRoots, destinations, layoutSignature, parseSections, type AiLayout } from '../shared/aiPlan';
 import { groupedPages, retainedSections } from '../shared/combinedPlan';
 import { buildWorkspaceRootRows } from '../shared/tree';
@@ -19,7 +20,7 @@ function structure(tabs: TabNode[], layout: AiLayout, common: Set<number>) {
 // safety snapshot, session recovery ids, history entry and persistence.
 export async function applyCombined(state: AppState, msg: Apply, execute: (m: RuntimeMessage) => Promise<unknown>) {
   const ticket = await combinedTicket(msg.planId);
-  const stale = { ok: false, error: '页面或工作区结构已变化，请重新分析。本次未关闭任何页面。' };
+  const stale = { ok: false, error: tr("页面或工作区结构已变化，请重新分析。本次未关闭任何页面。") };
   if (!ticket || ticket.workspaceId !== msg.workspaceId || (msg.workspaceId === null && ticket.windowId !== msg.windowId)) return stale;
   const { windowId, plan, moving } = ticket;
   const ws = state.workspaces.find(w => w.id === msg.workspaceId);
@@ -61,7 +62,7 @@ export async function applyCombined(state: AppState, msg: Apply, execute: (m: Ru
   const sections = retainedSections(msg.sections, hidden).filter(s => s.tabIds.length);
   const checked = parseSections({ sections }, [...valid], targets, moving, true);
   if (sections.length !== checked.length || sections.some((s,i) => s.tabIds.length !== checked[i].tabIds.length)) return stale;
-  if (!tabIds.length && !sections.length) return { ...stale, error: '所选页面已变化或受到保护，未执行任何操作。请重新分析。' };
+  if (!tabIds.length && !sections.length) return { ...stale, error: tr("所选页面已变化或受到保护，未执行任何操作。请重新分析。") };
   let closedCount = 0, organizedCount = 0;
   const outcome = () => ({ closedCount, organizedCount, skipped: skipped.size });
   try {
@@ -72,13 +73,13 @@ export async function applyCombined(state: AppState, msg: Apply, execute: (m: Ru
         aiActions: Object.fromEntries(tabIds.map(id => [id,'close' as const])) }) as Result;
       closedCount = result.closedCount ?? 0;
       if (!result.ok || closedCount !== tabIds.length) return { ok: false, ...outcome(),
-        error: (result.error || '部分页面未能关闭。') + ' 已暂停整理。' };
+        error: (result.error || tr("部分页面未能关闭。")) + tr(" 已暂停整理。") };
     }
     if (sections.length) {
       if (closedCount) live = new Map((await chrome.tabs.query({ windowId })).map(t => [t.id, t]));
       const remaining = scoped();
       const pages = groupedPages(remaining, sections, new Set());
-      if ([...pages].some(id => !unchanged(id))) return { ok: false, ...outcome(), error: '剩余页面已变化，已暂停整理。' };
+      if ([...pages].some(id => !unchanged(id))) return { ok: false, ...outcome(), error: tr("剩余页面已变化，已暂停整理。") };
       const signature = layoutSignature(remaining, ws ?? (moving ? undefined : ungroupedLayout(remaining)), targets);
       const args = { sections, signature, moveToWorkspaces: moving };
       const applied = await execute(msg.workspaceId === null
@@ -86,12 +87,12 @@ export async function applyCombined(state: AppState, msg: Apply, execute: (m: Ru
         : { type: 'APPLY_AI_ORGANIZE_WORKSPACE', workspaceId: msg.workspaceId, ...args }) as Result;
       if (!applied.ok) {
         organizedCount = groupedPages(remaining, sections.slice(0, applied.applied ?? 0), new Set()).size;
-        return { ok: false, ...outcome(), error: applied.error || '整理失败，请重新预览。' };
+        return { ok: false, ...outcome(), error: applied.error || tr("整理失败，请重新预览。") };
       }
       organizedCount = pages.size;
     }
     return { ok: true, ...outcome() };
   } catch {
-    return { ok: false, ...outcome(), error: '执行中断，请核对页面和操作历史后重试。' };
+    return { ok: false, ...outcome(), error: tr("执行中断，请核对页面和操作历史后重试。") };
   }
 }

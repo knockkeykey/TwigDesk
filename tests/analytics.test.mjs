@@ -88,7 +88,7 @@ test('official installations drop legacy non-store records without losing valid 
     { ...envProps, app_version: 'dev' }].map(properties => ({ ...valid, properties }))] });
   const controller = createAnalyticsController({ ...storeDeps, storage, isEnabled: () => true, fetchFn: async (_, init) => {
     assert.deepEqual(JSON.parse(init.body).batch.map(e => e.properties), [envProps]);
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, accepted: 1 });
   } });
   assert.equal((await controller.flush()).sent, 1);
 });
@@ -175,9 +175,13 @@ test('controller queues events, deduplicates daily_active, flushes in batch and 
     getUserAgent: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0',
     getLocale: () => 'zh-CN',
     debounceMs: 60_000,
-    fetchFn: async (_url, init) => {
-      sentBodies.push(JSON.parse(init.body));
-      return Response.json({ ok: true });
+    fetchFn: async (url, init) => {
+      assert.equal(url, 'https://twigdesk-feedback.netlify.app/analytics');
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.credentials, 'omit');
+      const body = JSON.parse(init.body);
+      sentBodies.push(body);
+      return Response.json({ ok: true, accepted: body.batch.length });
     },
   });
 
@@ -227,6 +231,18 @@ test('controller queues events, deduplicates daily_active, flushes in batch and 
   assert.equal(storage.store.has(ANALYTICS_QUEUE_KEY), false);
 });
 
+test('a gateway HTML page or mismatched receipt cannot acknowledge queued analytics', async () => {
+  for (const reply of [new Response('<html>Login</html>'), Response.json({ ok: true, accepted: 0 }),
+    Response.json({ ok: false, accepted: 1 })]) {
+    const storage = createMemoryStorage();
+    const controller = createAnalyticsController({ ...storeDeps, storage, isEnabled: () => true, fetchFn: async () => reply });
+    await controller.track('sidepanel_opened');
+    assert.equal((await controller.flush()).sent, 0);
+    assert.equal(storage.store.get(ANALYTICS_QUEUE_KEY).length, 1);
+    assert.equal((await controller.flush()).skipped, 'backoff');
+  }
+});
+
 test('controller retains queue with exponential backoff on 5xx and drops malformed 400 batches', async () => {
   const storage = createMemoryStorage();
   let now = Date.parse('2026-12-19T10:00:00.000Z');
@@ -256,13 +272,14 @@ test('controller retains queue with exponential backoff on 5xx and drops malform
   // Backoff skips immediate retry without calling fetch.
   const skipped = await controller.flush();
   assert.equal(skipped.skipped, 'backoff');
-  assert.equal(calls, 1);
+  assert.equal(calls, 3);
 
   // After backoff expires, a 400 drops the bad batch so it does not stall future telemetry.
   now = storage.store.get(ANALYTICS_META_KEY).nextRetryAt + 1;
   nextStatus = 400;
   const dropped = await controller.flush();
   assert.equal(dropped.status, 400);
+  assert.equal(calls, 4);
   assert.equal(storage.store.has(ANALYTICS_QUEUE_KEY), false);
 });
 
@@ -362,6 +379,12 @@ test('worker /analytics validates payloads, enforces rate limits, strips IP and 
   assert.equal(forwardedPayload.batch[0].properties.$ip, null);
   assert.equal(forwardedPayload.batch[0].properties.$geoip_disable, true);
   assert.equal(forwardedPayload.batch[0].properties.$lib, 'twigdesk-extension');
+  assert.equal(forwardedPayload.batch[0].uuid, undefined);
+  validBody.batch[0].uuid = crypto.randomUUID();
+  assert.equal((await gateway.fetch(makeReq(validBody), okEnv)).status, 200);
+  assert.equal(forwardedPayload.batch[0].uuid, validBody.batch[0].uuid);
+  validBody.batch[0].uuid = 'private@example.test';
+  assert.equal((await gateway.fetch(makeReq(validBody), okEnv)).status, 400);
 });
 
 test('actual outcomes separate no change, partial failure, consent and internal reads', () => {
@@ -417,7 +440,7 @@ test('concurrent flushes share one POST and acknowledge only the sent IDs after 
     batches.push(body.batch);
     started.resolve();
     await pending.promise;
-    return Response.json({ ok: true });
+    return Response.json({ ok: true, accepted: body.batch.length });
   } });
   await controller.track('workspace_created', { via: 'blank' });
   const flush = controller.flush();
@@ -447,7 +470,68 @@ test('a delayed response cannot clear a new queue after disabling and re-enablin
   await controller.clearQueue();
   enabled = true;
   await controller.track('search_started');
-  pending.resolve(Response.json({ ok: true }));
+  pending.resolve(Response.json({ ok: true, accepted: 1 }));
   await flush;
   assert.deepEqual(storage.store.get(ANALYTICS_QUEUE_KEY).map(e => e.event), ['search_started']);
+});
+
+test('analytics retries a lost receipt via the Worker with stable UUIDs, then prefers Netlify again', async () => {
+  const storage = createMemoryStorage();
+  const calls = [];
+  const controller = createAnalyticsController({ ...storeDeps, storage, isEnabled: () => true,
+    fetchFn: async (url, init) => {
+      calls.push([url, init.body]);
+      if (calls.length === 1) return new Response('<html>Oops</html>');
+      if (calls.length === 2) throw new TypeError('Pages unavailable');
+      return Response.json({ ok: true, accepted: 1 });
+    } });
+  for (let i = 0; i < 2; i++) {
+    await controller.track('sidepanel_opened');
+    const queued = storage.store.get(ANALYTICS_QUEUE_KEY)[0];
+    assert.equal((await controller.flush()).sent, 1);
+    assert.equal(normalizeAnalyticsBatch(JSON.parse(calls.at(-1)[1]))[0].uuid, queued.id);
+    assert.equal(storage.store.has(ANALYTICS_QUEUE_KEY), false);
+  }
+  assert.equal(calls[0][1], calls[1][1]);
+  assert.equal(calls[0][1], calls[2][1]);
+  assert.deepEqual(calls.map(([url]) => url), [
+    'https://twigdesk-feedback.netlify.app/analytics',
+    'https://twigdesk-feedback.pages.dev/analytics',
+    'https://tabspace-feedback.knockkeykey.workers.dev/analytics',
+    'https://twigdesk-feedback.netlify.app/analytics',
+  ]);
+});
+
+test('analytics respects opt-out during failover, 429, and isolated endpoints', async () => {
+  for (const mode of ['disable', 'limited', 'custom']) {
+    const storage = createMemoryStorage();
+    let enabled = true;
+    const calls = [];
+    const endpoint = mode === 'custom' ? 'https://example.test/events' : undefined;
+    const controller = createAnalyticsController({ ...storeDeps, storage, endpoint, isEnabled: () => enabled,
+      fetchFn: async url => {
+        calls.push(url);
+        if (mode === 'disable') enabled = false;
+        return new Response(null, { status: mode === 'limited' ? 429 : 503 });
+      } });
+    await controller.track('sidepanel_opened');
+    assert.equal((await controller.flush()).sent, 0);
+    assert.deepEqual(calls, [endpoint ?? 'https://twigdesk-feedback.netlify.app/analytics']);
+    if (enabled) assert.equal((await controller.flush()).skipped, 'backoff');
+  }
+});
+
+test('disabling analytics while Pages is pending prevents a direct Worker retry', async () => {
+  const storage = createMemoryStorage();
+  let enabled = true;
+  const calls = [];
+  const controller = createAnalyticsController({ ...storeDeps, storage, isEnabled: () => enabled,
+    fetchFn: async url => {
+      calls.push(url);
+      if (calls.length === 2) enabled = false;
+      throw new TypeError('offline');
+    } });
+  await controller.track('sidepanel_opened');
+  assert.equal((await controller.flush()).sent, 0);
+  assert.deepEqual(calls, ['https://twigdesk-feedback.netlify.app/analytics', 'https://twigdesk-feedback.pages.dev/analytics']);
 });

@@ -1,9 +1,11 @@
-import { allowedProperty, knownEvent, STORE_EXTENSION_ID, isStoreVersion } from '../../feedback-worker/analyticsSchema.mjs';
+import { FEEDBACK_GATEWAY, postWithFallback } from './feedbackTransport';
+import { isEventUuid, allowedProperty, knownEvent, STORE_EXTENSION_ID, isStoreVersion } from '../../feedback-worker/analyticsSchema.mjs';
+import { aiProviderFor, recommendedAiProvider } from './aiProvider';
 import { isAiConfigured } from './aiClient';
 import { isMockRuntimeActive } from './runtime';
 import type { AppState, RuntimeMessage, Settings } from './types';
 
-export const ANALYTICS_ENDPOINT = 'https://tabspace-feedback.knockkeykey.workers.dev/analytics';
+export const ANALYTICS_ENDPOINT = FEEDBACK_GATEWAY + '/analytics';
 export const ANALYTICS_META_KEY = 'twigdesk_analytics_meta_v1';
 export const ANALYTICS_QUEUE_KEY = 'twigdesk_analytics_queue_v1';
 export const ANALYTICS_ALARM_NAME = 'twigdesk-analytics-flush';
@@ -186,7 +188,7 @@ function pruneQueue(raw: unknown, now: number): QueuedAnalyticsEvent[] {
     if (!Number.isFinite(ts) || ts < cutoff) continue;
     if (!candidate.properties || typeof candidate.properties !== 'object' || Array.isArray(candidate.properties)) continue;
     if (candidate.properties.channel !== 'store' || !isStoreVersion(candidate.properties.app_version)) continue;
-    const entry = sanitizeAnalyticsEvent(candidate.event, candidate.properties, ts, candidate.id);
+    const entry = sanitizeAnalyticsEvent(candidate.event, candidate.properties, ts, isEventUuid(candidate.id) ? candidate.id : undefined);
     if (entry) kept.push(entry);
   }
   return kept.length > MAX_QUEUE_SIZE ? kept.slice(-MAX_QUEUE_SIZE) : kept;
@@ -324,7 +326,7 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
           dedup_enabled: Boolean(state.settings.dedupEnabled),
           smart_group_enabled: Boolean(state.settings.smartGroupEnabled),
           ai_configured: isAiConfigured(state.settings),
-          ai_provider: state.settings.aiProvider || 'deepseek',
+          ai_provider: aiProviderFor(state.settings),
         },
         now,
       );
@@ -396,7 +398,7 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
           return { skip: 'empty' as const };
         }
         // Persist generated IDs on queues written by earlier versions.
-        if ((saved[ANALYTICS_QUEUE_KEY] as QueuedAnalyticsEvent[]).some(item => !item?.id)) {
+        if ((saved[ANALYTICS_QUEUE_KEY] as QueuedAnalyticsEvent[]).some(item => !isEventUuid(item?.id))) {
           await storage.set({ [ANALYTICS_QUEUE_KEY]: queue });
         }
         return {
@@ -413,20 +415,20 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
       let status = 0;
       let ok = false;
       try {
-        const res = await fetchFn(endpoint, {
-          method: 'POST',
-          credentials: 'omit',
-          redirect: 'error',
-          referrerPolicy: 'no-referrer',
-          headers: { 'Content-Type': 'application/json' },
+        const result = await postWithFallback({
+          path: '/analytics', endpoint, fetchFn,
+          canRetry: () => epoch === generation && deps.isEnabled(),
           body: JSON.stringify({
             distinct_id: prepared.installId,
-            batch: prepared.batch.map(({ id, ...event }) => event),
+            batch: prepared.batch.map(({ id, ...event }) => ({ ...event, uuid: id })),
           }),
-          signal: AbortSignal.timeout(10_000),
+          readReceipt(value) {
+            const receipt = value as { ok?: boolean; accepted?: number } | null;
+            return receipt?.ok === true && receipt.accepted === prepared.batch.length ? true : undefined;
+          },
         });
-        status = res.status;
-        ok = res.ok;
+        status = result.status;
+        ok = result.receipt === true;
       } catch {
         status = 0;
         ok = false;
@@ -530,7 +532,7 @@ export function analyticsForMessage(
 ): { event: string; props?: AnalyticsProps } | null {
   if (msg.type === 'CREATE_SNAPSHOT' && msg.scheduled) return null;
   const target = 'workspaceId' in msg && msg.workspaceId === null ? 'ungrouped' : 'workspace';
-  const provider = msg.type === 'TEST_AI_CONNECTION' ? msg.provider ?? context.provider ?? 'deepseek' : 'deepseek';
+  const provider = msg.type === 'TEST_AI_CONNECTION' ? msg.provider ?? context.provider ?? recommendedAiProvider() : 'deepseek';
   if (result.needsConsent) {
     const feature = msg.type === 'AI_SEMANTIC_SEARCH' ? 'semanticSearch' : msg.type === 'PREVIEW_AI_CLEANUP' ? 'cleanup' : 'organize';
     return { event: 'ai_consent_required', props: { feature } };

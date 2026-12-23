@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useRef } from 'react';
 import { sendMessage } from '../../shared/runtime';
 import type { WorkspaceTarget } from '../../shared/types';
@@ -9,7 +10,7 @@ export async function addVirtualTab(target: WorkspaceTarget, onError: (text: str
   placement: VirtualPlacement = { mode: 'root' }) {
   try {
     const result = await sendMessage<Result>({ type: 'CREATE_VIRTUAL_TAB', ...target, placement, title: '' });
-    if (!result?.ok) return onError(result?.error || '虚拟标签页创建失败');
+    if (!result?.ok) return onError(result?.error || tr("虚拟标签页创建失败"));
     requestAnimationFrame(() => {
       const row = document.getElementById('tab-row-' + result.tabId);
       if (!row) return;
@@ -21,7 +22,7 @@ export async function addVirtualTab(target: WorkspaceTarget, onError: (text: str
       parentRow?.scrollIntoView({ block: 'nearest' });
       row.scrollIntoView({ block: 'nearest' });
     });
-  } catch { onError('虚拟标签页创建失败，请重试'); }
+  } catch { onError(tr("虚拟标签页创建失败，请重试")); }
 }
 
 type Props = {
@@ -40,12 +41,12 @@ export function VirtualTabEditor({ tabId, title, onFinish, onError }: Props) {
     if (next === title) return onFinish();
     try {
       const result = await sendMessage<Result>({ type: 'RENAME_VIRTUAL_TAB', tabId, title: next });
-      if (!result?.ok) onError(result?.error || '虚拟标签页保存失败');
-    } catch { onError('虚拟标签页保存失败，请重试'); }
+      if (!result?.ok) onError(result?.error || tr("虚拟标签页保存失败"));
+    } catch { onError(tr("虚拟标签页保存失败，请重试")); }
     finally { onFinish(); }
   };
-  return <input className="tab-title-editor" aria-label="虚拟标签页名称"
-    placeholder="名称（可选）" defaultValue={title} maxLength={150}
+  return <input className="tab-title-editor" aria-label={tr("虚拟标签页名称")}
+    placeholder={tr("名称（可选）")} defaultValue={title} maxLength={150}
     autoFocus onFocus={e => e.currentTarget.select()}
     onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
     onBlur={e => void finish(e.currentTarget.value)}

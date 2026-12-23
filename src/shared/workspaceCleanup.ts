@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type {
   CleanupCandidate,
   CleanupProtectReason,
@@ -31,10 +32,10 @@ function isEphemeralTab(tab: TabNode): string | null {
   const url = (tab.url || '').trim();
   const lowerUrl = url.toLowerCase();
   if (!url || EPHEMERAL_URLS.has(lowerUrl)) {
-    return '空白页';
+    return tr("空白页");
   }
   if (lowerUrl.startsWith('chrome-error://')) {
-    return '加载失败';
+    return tr("加载失败");
   }
   try {
     const u = new URL(url);
@@ -43,14 +44,14 @@ function isEphemeralTab(tab: TabNode): string | null {
       /\/(oauth|auth|sso|login)\d*\/callback/.test(path) ||
       (path.includes('callback') && (u.searchParams.has('code') || u.searchParams.has('state')))
     ) {
-      return '登录回调';
+      return tr("登录回调");
     }
   } catch {
     // ignore invalid url
   }
   const title = (tab.title || '').trim();
   if (title && ERROR_TITLE_PATTERNS.some((re) => re.test(title))) {
-    return '页面异常 (404)';
+    return tr("页面异常 (404)");
   }
   return null;
 }
@@ -62,28 +63,28 @@ function isSearchResultTab(tab: TabNode): string | null {
     const path = u.pathname.toLowerCase();
 
     if (host.startsWith('google.') && path === '/search' && u.searchParams.has('q')) {
-      return 'Google 搜索结果页';
+      return tr("Google 搜索结果页");
     }
     if ((host === 'bing.com' || host.endsWith('.bing.com')) && path === '/search' && u.searchParams.has('q')) {
-      return 'Bing 搜索结果页';
+      return tr("Bing 搜索结果页");
     }
     if (host === 'baidu.com' && path === '/s' && (u.searchParams.has('wd') || u.searchParams.has('word'))) {
-      return '百度搜索结果页';
+      return tr("百度搜索结果页");
     }
     if (host === 'duckduckgo.com' && u.searchParams.has('q')) {
-      return 'DuckDuckGo 搜索结果页';
+      return tr("DuckDuckGo 搜索结果页");
     }
     if (host === 'perplexity.ai' && path.startsWith('/search')) {
-      return 'Perplexity 搜索页';
+      return tr("Perplexity 搜索页");
     }
     if (host === 'github.com' && path === '/search' && u.searchParams.has('q')) {
-      return 'GitHub 搜索结果页';
+      return tr("GitHub 搜索结果页");
     }
     if (host === 'sogou.com' && path === '/web') {
-      return '搜狗搜索结果页';
+      return tr("搜狗搜索结果页");
     }
     if (host === 'so.com' && path === '/s') {
-      return '360 搜索结果页';
+      return tr("360 搜索结果页");
     }
   } catch {
     // ignore
@@ -110,11 +111,11 @@ function getProtectReasons(tab: TabNode, parentIds: Set<number>, tagged: Set<num
 }
 
 function describeDuplicateReason(kept: TabNode, parentIds: Set<number>, tagged: Set<number>): string {
-  if (kept.active) return '保留当前浏览';
-  if (kept.audible) return '保留播放中';
-  if (tagged.has(kept.tabId)) return '保留已打标';
-  if (parentIds.has(kept.tabId)) return '保留含子标签';
-  return '保留最近访问';
+  if (kept.active) return tr("保留当前浏览");
+  if (kept.audible) return tr("保留播放中");
+  if (tagged.has(kept.tabId)) return tr("保留已打标");
+  if (parentIds.has(kept.tabId)) return tr("保留含子标签");
+  return tr("保留最近访问");
 }
 
 /**
@@ -259,7 +260,7 @@ export function planWorkspaceCleanup(
         url: tab.url,
         favIconUrl: tab.favIconUrl,
         category: 'stale',
-        reason: `${daysAgo} 天未访问`,
+        reason: tr("{0} 天未访问", daysAgo),
         defaultChecked: false,
         lastAccessed: tab.lastAccessed,
       });

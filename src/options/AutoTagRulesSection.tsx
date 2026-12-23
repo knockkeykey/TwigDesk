@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -14,7 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { DEFAULT_TAG_RULES, getEffectiveTag } from '../shared/tagEngine';
+import { DEFAULT_TAG_RULES, getEffectiveTag, ruleDisplayName } from '../shared/tagEngine';
 import { fetchAppState, subscribeEvents } from '../shared/runtime';
 import { backupTagRules } from '../shared/storage';
 import type { AppState, Settings, TagRule } from '../shared/types';
@@ -59,7 +60,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
       .then((state) => {
         if (pending) setData(state);
       })
-      .catch(() => report('未能加载网页，请刷新重试'));
+      .catch(() => report(tr("未能加载网页，请刷新重试")));
     return () => {
       pending = false;
       stop();
@@ -123,7 +124,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
   }
   function save(rule: TagRule, before?: string) {
     const exists = rules.some((r) => r.id === rule.id);
-    change(putRule(rules, rule, before), (exists ? '已更新' : '已创建') + '「' + rule.name + '」', rule.id);
+    change(putRule(rules, rule, before), (exists ? tr("已更新") : tr("已创建")) + '「' + rule.name + '」', rule.id);
     edit(undefined);
     setFilter('all');
     search('');
@@ -139,7 +140,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
     const from = list.findIndex((r) => r.id === id);
     if (from < 0 || from === to || to < 0 || to >= list.length) return;
     list.splice(to, 0, list.splice(from, 1)[0]);
-    change(list, '已调整匹配顺序');
+    change(list, tr("已调整匹配顺序"));
   }
   const defaults = DEFAULT_TAG_RULES.map((r) => ({ ...r, matchMode: 'legacy' as const }));
   const missing = defaults.filter((d) => !rules.some((r) => r.id === d.id || sameConditions(r, d)));
@@ -151,15 +152,15 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
       const i = next.findIndex((x) => defaults.some((d, j) => j > defaults.indexOf(r) && d.id === x.id));
       next.splice(i < 0 ? next.length : i, 0, r);
     }
-    change(next, '已补充 ' + missing.length + ' 条默认规则');
+    change(next, tr("已补充 ") + missing.length + tr(" 条默认规则"));
   }
   async function replaceRules() {
     setBusy(true);
     try {
       await backupTagRules(settings, 'reset');
-      change(defaults, '已备份原规则并恢复默认规则');
+      change(defaults, tr("已备份原规则并恢复默认规则"));
     } catch {
-      report('备份失败，已保留原规则');
+      report(tr("备份失败，已保留原规则"));
     } finally {
       setBusy(false);
       setRestore(undefined);
@@ -173,8 +174,8 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
     <section className="tg-settings" id="auto-tags" data-ws-color="blue">
       <header className="tg-hero">
         <div>
-          <h2>自动标签规则</h2>
-          <p>按网址或标题自动给网页打标签，从上到下优先命中第一条。单页手动标签始终优先。</p>
+          <h2>{tr("自动标签规则")}</h2>
+          <p>{tr("按网址或标题自动给网页打标签，从上到下优先命中第一条。单页手动标签始终优先。")}</p>
         </div>
         <TagIllustration />
       </header>
@@ -182,32 +183,30 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
         <label className="tg-search">
           <Search size={15} />
           <input
-            placeholder="搜索标签、域名或条件"
+            placeholder={tr("搜索标签、域名或条件")}
             type="search"
-            aria-label="搜索标签规则"
+            aria-label={tr("搜索标签规则")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
         </label>
-        <select aria-label="筛选标签规则" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="all">全部 ({rules.length})</option>
-          <option value="on">已启用 ({enabled})</option>
-          <option value="off">未启用 ({rules.length - enabled})</option>
+        <select aria-label={tr("筛选标签规则")} value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="all">{tr("全部 ({0})", rules.length)}</option>
+          <option value="on">{tr("已启用 ({0})", enabled)}</option>
+          <option value="off">{tr("未启用 ({0})", rules.length - enabled)}</option>
         </select>
         <button className="tg-secondary" onClick={() => create(false)}>
           <Plus size={15} />
-          手动创建
-        </button>
+          {tr("手动创建")} </button>
         <button className="tg-primary" onClick={() => create(true)}>
           <Sparkles size={15} />
-          AI 创建规则
-        </button>
+          {tr("AI 创建规则")} </button>
       </div>
       <div className="tg-list">
         {!visible.length && (
           <div className="rule-empty-state">
             <TagIllustration mood="empty" />
-            {rules.length ? '没有符合条件的规则' : '从一个常用网址开始吧。'}
+            {rules.length ? tr("没有符合条件的规则") : tr("从一个常用网址开始吧。")}
             {!!rules.length && (
               <button
                 className="tg-link"
@@ -216,8 +215,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
                   setFilter('all');
                 }}
               >
-                查看全部
-              </button>
+                {tr("查看全部")} </button>
             )}
           </div>
         )}
@@ -253,8 +251,8 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
               <button
                 className="tg-grip"
                 draggable
-                title="拖动排序，或按上下方向键移动"
-                aria-label={'排序 ' + r.name}
+                title={tr("拖动排序，或按上下方向键移动")}
+                aria-label={tr("排序 ") + ruleDisplayName(r)}
                 onDragStart={(e) => {
                   e.dataTransfer.setData('text/plain', r.id);
                   setDrag(r.id);
@@ -269,37 +267,37 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
               >
                 <GripVertical size={16} />
               </button>
-              <button className="tg-heading" onClick={() => open(false)} title={'编辑 ' + r.name}>
+              <button className="tg-heading" onClick={() => open(false)} title={tr("编辑 ") + ruleDisplayName(r)}>
                 <span className="tag-pill" data-tone={r.tone}>
-                  {r.name || '未命名'}
+                  {ruleDisplayName(r) || tr("未命名")}
                 </span>
                 <span className="tg-info">
                   <span>
-                    {r.protectFromCleanup && <ShieldCheck className="tg-shield" size={14} aria-label="已开启清扫保护" />}
+                    {r.protectFromCleanup && <ShieldCheck className="tg-shield" size={14} aria-label={tr("已开启清扫保护")} />}
                     {describeTagRule(r)}
                   </span>
                   {r.urlPattern && <Pattern rule={r} />}
                 </span>
               </button>
-              <button className="tg-count" disabled={!data} onClick={() => inspect(r)} title="查看当前生效的网页及所属工作区">
-                {data ? `当前生效 · ${count} 个网页` : '正在读取网页…'}
+              <button className="tg-count" disabled={!data} onClick={() => inspect(r)} title={tr("查看当前生效的网页及所属工作区")}>
+                {data ? tr("当前生效 · {0} 个网页", count) : tr("正在读取网页…")}
                 <ChevronRight size={13} aria-hidden="true" />
               </button>
               <button
                 role="switch"
                 aria-checked={r.enabled}
-                aria-label={r.name + '规则'}
+                aria-label={tr("{0}规则", ruleDisplayName(r))}
                 className={'apple-switch apple-switch-sm' + (r.enabled ? ' on' : '')}
                 onClick={() =>
                   change(
                     putRule(rules, { ...r, enabled: !r.enabled }),
-                    r.enabled ? '已停用规则' : '已启用规则',
+                    r.enabled ? tr("已停用规则") : tr("已启用规则"),
                   )
                 }
               />
               <button
                 className="tg-more"
-                aria-label={r.name + '更多操作'}
+                aria-label={tr("{0}更多操作", ruleDisplayName(r))}
                 aria-expanded={menu === r.id}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -312,42 +310,35 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
                 <div className="tg-menu">
                   <button onClick={() => open(false)}>
                     <Pencil />
-                    编辑规则
-                  </button>
+                    {tr("编辑规则")} </button>
                   <button onClick={() => open(true)}>
                     <Sparkles />
-                    AI 优化
-                  </button>
+                    {tr("AI 优化")} </button>
                   <button
-                    onClick={() => edit({ initial: { ...r, id: newId(), name: r.name + ' 副本' }, ai: false })}
+                    onClick={() => edit({ initial: { ...r, id: newId(), name: ruleDisplayName(r) + tr(" 副本") }, ai: false })}
                   >
                     <Copy />
-                    复制规则
-                  </button>
+                    {tr("复制规则")} </button>
                   <button disabled={!data} onClick={() => inspect(r)}>
                     <Eye />
-                    查看当前生效的网页
-                  </button>
+                    {tr("查看当前生效的网页")} </button>
                   <button disabled={!index} onClick={() => move(r.id, 0)}>
                     <ArrowUpToLine />
-                    移到顶部
-                  </button>
+                    {tr("移到顶部")} </button>
                   <button disabled={index === rules.length - 1} onClick={() => move(r.id, rules.length - 1)}>
                     <ArrowDownToLine />
-                    移到底部
-                  </button>
+                    {tr("移到底部")} </button>
                   <button
                     className="tg-danger"
                     onClick={() =>
                       change(
                         rules.filter((x) => x.id !== r.id),
-                        '已删除「' + r.name + '」',
+                        tr("已删除「") + ruleDisplayName(r) + '」',
                       )
                     }
                   >
                     <Trash2 />
-                    删除规则
-                  </button>
+                    {tr("删除规则")} </button>
                 </div>
               )}
             </div>
@@ -355,22 +346,21 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
         })}
       </div>
       <div className="tg-maintain">
-        <button onClick={() => setRestore(missing.length ? 'supplement' : 'replace')}>恢复默认规则</button>
+        <button onClick={() => setRestore(missing.length ? 'supplement' : 'replace')}>{tr("恢复默认规则")}</button>
       </div>
-      {settings.tagRuleFormat === 1 && <p role="alert">自动备份失败，仍在使用原规则。请检查本地存储空间。</p>}
+      {settings.tagRuleFormat === 1 && <p role="alert">{tr("自动备份失败，仍在使用原规则。请检查本地存储空间。")}</p>}
       {status && <p role="status">{status}</p>}
       {undo && signature(settings) === undo.expected && (
         <div className="tg-toast" role="status">
           {undo.text}
-          {undo.id && data && ' · 当前生效 ' + (counts.get(undo.id)?.length ?? 0) + ' 个网页'}
+          {undo.id && data && tr(" · 当前生效 ") + (counts.get(undo.id)?.length ?? 0) + tr(" 个网页")}
           <button
             onClick={() => {
               onChange({ ...settings, tagRules: undo.tagRules, smartGroupRules: undo.smartGroupRules });
               setUndo(undefined);
             }}
           >
-            撤销
-          </button>
+            {tr("撤销")} </button>
         </div>
       )}
       {editor && (
@@ -385,10 +375,10 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
         />
       )}
       {detail && (
-        <Modal title={detail.name + ' · 当前生效的网页'} close={() => inspect(undefined)}>
+        <Modal title={ruleDisplayName(detail) + tr(" · 当前生效的网页")} close={() => inspect(undefined)}>
           <header className="tg-live-header">
-            <h2 aria-live="polite">{detail.name} · 当前生效的网页（{liveTabs.length}）</h2>
-            <p>列表实时显示所有窗口中由这条规则自动打标签的网页。</p>
+            <h2 aria-live="polite">{tr("{0} · 当前生效的网页（{1}）", ruleDisplayName(detail), liveTabs.length)}</h2>
+            <p>{tr("列表实时显示所有窗口中由这条规则自动打标签的网页。")}</p>
           </header>
           <div className="tg-scroll tg-live-list">
             {liveTabs.map((t) => {
@@ -398,50 +388,48 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
                 <article key={t.tabId}>
                   <div className="tg-between">
                     <strong>{t.title || url.hostname}</strong>
-                    <span className="tg-workspace" data-ws-color={workspace?.color ?? 'blue'}>
-                      工作区 · {workspace?.name || (t.workspaceId === null ? '未分组' : '未知工作区')}
-                    </span>
+                    <span className="tg-workspace" data-ws-color={workspace?.color ?? 'blue'}>{tr("工作区 · {0}", workspace?.name || (t.workspaceId === null ? tr("未分组") : tr("未知工作区")))}</span>
                   </div>
                   <Address url={url} />
                 </article>
               );
             })}
-            {!liveTabs.length && <p>当前没有网页使用这条规则。</p>}
+            {!liveTabs.length && <p>{tr("当前没有网页使用这条规则。")}</p>}
           </div>
         </Modal>
       )}
       {restore && (
-        <Modal title="恢复默认规则" close={() => !busy && setRestore(undefined)}>
+        <Modal title={tr("恢复默认规则")} close={() => !busy && setRestore(undefined)}>
           <div className="tg-scroll">
-            <h2>恢复默认规则</h2>
+            <h2>{tr("恢复默认规则")}</h2>
             {missing.length ? (
               <label className="tg-restore-choice">
                 <input type="radio" name="restore" disabled={busy} checked={restore === 'supplement'}
                   onChange={() => setRestore('supplement')} />
                 <span>
-                  <strong>只补齐缺失的 {missing.length} 条规则</strong>
-                  <span>添加「{missing.map((r) => r.name).join('」、「')}」，保留现有规则、顺序和开关状态。</span>
+                  <strong>{tr("只补齐缺失的 {0} 条规则", missing.length)}</strong>
+                  <span>{tr("添加「")}{missing.map((r) => ruleDisplayName(r)).join('」、「')}{tr("」，保留现有规则、顺序和开关状态。")}</span>
                 </span>
               </label>
-            ) : <p>{defaults.length} 条默认规则已齐全，无需补充。</p>}
+            ) : <p>{tr("{0} 条默认规则已齐全，无需补充。", defaults.length)}</p>}
             <label className="tg-restore-choice">
               {!!missing.length && (
                 <input type="radio" name="restore" disabled={busy} checked={restore === 'replace'}
                   onChange={() => setRestore('replace')} />
               )}
               <span>
-                <strong>用 {defaults.length} 条默认规则替换现有的 {rules.length} 条规则</strong>
-                <span>先在本地备份，再覆盖已有修改并移除自定义规则及其分组关联。保留手动标签。</span>
+                <strong>{tr("用 {0} 条默认规则替换现有的 {1} 条规则", defaults.length, rules.length)}</strong>
+                <span>{tr("先在本地备份，再覆盖已有修改并移除自定义规则及其分组关联。保留手动标签。")}</span>
               </span>
             </label>
           </div>
           <footer className="tg-footer">
-            <button disabled={busy} className="tg-secondary" onClick={() => setRestore(undefined)}>取消</button>
+            <button disabled={busy} className="tg-secondary" onClick={() => setRestore(undefined)}>{tr("取消")}</button>
             {restore === 'supplement' ? (
-              <button className="tg-primary" onClick={supplement}>补齐缺失的规则</button>
+              <button className="tg-primary" onClick={supplement}>{tr("补齐缺失的规则")}</button>
             ) : (
               <button disabled={busy} className="tg-secondary tg-danger" onClick={replaceRules}>
-                {busy ? '正在备份…' : '备份并恢复默认规则'}
+                {busy ? tr("正在备份…") : tr("备份并恢复默认规则")}
               </button>
             )}
           </footer>

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { trackUiEvent } from '../../shared/analytics';
 import React, { useId, useLayoutEffect, useState, type RefObject } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
@@ -109,7 +110,7 @@ export function VisitTrail({ contentRef, visits, onReveal }: Props) {
   const signature = visits.map(v => v.tab.tabId).join('-');
   const segments = [2, 1].map(rank => segment(geo, rank)).filter(s => s !== null);
   const arrows = { '-1': 0, '1': 0 };
-  const describe = (v: RecentVisit) => `${v.label} · ${v.tab.title || v.tab.url || '新标签页'}`;
+  const describe = (v: RecentVisit) => `${v.label} · ${v.tab.title || v.tab.url || tr("新标签页")}`;
 
   return (
     <div className="visit-trail" onWheel={e => {
@@ -155,7 +156,7 @@ export function VisitTrail({ contentRef, visits, onReveal }: Props) {
           <button key={visit.tab.tabId} className={side ? 'visit-arrow' : 'visit-point'}
             data-rank={rank} data-visit-id={visit.tab.tabId}
             style={{ top, left: x }}
-            aria-label={(reveal ? '定位' : '切换到') + group.map(describe).join('，')}
+            aria-label={(reveal ? tr("定位") : tr("切换到")) + group.map(describe).join('，')}
             onMouseEnter={() => setHot(rank)} onMouseLeave={() => setHot(null)}
             onFocus={() => setHot(rank)} onBlur={() => setHot(null)}
             onClick={() => {

@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useMemo, useState } from 'react';
 import {
   DEFAULT_RECENT_TAG_EMOJIS,
@@ -70,7 +71,7 @@ export const TagEmojiPickerPanel: React.FC<TagEmojiPickerPanelProps> = ({
   return (
     <div className={`emoji-picker-panel ${compact ? 'compact' : ''}`}>
       <div className="emoji-picker-header">
-        <div className="emoji-picker-tabs" role="tablist" aria-label="表情分类">
+        <div className="emoji-picker-tabs" role="tablist" aria-label={tr("表情分类")}>
           {TAG_EMOJI_CATEGORIES.map((cat) => {
             const active = cat.id === activeCategory;
             return (
@@ -93,15 +94,14 @@ export const TagEmojiPickerPanel: React.FC<TagEmojiPickerPanelProps> = ({
           <button
             type="button"
             className="emoji-picker-clear-btn"
-            title="清除当前表情"
+            title={tr("清除当前表情")}
             onClick={() => onSelect(null)}
           >
-            清除
-          </button>
+            {tr("清除")} </button>
         )}
       </div>
 
-      <div className="emoji-picker-grid" role="listbox" aria-label={`${currentCategory.label}表情`}>
+      <div className="emoji-picker-grid" role="listbox" aria-label={tr("{0}表情", currentCategory.label)}>
         {currentCategory.items.map((item) => {
           const isSelected = selectedEmoji === item.id;
           return (
@@ -111,7 +111,7 @@ export const TagEmojiPickerPanel: React.FC<TagEmojiPickerPanelProps> = ({
               role="option"
               aria-selected={isSelected}
               className={`emoji-picker-cell ${isSelected ? 'selected' : ''}`}
-              title={isSelected ? `${item.label}（点击取消）` : item.label}
+              title={isSelected ? tr("{0}（点击取消）", item.label) : item.label}
               aria-label={item.label}
               onClick={() => handlePick(item.id)}
             >
@@ -121,7 +121,7 @@ export const TagEmojiPickerPanel: React.FC<TagEmojiPickerPanelProps> = ({
         })}
       </div>
 
-      <div className="emoji-picker-recent" aria-label="常用表情">
+      <div className="emoji-picker-recent" aria-label={tr("常用表情")}>
         {recentStrip.map((id) => {
           const isSelected = selectedEmoji === id;
           const label = getTagEmojiLabel(id);
@@ -130,7 +130,7 @@ export const TagEmojiPickerPanel: React.FC<TagEmojiPickerPanelProps> = ({
               key={`recent-${id}`}
               type="button"
               className={`emoji-picker-cell ${isSelected ? 'selected' : ''}`}
-              title={isSelected ? `${label}（点击取消）` : `${label}（最近常用）`}
+              title={isSelected ? tr("{0}（点击取消）", label) : tr("{0}（最近常用）", label)}
               aria-label={label}
               onClick={() => handlePick(id)}
             >

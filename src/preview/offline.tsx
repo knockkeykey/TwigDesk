@@ -1,9 +1,10 @@
+import { tr } from '../shared/i18n';
 import { useState } from 'react';
 import { titleConfig, type TitleAction, type TitleView } from '../shared/tabTitles';
 
 // Web-only replacements. No extension storage, diagnostic logs or feedback endpoint.
 export function FeedbackPanel() {
-  return <p>预览版不收集诊断信息，也不会发送反馈。</p>;
+  return <p>{tr("预览版不收集诊断信息，也不会发送反馈。")}</p>;
 }
 const done = new Set(['panel', 'tree', 'workspace']);
 export function useQuests() {

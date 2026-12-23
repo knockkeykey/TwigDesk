@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
@@ -237,7 +238,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
     setFormError(null);
     const trimmedUrl = urlInput.trim();
     if (!trimmedUrl) {
-      setFormError('请输入网址');
+      setFormError(tr("请输入网址"));
       return;
     }
 
@@ -253,15 +254,15 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         },
       });
       if (res?.duplicate) {
-        setFormError('该链接已存在于此小组件');
+        setFormError(tr("该链接已存在于此小组件"));
         return;
       }
       if (!res?.ok) {
-        setFormError('请输入有效的 http/https 网址');
+        setFormError(tr("请输入有效的 http/https 网址"));
         return;
       }
       closeForm();
-      onShowToast('已更新常用链接');
+      onShowToast(tr("已更新常用链接"));
     } else {
       const res = await sendMessage<{ ok: boolean; duplicate?: boolean; error?: string }>({
         type: 'QUICK_LINK_ADD',
@@ -273,15 +274,15 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         },
       });
       if (res?.duplicate) {
-        setFormError('该链接已存在于此小组件');
+        setFormError(tr("该链接已存在于此小组件"));
         return;
       }
       if (!res?.ok) {
-        setFormError('请输入有效的 http/https 网址');
+        setFormError(tr("请输入有效的 http/https 网址"));
         return;
       }
       closeForm();
-      onShowToast('已添加到常用链接');
+      onShowToast(tr("已添加到常用链接"));
     }
   };
 
@@ -289,7 +290,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
     try {
       const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (!activeTab?.url) {
-        onShowToast('未获取到当前标签页');
+        onShowToast(tr("未获取到当前标签页"));
         return;
       }
       const res = await sendMessage<{ ok: boolean; duplicate?: boolean; error?: string }>({
@@ -302,14 +303,14 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         },
       });
       if (res?.duplicate) {
-        onShowToast('当前页面已在常用链接中');
+        onShowToast(tr("当前页面已在常用链接中"));
       } else if (!res?.ok) {
-        onShowToast('当前页面不支持收藏（仅支持 http/https）');
+        onShowToast(tr("当前页面不支持收藏（仅支持 http/https）"));
       } else {
-        onShowToast(`已收藏「${activeTab.title || getDomainLabel(activeTab.url)}」`);
+        onShowToast(tr("已收藏「{0}」", activeTab.title || getDomainLabel(activeTab.url)));
       }
     } catch {
-      onShowToast('获取当前标签页失败');
+      onShowToast(tr("获取当前标签页失败"));
     }
   };
 
@@ -335,9 +336,9 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
     setContextMenu(null);
     try {
       await navigator.clipboard.writeText(link.url);
-      onShowToast('已复制链接');
+      onShowToast(tr("已复制链接"));
     } catch {
-      onShowToast('复制失败');
+      onShowToast(tr("复制失败"));
     }
   };
 
@@ -362,7 +363,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
     a.download = `${safeName}.json`;
     a.click();
     URL.revokeObjectURL(blobUrl);
-    onShowToast(`已导出 ${links.length} 个常用链接`);
+    onShowToast(tr("已导出 {0} 个常用链接", links.length));
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -378,7 +379,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           ? (parsed as { links: unknown[] }).links
           : null;
       if (!rawList) {
-        onShowToast('JSON 格式不正确，需要包含 links 数组');
+        onShowToast(tr("JSON 格式不正确，需要包含 links 数组"));
         return;
       }
       const normalizedInput = rawList
@@ -396,15 +397,15 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
       });
       if (res?.ok) {
         if (res.added > 0 && res.skipped > 0) {
-          onShowToast(`已导入 ${res.added} 个链接，跳过 ${res.skipped} 个重复或无效项`);
+          onShowToast(tr("已导入 {0} 个链接，跳过 {1} 个重复或无效项", res.added, res.skipped));
         } else if (res.added > 0) {
-          onShowToast(`已导入 ${res.added} 个常用链接`);
+          onShowToast(tr("已导入 {0} 个常用链接", res.added));
         } else {
-          onShowToast('没有可新增的链接（均已存在或无效）');
+          onShowToast(tr("没有可新增的链接（均已存在或无效）"));
         }
       }
     } catch {
-      onShowToast('读取 JSON 文件失败');
+      onShowToast(tr("读取 JSON 文件失败"));
     }
   };
 
@@ -446,11 +447,11 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
       },
     });
     if (res?.duplicate) {
-      onShowToast('该链接已在常用链接中');
+      onShowToast(tr("该链接已在常用链接中"));
     } else if (!res?.ok) {
-      onShowToast('该页面不支持收藏（仅支持 http/https）');
+      onShowToast(tr("该页面不支持收藏（仅支持 http/https）"));
     } else {
-      onShowToast(`已收藏「${tab.title || getDomainLabel(tab.url)}」`);
+      onShowToast(tr("已收藏「{0}」", tab.title || getDomainLabel(tab.url)));
     }
   };
 
@@ -474,7 +475,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
       extraClassName={tabDropHover ? 'ql-tab-drop-active' : ''}
       headerBadge={
         links.length > 0 ? (
-          <span className="ql-count-badge" title={`共 ${links.length} 个常用链接`}>
+          <span className="ql-count-badge" title={tr("共 {0} 个常用链接", links.length)}>
             {links.length}
           </span>
         ) : undefined
@@ -483,14 +484,14 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         <>
           <button
             className="icon-btn icon-btn-sm"
-            title="一键收藏当前标签页"
+            title={tr("一键收藏当前标签页")}
             onClick={handleAddCurrentTab}
           >
             <BookmarkPlus size={13} />
           </button>
           <button
             className={`icon-btn icon-btn-sm ${formOpen && !editingLinkId ? 'is-active' : ''}`}
-            title="手动添加链接"
+            title={tr("手动添加链接")}
             onClick={() => (formOpen && !editingLinkId ? closeForm() : openAddForm())}
           >
             <Plus size={13} />
@@ -498,7 +499,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           {links.length > 0 && (
             <button
               className={`icon-btn icon-btn-sm ${editMode ? 'is-active' : ''}`}
-              title={editMode ? '完成编辑' : '管理链接'}
+              title={editMode ? tr("完成编辑") : tr("管理链接")}
               onClick={() => setEditMode((v) => !v)}
             >
               {editMode ? <Check size={13} /> : <Pencil size={12.5} />}
@@ -506,7 +507,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           )}
           <button
             className={`icon-btn icon-btn-sm ${settingsOpen ? 'is-active' : ''}`}
-            title="常用链接设置"
+            title={tr("常用链接设置")}
             onClick={() => {
               setSettingsOpen((v) => !v);
               if (!settingsOpen) setFormOpen(false);
@@ -524,20 +525,20 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
     >
       <div className="ql-body">
         {tabDropHover && (
-          <div className="ql-drop-banner">松手即可收藏该标签页到「{widget.name}」</div>
+          <div className="ql-drop-banner">{tr("松手即可收藏该标签页到「{0}」", widget.name)}</div>
         )}
 
         {links.length === 0 ? (
           <div className="ql-empty">
-            <span className="ql-empty-text">暂无常用链接，可拖入标签页或点击下方添加</span>
+            <span className="ql-empty-text">{tr("暂无常用链接，可拖入标签页或点击下方添加")}</span>
             <div className="ql-empty-actions">
               <button className="ql-empty-btn is-primary" onClick={handleAddCurrentTab}>
                 <BookmarkPlus size={12.5} />
-                <span>收藏当前页</span>
+                <span>{tr("收藏当前页")}</span>
               </button>
               <button className="ql-empty-btn" onClick={openAddForm}>
                 <Plus size={12.5} />
-                <span>手动添加</span>
+                <span>{tr("手动添加")}</span>
               </button>
             </div>
           </div>
@@ -568,7 +569,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                     .filter(Boolean)
                     .join(' ')}
                   draggable
-                  title={editMode ? `点击编辑「${link.title}」` : tooltip}
+                  title={editMode ? tr("点击编辑「{0}」", link.title) : tooltip}
                   onClick={(e) => {
                     if (editMode) {
                       openEditForm(link);
@@ -650,7 +651,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                     <button
                       type="button"
                       className="ql-remove-badge"
-                      title="删除链接"
+                      title={tr("删除链接")}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleDeleteLink(link);
@@ -668,11 +669,11 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         {formOpen && (
           <form className="ql-drawer" onSubmit={handleSubmitForm}>
             <div className="ql-drawer-header">
-              <span>{editingLinkId ? '编辑链接' : '添加常用链接'}</span>
+              <span>{editingLinkId ? tr("编辑链接") : tr("添加常用链接")}</span>
               <button
                 type="button"
                 className="icon-btn icon-btn-sm"
-                title="关闭"
+                title={tr("关闭")}
                 onClick={closeForm}
               >
                 <X size={12} />
@@ -683,7 +684,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                 ref={urlInputRef}
                 className="ql-input"
                 type="text"
-                placeholder="网址，如 github.com 或 https://..."
+                placeholder={tr("网址，如 github.com 或 https://...")}
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
               />
@@ -691,15 +692,15 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                 <input
                   className="ql-input"
                   type="text"
-                  placeholder="名称（留空自动取域名）"
+                  placeholder={tr("名称（留空自动取域名）")}
                   value={titleInput}
                   onChange={(e) => setTitleInput(e.target.value)}
                 />
                 <input
                   className="ql-input ql-input-icon"
                   type="text"
-                  placeholder="Emoji / 图标 URL"
-                  title="可选：填入 Emoji 或自定义图片 URL 覆盖默认图标"
+                  placeholder={tr("Emoji / 图标 URL")}
+                  title={tr("可选：填入 Emoji 或自定义图片 URL 覆盖默认图标")}
                   value={iconInput}
                   onChange={(e) => setIconInput(e.target.value)}
                 />
@@ -707,10 +708,9 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
               {formError && <div className="ql-form-error">{formError}</div>}
               <div className="ql-form-actions">
                 <button type="button" className="ql-btn-ghost" onClick={closeForm}>
-                  取消
-                </button>
+                  {tr("取消")} </button>
                 <button type="submit" className="ql-btn-primary">
-                  {editingLinkId ? '保存修改' : '添加'}
+                  {editingLinkId ? tr("保存修改") : tr("添加")}
                 </button>
               </div>
             </div>
@@ -720,8 +720,8 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
         {settingsOpen && (
           <div className="ql-drawer">
             <div className="ql-setting-row">
-              <span className="ql-setting-label">显示行数</span>
-              <div className="ql-row-pills" role="radiogroup" aria-label="显示行数">
+              <span className="ql-setting-label">{tr("显示行数")}</span>
+              <div className="ql-row-pills" role="radiogroup" aria-label={tr("显示行数")}>
                 {ROW_OPTIONS.map((n) => (
                   <button
                     key={n}
@@ -744,7 +744,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                   checked={config.showLabels}
                   onChange={(e) => updateConfigField({ showLabels: e.target.checked })}
                 />
-                <span>图标下方显示名称</span>
+                <span>{tr("图标下方显示名称")}</span>
               </label>
             </div>
 
@@ -754,19 +754,19 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
                 className="ql-share-btn"
                 onClick={handleExportJson}
                 disabled={links.length === 0}
-                title="导出为 JSON 文件分享给同事"
+                title={tr("导出为 JSON 文件分享给同事")}
               >
                 <Download size={12} />
-                <span>导出 JSON</span>
+                <span>{tr("导出 JSON")}</span>
               </button>
               <button
                 type="button"
                 className="ql-share-btn"
                 onClick={() => fileInputRef.current?.click()}
-                title="导入 JSON 文件（自动按网址合并去重）"
+                title={tr("导入 JSON 文件（自动按网址合并去重）")}
               >
                 <Upload size={12} />
-                <span>导入 JSON</span>
+                <span>{tr("导入 JSON")}</span>
               </button>
               <input
                 ref={fileInputRef}
@@ -795,7 +795,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
             }}
           >
             <ExternalLink size={13} />
-            <span>新标签页打开</span>
+            <span>{tr("新标签页打开")}</span>
           </button>
           <button
             className="popover-item"
@@ -806,11 +806,11 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
             }}
           >
             <Pencil size={13} />
-            <span>编辑链接</span>
+            <span>{tr("编辑链接")}</span>
           </button>
           <button className="popover-item" onClick={() => handleCopyUrl(contextMenu.link)}>
             <Copy size={13} />
-            <span>复制网址</span>
+            <span>{tr("复制网址")}</span>
           </button>
           <div className="popover-divider" />
           <button
@@ -818,7 +818,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
             onClick={() => handleDeleteLink(contextMenu.link)}
           >
             <Trash2 size={13} />
-            <span>删除</span>
+            <span>{tr("删除")}</span>
           </button>
         </div>
       )}

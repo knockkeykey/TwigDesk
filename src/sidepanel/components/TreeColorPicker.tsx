@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React from 'react';
 import { Ban, RotateCcw } from 'lucide-react';
 import { sendMessage } from '../../shared/runtime';
@@ -32,9 +33,9 @@ export function TreeColorPicker({ root, anchor, onClose }: {
     void sendMessage({ type: 'SET_TREE_COLOR', tabId: root.tabId, color });
   };
   return (
-    <TabPopover anchor={anchor} role="dialog" label="树颜色" onClose={onClose}>
-      <div className="tree-color-label">树颜色 · {root.treeColor === 'none' ? '无' :
-        root.treeColor ? '手动' : nested ? '跟随上层' : settings.automatic ? '自动' : '自动配色已关闭'}</div>
+    <TabPopover anchor={anchor} role="dialog" label={tr("树颜色")} onClose={onClose}>
+      <div className="tree-color-label">{tr("树颜色 · {0}", root.treeColor === 'none' ? tr("无") :
+        root.treeColor ? tr("手动") : nested ? tr("跟随上层") : settings.automatic ? tr("自动") : tr("自动配色已关闭"))}</div>
       <div className="color-dots-row">
         {TREE_COLORS.map(color => (
           <button key={color.id} title={color.label} aria-label={color.label}
@@ -45,9 +46,9 @@ export function TreeColorPicker({ root, anchor, onClose }: {
       </div>
       <div className="popover-divider" />
       <button className="popover-item" onClick={() => choose('auto')}>
-        <RotateCcw size={13} />{nested ? '跟随上层颜色' : settings.automatic ? '恢复自动配色' : '跟随全局设置'}
+        <RotateCcw size={13} />{nested ? tr("跟随上层颜色") : settings.automatic ? tr("恢复自动配色") : tr("跟随全局设置")}
       </button>
-      {!nested && <button className="popover-item" onClick={() => choose('none')}><Ban size={13} />移除颜色</button>}
+      {!nested && <button className="popover-item" onClick={() => choose('none')}><Ban size={13} />{tr("移除颜色")}</button>}
     </TabPopover>
   );
 }

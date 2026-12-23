@@ -1,6 +1,7 @@
+import { postWithFallback } from '../shared/feedbackTransport';
+import { tr } from '../shared/i18n';
 import type { LogRow } from '../shared/diagnostics';
 
-const service = 'https://tabspace-feedback.knockkeykey.workers.dev';
 const prefix = 'tabspace-feedback-v1:';
 export const categories = ['问题反馈', '功能需求', '改进建议', '其他'];
 export interface Report {
@@ -31,7 +32,7 @@ export function environmentInfo() {
 
 export function logDetail(row: LogRow) {
   const reference = row.trace == null ? row.run : row.run + '#' + row.trace;
-  return [row.source, reference, row.phase, row.reason,
+  return [row.source && tr(row.source), reference, row.phase && tr(row.phase), row.reason && tr(row.reason),
     row.firstTime != null ? '共 ' + row.count + ' 次，首次 ' + new Date(row.firstTime).toISOString() +
       '，末次 ' + new Date(row.time).toISOString() : '',
     row.durationMs == null ? '' : row.durationMs + 'ms',
@@ -39,7 +40,7 @@ export function logDetail(row: LogRow) {
 }
 
 export function logStatus(row: LogRow) {
-  return row.failed ? '失败' : row.warning ? '注意' : row.phase === '收到' ? '请求' : '正常';
+  return row.failed ? tr("失败") : row.warning ? tr("注意") : row.phase === '收到' ? tr("请求") : tr("正常");
 }
 
 // IndexedDB returns newest first. Share a chronological timeline, including
@@ -162,23 +163,27 @@ export function forget(key: string) { localStorage.removeItem(prefix + key); }
 export function remember(item: Receipt) { localStorage.setItem(prefix + item.key, JSON.stringify(item)); }
 
 export async function requestFeedback(key: string, report?: Report) {
-  const res = await fetch(service + (report ? '/submit' : '/status'), {
-    method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-    headers: { 'Content-Type': 'application/json', 'X-Feedback-Key': key },
-    body: report ? JSON.stringify(report) : undefined, signal: AbortSignal.timeout(30000),
+  const { status, receipt } = await postWithFallback({
+    path: report ? '/submit' : '/status',
+    key,
+    body: report ? JSON.stringify(report) : undefined,
+    readReceipt(value) {
+      const result = value as Partial<Receipt> | null;
+      if (!result || typeof result.number !== 'number' || !Number.isSafeInteger(result.number) ||
+          result.number < 1 || !result.status || !['已收到', '处理中', '已解决', '已关闭'].includes(result.status)) return;
+      return { number: result.number, status: result.status };
+    },
   });
-  if (res.status === 429) throw new Error('请等一分钟再试');
-  if (res.status === 413) throw new Error('附件过大，请减少截图后重试');
-  if (!res.ok) throw new Error('服务暂时不可用，请稍后重试');
-  const result = await res.json();
-  if (!Number.isSafeInteger(result?.number) || result.number < 1 ||
-      !['已收到', '处理中', '已解决', '已关闭'].includes(result.status)) throw new Error('无法确认处理结果');
-  return { number: result.number as number, status: result.status as string };
+  if (status === 429) throw new Error(tr("请等一分钟再试"));
+  if (status === 413) throw new Error(tr("附件过大，请减少截图后重试"));
+  if (status < 200 || status >= 300) throw new Error(tr("服务暂时不可用，请稍后重试"));
+  if (!receipt) throw new Error(tr("无法确认处理结果"));
+  return receipt;
 }
 
 export async function encodePhoto(file: File) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024)
-    throw new Error('请选择不超过 10 MB 的 PNG、JPEG 或 WebP 图片');
+    throw new Error(tr("请选择不超过 10 MB 的 PNG、JPEG 或 WebP 图片"));
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas');
@@ -193,6 +198,6 @@ export async function encodePhoto(file: File) {
       const image = canvas.toDataURL('image/jpeg', .86);
       if (image.startsWith('data:image/jpeg;') && image.length <= 1100000) return image;
     }
-    throw new Error('图片过大，请先裁剪截图');
+    throw new Error(tr("图片过大，请先裁剪截图"));
   } finally { bitmap.close(); }
 }

@@ -41,7 +41,7 @@ html { -webkit-text-size-adjust: 100%; }
 .preview-bar button svg { width: 17px; height: 17px; }
 .preview-bar button:active { background: var(--bg-segmented); }
 .preview-scene {
-  width: 90px;
+  width: 101px;
   min-width: 0;
   max-width: 115px;
   gap: 3px;
@@ -69,7 +69,7 @@ html { -webkit-text-size-adjust: 100%; }
 .preview-options .opt-demo-link,
 .preview-options #backup { display: none; }
 .preview-options .ai-key-controls, .preview-options .opt-row:has(.ai-key-controls) .opt-row-desc { display: none; }
-.preview-options .opt-row:has(.ai-key-controls)::after { content: "本地模拟，无需密钥"; color: var(--text-secondary); }
+.preview-options .opt-row:has(.ai-key-controls)::after { content: var(--preview-key-help); color: var(--text-secondary); }
 .preview-notice {
   position: fixed;
   z-index: 2000;
@@ -86,6 +86,7 @@ html { -webkit-text-size-adjust: 100%; }
 }
 @media (max-width: 365px) {
   .preview-brand img { display: none; }
+  .preview-brand small { display: none; }
   .preview-bar button { width: 36px; }
 }
 @media (pointer: coarse) {

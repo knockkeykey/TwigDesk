@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import type { AnchorPreview } from './pointerDrag';
 import { MOTION_EASE_OUT, prefersReducedMotion } from '../shared/motion';
 
@@ -12,7 +13,7 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
   const title = document.createElement('span');
   title.className = 'tab-title';
   const isVirtual = row.classList.contains('is-virtual');
-  title.textContent = row.querySelector('.tab-title')?.textContent || (isVirtual ? '' : '新标签页');
+  title.textContent = row.querySelector('.tab-title')?.textContent || (isVirtual ? '' : tr("新标签页"));
   if (isVirtual) {
     card.classList.add('is-virtual');
     card.style.minHeight = `${origin.height}px`;
@@ -23,7 +24,7 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
   }
   const hint = document.createElement('span');
   hint.className = 'tab-drag-hint';
-  hint.textContent = '松开以移至新窗口';
+  hint.textContent = tr("松开以移至新窗口");
   card.append(title, hint);
   (content?.parentElement ?? document.body).append(card);
 
@@ -33,7 +34,7 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
       { duration: 140, easing: MOTION_EASE_OUT });
   }
 
-  // Only send relative pointer geometry to the page. Keep tab metadata inside the panel.
+  // Only send the localized label and relative pointer geometry to the page. Keep tab metadata inside the panel.
   let port: chrome.runtime.Port | undefined;
   let requested = false;
   let lastPoint: PointerEvent | undefined;
@@ -44,7 +45,7 @@ export function createTabDragPreview(row: HTMLElement, content: HTMLElement | nu
 
   function moveOnPage(event: PointerEvent) {
     const x = event.clientX < 0 ? event.clientX : event.clientX - window.innerWidth;
-    sendPreview({ x, y: event.clientY, height: window.innerHeight, dpr: window.devicePixelRatio });
+    sendPreview({ label: tr("↗  新窗口"), x, y: event.clientY, height: window.innerHeight, dpr: window.devicePixelRatio });
   }
 
   async function connectPage() {

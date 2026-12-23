@@ -1,8 +1,9 @@
+import { tr } from '../shared/i18n';
 import React, { useMemo, useState } from 'react';
 import { Check, FolderKanban, Globe, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { EmptyIllustration } from '../shared/EmptyIllustration';
 import type { SmartGroupRule, TagRule } from '../shared/types';
-import { DEFAULT_SMART_GROUP_RULES } from '../shared/tagEngine';
+import { DEFAULT_SMART_GROUP_RULES, ruleDisplayName } from '../shared/tagEngine';
 import { Modal } from './TagParts';
 import { TagIllustration } from './TagIllustration';
 
@@ -12,14 +13,14 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
   close: () => void;
   save: (group: SmartGroupRule) => void;
 }) {
-  const [name, setName] = useState(initial?.name ?? '');
+  const [name, setName] = useState(initial ? ruleDisplayName(initial) : '');
   const [domains, setDomains] = useState(initial?.domainKeywords?.join(', ') ?? '');
   const [tagIds, setTagIds] = useState(initial?.tagRuleIds ?? []);
   const [tagQuery, setTagQuery] = useState('');
-  const title = initial ? '编辑分组规则' : '新增分组规则';
+  const title = initial ? tr("编辑分组规则") : tr("新增分组规则");
   const query = tagQuery.trim().toLowerCase();
   const filteredTags = tagRules
-    .filter((tag) => tag.name.toLowerCase().includes(query) || tag.urlPattern.toLowerCase().includes(query))
+    .filter((tag) => ruleDisplayName(tag).toLowerCase().includes(query) || tag.urlPattern.toLowerCase().includes(query))
     .sort((a, b) => Number(tagIds.includes(b.id)) - Number(tagIds.includes(a.id)));
   const domainKeywords = [...new Set(domains.split(/[,，]/).map((value) => value.trim()).filter(Boolean))];
   const hasCondition = tagIds.length > 0 || domainKeywords.length > 0;
@@ -31,33 +32,29 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
           <TagIllustration mood="look" />
           <div>
             <h2>{title}</h2>
-            <p>至少选择一个标签或填写一个域名关键词。</p>
+            <p>{tr("至少选择一个标签或填写一个域名关键词。")}</p>
           </div>
         </header>
         <fieldset className="tg-form">
           <label>
-            分组名称
-            <input placeholder="例如：需求研发" value={name} onChange={(e) => setName(e.target.value)} />
+            {tr("分组名称")} <input placeholder={tr("例如：需求研发")} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
-            域名关键词（可选，逗号分隔）
-            <input
-              placeholder="例如：figma.com, github.com, notion.so"
+            {tr("域名关键词（可选，逗号分隔）")} <input
+              placeholder={tr("例如：figma.com, github.com, notion.so")}
               value={domains}
               onChange={(e) => setDomains(e.target.value)}
             />
           </label>
           <div className="sg-picker-block">
             <div className="sg-picker-head">
-              <span className="sg-picker-label">
-                关联标签（已选 {tagIds.length} 个）
-              </span>
+              <span className="sg-picker-label">{tr("关联标签（已选 {0} 个）", tagIds.length)}</span>
               <div className="sg-picker-search">
                 <Search size={12} className="rule-search-icon" aria-hidden="true" />
                 <input
                   type="text"
-                  aria-label="筛选标签"
-                  placeholder="筛选标签…"
+                  aria-label={tr("筛选标签")}
+                  placeholder={tr("筛选标签…")}
                   value={tagQuery}
                   onChange={(e) => setTagQuery(e.target.value)}
                 />
@@ -65,7 +62,7 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
                   <button
                     type="button"
                     className="rule-search-clear"
-                    aria-label="清空标签筛选"
+                    aria-label={tr("清空标签筛选")}
                     onClick={() => setTagQuery('')}
                   >
                     <X size={11} />
@@ -76,24 +73,23 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
 
             {tagRules.length === 0 ? (
               <span className="sg-empty-hint">
-                请先在「自动标签规则」中添加规则，或直接填写上方域名关键词
-              </span>
+                {tr("请先在「自动标签规则」中添加规则，或直接填写上方域名关键词")} </span>
             ) : filteredTags.length === 0 ? (
-              <span className="sg-empty-hint">没有匹配的标签</span>
+              <span className="sg-empty-hint">{tr("没有匹配的标签")}</span>
             ) : (
               <div className="sg-tags-pool sg-tags-pool-scroll">
-                {filteredTags.map((tr) => {
-                  const selected = tagIds.includes(tr.id);
+                {filteredTags.map((tagRule) => {
+                  const selected = tagIds.includes(tagRule.id);
                   return (
                     <button
-                      key={tr.id}
+                      key={tagRule.id}
                       type="button"
                       className={`sg-tag-chip ${selected ? 'is-selected' : ''}`}
                       aria-pressed={selected}
-                      onClick={() => setTagIds(selected ? tagIds.filter((id) => id !== tr.id) : [...tagIds, tr.id])}
+                      onClick={() => setTagIds(selected ? tagIds.filter((id) => id !== tagRule.id) : [...tagIds, tagRule.id])}
                     >
                       {selected && <Check size={11} />}
-                      <span>{tr.name.trim() || '未命名标签'}</span>
+                      <span>{ruleDisplayName(tagRule).trim() || tr("未命名标签")}</span>
                     </button>
                   );
                 })}
@@ -103,7 +99,7 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
         </fieldset>
       </div>
       <footer className="tg-footer">
-        <button className="tg-secondary" onClick={close}>取消</button>
+        <button className="tg-secondary" onClick={close}>{tr("取消")}</button>
         <button
           className="tg-primary"
           disabled={!name.trim() || !hasCondition}
@@ -111,12 +107,12 @@ function SmartGroupDialog({ initial, tagRules, close, save }: {
             ...initial,
             id: initial?.id ?? 'sg_' + crypto.randomUUID(),
             enabled: initial?.enabled ?? true,
-            name: name.trim(),
+            name: initial && name.trim() === ruleDisplayName(initial) ? initial.name : name.trim(),
             domainKeywords,
             tagRuleIds: tagIds,
           })}
         >
-          {initial ? '保存修改' : '创建规则'}
+          {initial ? tr("保存修改") : tr("创建规则")}
         </button>
       </footer>
     </Modal>
@@ -142,18 +138,16 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
     <section className="opt-section" id="smart-groups" data-ws-color="blue">
       <h2 className="opt-section-title-lg">
         <FolderKanban size={16} aria-hidden="true" />
-        自定义分组规则
-      </h2>
+        {tr("自定义分组规则")} </h2>
 
       <div className="opt-card opt-card-visible">
         {groups.length === 0 ? (
           <div className="rule-empty-state">
             <EmptyIllustration variant="noContent" size={108} />
-            <p>还没有自定义分组，点下面建一个，把同类标签和网站归到一起。</p>
+            <p>{tr("还没有自定义分组，点下面建一个，把同类标签和网站归到一起。")}</p>
             <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={handleAdd}>
               <Plus size={14} />
-              新增分组规则
-            </button>
+              {tr("新增分组规则")} </button>
           </div>
         ) : (
           <div className="sg-list">
@@ -170,15 +164,15 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
                       type="button"
                       className="sg-row-title-wrap"
                       aria-haspopup="dialog"
-                      title={`编辑 ${group.name}`}
+                      title={tr("编辑 {0}", ruleDisplayName(group))}
                       onClick={() => setEditor(group)}
                     >
-                      <span className="sg-row-name">{group.name.trim() || '未命名分组'}</span>
+                      <span className="sg-row-name">{ruleDisplayName(group).trim() || tr("未命名分组")}</span>
                       <span className="sg-row-count">
-                        {selectedTags.length > 0 && `${selectedTags.length} 个标签`}
+                        {selectedTags.length > 0 && tr("{0} 个标签", selectedTags.length)}
                         {selectedTags.length > 0 && domains.length > 0 && ' · '}
-                        {domains.length > 0 && `${domains.length} 个域名`}
-                        {selectedTags.length === 0 && domains.length === 0 && '未关联条件'}
+                        {domains.length > 0 && tr("{0} 个域名", domains.length)}
+                        {selectedTags.length === 0 && domains.length === 0 && tr("未关联条件")}
                       </span>
                     </button>
 
@@ -187,9 +181,9 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
                         type="button"
                         role="switch"
                         aria-checked={group.enabled}
-                        aria-label={`${group.name || '新分组'}分组规则`}
+                        aria-label={tr("{0}分组规则", ruleDisplayName(group) || tr("新分组"))}
                         className={`apple-switch apple-switch-sm ${group.enabled ? 'on' : ''}`}
-                        title={group.enabled ? '已启用' : '已停用'}
+                        title={group.enabled ? tr("已启用") : tr("已停用")}
                         onClick={() => updateGroup({ ...group, enabled: !group.enabled })}
                       />
                       <button
@@ -199,13 +193,13 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
                         onClick={() => setEditor(group)}
                       >
                         <Pencil size={12} />
-                        <span>编辑</span>
+                        <span>{tr("编辑")}</span>
                       </button>
                       <button
                         type="button"
                         className="btn-danger-icon"
-                        title="删除分组规则"
-                        aria-label={`删除${group.name || '分组'}规则`}
+                        title={tr("删除分组规则")}
+                        aria-label={tr("删除{0}规则", ruleDisplayName(group) || tr("分组"))}
                         onClick={() => onChange(groups.filter((g) => g.id !== group.id))}
                       >
                         <Trash2 size={14} />
@@ -214,9 +208,9 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
                   </div>
 
                   <div className="sg-selected-summary">
-                    {selectedTags.map((tr) => (
-                      <span key={tr.id} className="tag-pill" data-tone={tr.tone}>
-                        {tr.name.trim() || '未命名标签'}
+                    {selectedTags.map((tagRule) => (
+                      <span key={tagRule.id} className="tag-pill" data-tone={tagRule.tone}>
+                        {ruleDisplayName(tagRule).trim() || tr("未命名标签")}
                       </span>
                     ))}
                     {domains.map((domain) => (
@@ -232,8 +226,7 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
                         aria-haspopup="dialog"
                         onClick={() => setEditor(group)}
                       >
-                        + 选择关联标签或填写域名
-                      </button>
+                        {tr("+ 选择关联标签或填写域名")} </button>
                     )}
                   </div>
                 </div>
@@ -245,12 +238,10 @@ export const SmartGroupRulesSection: React.FC<SmartGroupRulesSectionProps> = ({ 
         <div className="opt-toolbar">
           <button type="button" className="btn-secondary" aria-haspopup="dialog" onClick={handleAdd}>
             <Plus size={14} />
-            新增分组规则
-          </button>
+            {tr("新增分组规则")} </button>
           <button type="button" className="btn-secondary" onClick={() => onChange(DEFAULT_SMART_GROUP_RULES)}>
             <RotateCcw size={13} />
-            恢复默认分组
-          </button>
+            {tr("恢复默认分组")} </button>
         </div>
       </div>
 

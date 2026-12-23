@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import type { AppState, GroupRepair } from '../shared/types';
 import { logEvent } from '../shared/diagnostics';
 
@@ -40,7 +41,7 @@ export async function repairGroups(state: AppState, plans: GroupRepair[], save: 
     const verified = new Set(confirmed.filter(t => t.groupId === plan.groupId && t.windowId === plan.windowId &&
       (t.url || t.pendingUrl) === live.get(t.id)?.url).map(t => t.id));
     if (verified.size !== ids.size || plan.members.some(t => !verified.has(t.tabId) || !state.tabs[t.tabId])) {
-      throw new Error('分组发生变化，已停止恢复并保留快照');
+      throw new Error(tr("分组发生变化，已停止恢复并保留快照"));
     }
     for (const node of Object.values(state.tabs)) {
       if (node.parentTabId !== null && ids.has(node.parentTabId) && !ids.has(node.tabId)) node.parentTabId = null;

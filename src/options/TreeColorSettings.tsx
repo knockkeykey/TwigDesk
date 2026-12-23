@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import React from 'react';
 import { Droplets, Paintbrush, Rows3, Sparkles, Trees } from 'lucide-react';
 import {
@@ -36,7 +37,7 @@ export function PercentSliderRow({
   onChange: (next: number) => void;
 }) {
   const disabled = toggle?.enabled === false;
-  const sliderLabel = toggle ? `${label}深浅` : label;
+  const sliderLabel = toggle ? tr("{0}深浅", label) : label;
   const [draft, setDraft] = React.useState<number | null>(null);
   const displayed = draft ?? value;
   const finishDrag = () => {
@@ -84,11 +85,10 @@ export function PercentSliderRow({
           type="button"
           className="btn-secondary opt-reset-btn"
           disabled={disabled || value === defaultValue}
-          aria-label={`恢复${sliderLabel}默认值`}
+          aria-label={tr("恢复{0}默认值", sliderLabel)}
           onClick={() => onChange(defaultValue)}
         >
-          恢复默认
-        </button>
+          {tr("恢复默认")} </button>
         {toggle && (
           <button
             type="button"
@@ -134,17 +134,16 @@ export function TreeColorOptions({ value, onChange }: {
     <section className="opt-section" id="tree-colors">
       <h2 className="opt-section-title-lg">
         <Trees size={16} aria-hidden="true" />
-        标签树配色与间距
-      </h2>
+        {tr("标签树配色与间距")} </h2>
       <div className="opt-card">
-        {toggle('enabled', '显示树颜色', '只有带子页面的标签树才上色；右键任意一页就能换整棵树的颜色。', <Paintbrush size={17} />, 'green')}
+        {toggle('enabled', tr("显示树颜色"), tr("只有带子页面的标签树才上色；右键任意一页就能换整棵树的颜色。"), <Paintbrush size={17} />, 'green')}
         {settings.enabled && <>
-          {toggle('automatic', '自动分配颜色', '新建标签树时自动配色，不会覆盖你手动选过的颜色。', <Sparkles size={17} />, 'purple')}
+          {toggle('automatic', tr("自动分配颜色"), tr("新建标签树时自动配色，不会覆盖你手动选过的颜色。"), <Sparkles size={17} />, 'purple')}
           <PercentSliderRow
             icon={<Droplets size={17} />}
             tint="blue"
-            label="底色浓度"
-            description="调淡或调深整棵树的背景色（0% 为透明，默认 33%）。"
+            label={tr("底色浓度")}
+            description={tr("调淡或调深整棵树的背景色（0% 为透明，默认 33%）。")}
             value={backgroundOpacity}
             defaultValue={DEFAULT_TREE_BACKGROUND_OPACITY}
             onChange={(next) =>
@@ -156,7 +155,7 @@ export function TreeColorOptions({ value, onChange }: {
             }
           />
         </>}
-        {segments('spacing', '树间距', '调整相邻标签树之间的留白大小。', [['compact', '紧凑'], ['regular', '适中'], ['loose', '宽松']])}
+        {segments('spacing', tr("树间距"), tr("调整相邻标签树之间的留白大小。"), [['compact', tr("紧凑")], ['regular', tr("适中")], ['loose', tr("宽松")]])}
       </div>
     </section>
   );

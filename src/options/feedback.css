@@ -895,7 +895,7 @@
 
 .fb-log-row {
   display: grid;
-  grid-template-columns: 148px 176px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(148px, max-content) 176px minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 6px 12px;
   padding: 10px 22px;

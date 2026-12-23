@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { defaultWindow } from '../../shared/defaultWorkspace';
 import { buildUngroupedRows } from '../../shared/ungroupedDividers';
 import React, { useEffect, useRef, useState } from 'react';
@@ -117,19 +118,19 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       workspaceId: workspace.id,
       mode: 'smart',
     });
-    if (!res?.ok) { onShowToast(res?.error || '整理未完成，请重试'); return; }
+    if (!res?.ok) { onShowToast(res?.error || tr("整理未完成，请重试")); return; }
     if (!res.changed) {
       if (res.reason === 'too_few') {
-        onShowToast('至少需要 2 个根级标签才可整理');
+        onShowToast(tr("至少需要 2 个根级标签才可整理"));
       } else if (res.reason === 'unchanged') {
-        onShowToast('当前工作区已经很整齐了');
+        onShowToast(tr("当前工作区已经很整齐了"));
       } else {
-        onShowToast('未发现可归组的标签');
+        onShowToast(tr("未发现可归组的标签"));
       }
     } else if (res.groupCount && res.groupCount > 0) {
-      onShowToast(`智能整理完成，已分为 ${res.groupCount} 组`);
+      onShowToast(tr("智能整理完成，已分为 {0} 组", res.groupCount));
     } else {
-      onShowToast('智能整理完成');
+      onShowToast(tr("智能整理完成"));
     }
   };
 
@@ -157,9 +158,9 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         confirmHideTodos,
         patch: enabled ? { todosEnabled: true, collapsed: false, activeTab: 'todos' } : { todosEnabled: false },
       });
-      if (!result?.ok) onShowToast(result?.error || '待办设置未保存，请重试');
+      if (!result?.ok) onShowToast(result?.error || tr("待办设置未保存，请重试"));
     } catch {
-      onShowToast('待办设置未保存，请重试');
+      onShowToast(tr("待办设置未保存，请重试"));
     }
   };
   const count = realTabCount(tabs);
@@ -246,8 +247,8 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         />
         <div className={loose ? 'ws-header-right ungrouped-actions' : 'ws-header-right'}>
           <button
-            className="icon-btn icon-btn-sm"
-            title={loose ? '在未分组中新建标签页' : '在工作区中新建标签页'} aria-description="右键新建虚拟标签页"
+            className="icon-btn icon-btn-sm ws-new-tab"
+            title={loose ? tr("在未分组中新建标签页") : tr("在工作区中新建标签页")} aria-description={tr("右键新建虚拟标签页")}
             onContextMenu={e => { e.preventDefault(); addVirtual(); }}
             onClick={onCreateTab}
           >
@@ -276,7 +277,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             onAddDivider={async () => {
               const response = await sendMessage<{ ok: boolean; error?: string }>({ type: 'ADD_DIVIDER', ...target });
               if (response?.ok) clearSearch?.();
-              else onShowToast(response?.error || '添加分隔线失败');
+              else onShowToast(response?.error || tr("添加分隔线失败"));
             }}
             onMoveToCurrentWindow={onMoveToCurrentWindow}
             onDissolve={loose ? undefined : () => {
@@ -303,7 +304,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   })
                 }
               >
-                <span>链接树</span>
+                <span>{tr("链接树")}</span>
                 <span className="ws-seg-badge">{countLabel}</span>
               </button>
               <button
@@ -317,7 +318,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   })
                 }
               >
-                <span>待办</span>
+                <span>{tr("待办")}</span>
                 {pendingTodos > 0 && <span className="ws-seg-badge">{pendingTodos}</span>}
               </button>
             </div>
@@ -350,7 +351,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                   onDragEndDivider={onDragEndDivider}
                 />
                 {rows.length === 0 && (
-                  <div className="ws-empty">暂无标签页，可拖入链接到此工作区</div>
+                  <div className="ws-empty">{tr("暂无标签页，可拖入链接到此工作区")}</div>
                 )}
               </>
             ) : (
@@ -372,20 +373,19 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           aria-describedby="hide-todos-desc"
           onCancel={() => setConfirmHide(false)}
         >
-          <div id="hide-todos-title" className="confirm-title">关闭「{workspace.name}」的待办？</div>
+          <div id="hide-todos-title" className="confirm-title">{tr("关闭「{0}」的待办？", workspace.name)}</div>
           <div id="hide-todos-desc" className="confirm-desc">
             {[
-              workspace.todos.length > 0 && `${workspace.todos.length} 条待办`,
-              !!workspace.stashedImages?.length && `${workspace.stashedImages.length} 张暂存图片`,
-            ].filter(Boolean).join('和')}会保留，重新开启后即可查看。
-            {pendingTodos > 0 && '已设置的提醒仍然有效。'}
+              workspace.todos.length > 0 && tr("{0} 条待办", workspace.todos.length),
+              !!workspace.stashedImages?.length && tr("{0} 张暂存图片", workspace.stashedImages.length),
+            ].filter(Boolean).join(tr("和"))}{tr("会保留，重新开启后即可查看。")} {pendingTodos > 0 && tr("已设置的提醒仍然有效。")}
           </div>
           <div className="confirm-actions">
-            <button className="confirm-btn-cancel" onClick={() => setConfirmHide(false)}>取消</button>
+            <button className="confirm-btn-cancel" onClick={() => setConfirmHide(false)}>{tr("取消")}</button>
             <button className="smart-dialog-button smart-dialog-confirm" onClick={() => {
               setConfirmHide(false);
               void setTodosEnabled(false, true);
-            }}>确认关闭</button>
+            }}>{tr("确认关闭")}</button>
           </div>
         </dialog>
       )}
@@ -400,25 +400,23 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             className="confirm-dialog"
             role="dialog"
             aria-modal="true"
-            aria-label={`解散工作区：${workspace.name}`}
+            aria-label={tr("解散工作区：{0}", workspace.name)}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="confirm-title">确定解散「{workspace.name}」？</div>
+            <div className="confirm-title">{tr("确定解散「{0}」？", workspace.name)}</div>
             <div className="confirm-desc">
-              当前包含 {count} 个标签页。
-              {workspace.todos.length > 0 && `解散后 ${workspace.todos.length} 条待办将被清空。`}
-              请选择标签页的处理方式。
-            </div>
-            <div className="dissolve-options" role="radiogroup" aria-label="标签页处理方式">
+              {tr("当前包含")} {count} {tr("个标签页。")} {workspace.todos.length > 0 && tr("解散后 {0} 条待办将被清空。", workspace.todos.length)}
+              {tr("请选择标签页的处理方式。")} </div>
+            <div className="dissolve-options" role="radiogroup" aria-label={tr("标签页处理方式")}>
               <label className="dissolve-option">
                 <input type="radio" name={`dissolve-${workspace.id}`} checked={dissolveCloseTabs}
                   disabled={dissolveBusy} onChange={() => setDissolveCloseTabs(true)} />
-                <span>删除工作区并关闭标签<small>同时关闭工作区中的全部 {count} 个浏览器标签页。</small></span>
+                <span>{tr("删除工作区并关闭标签")}<small>{tr("同时关闭工作区中的全部 {0} 个浏览器标签页。", count)}</small></span>
               </label>
               <label className="dissolve-option">
                 <input type="radio" name={`dissolve-${workspace.id}`} checked={!dissolveCloseTabs}
                   disabled={dissolveBusy} onChange={() => setDissolveCloseTabs(false)} />
-                <span>删除工作区，保留标签<small>标签页移至当前所在窗口的未分组中，保持打开。</small></span>
+                <span>{tr("删除工作区，保留标签")}<small>{tr("标签页移至当前所在窗口的未分组中，保持打开。")}</small></span>
               </label>
             </div>
             {dissolveError && <div className="confirm-desc" role="alert">{dissolveError}</div>}
@@ -428,8 +426,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                 disabled={dissolveBusy}
                 onClick={() => setConfirmDissolve(false)}
               >
-                取消
-              </button>
+                {tr("取消")} </button>
               <button
                 className="confirm-btn-danger"
                 disabled={dissolveBusy}
@@ -443,19 +440,19 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                       type: 'DELETE_WORKSPACE', workspaceId: workspace.id, closeTabs: dissolveCloseTabs,
                     });
                     if (!result?.ok) {
-                      setDissolveError(result?.error || '解散未完成，请检查标签页后重试。');
+                      setDissolveError(result?.error || tr("解散未完成，请检查标签页后重试。"));
                       return;
                     }
                     setConfirmDissolve(false);
                   } catch {
-                    setDissolveError('解散未完成，请检查标签页后重试。');
+                    setDissolveError(tr("解散未完成，请检查标签页后重试。"));
                   } finally {
                     dissolveLock.current = false;
                     setDissolveBusy(false);
                   }
                 }}
               >
-                {dissolveBusy ? '正在解散…' : dissolveCloseTabs ? '删除并关闭标签' : '删除并保留标签'}
+                {dissolveBusy ? tr("正在解散…") : dissolveCloseTabs ? tr("删除并关闭标签") : tr("删除并保留标签")}
               </button>
             </div>
           </div>

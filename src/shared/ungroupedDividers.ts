@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { setUngroupedCollapsed } from './workspaceExpansion';
 import { defaultWorkspace } from './defaultWorkspace';
 import type { AiLayout } from './aiPlan';
@@ -99,7 +100,7 @@ export async function editUngroupedDividers(
   const tabs = getTabs();
   const card = defaultWorkspace(state, msg.windowId);
   let rows = tabs.length ? buildUngroupedRows(tabs) : buildWorkspaceRootRows([], card.dividers, card.rootOrder);
-  const missing = { ok: false, error: '标签或分隔线已变化，请重试' };
+  const missing = { ok: false, error: tr("标签或分隔线已变化，请重试") };
   if (!rows.length && msg.type !== 'ADD_DIVIDER') return missing;
   if (msg.type === 'ADD_DIVIDER') {
     const divider: WorkspaceDivider = { id: newId(), label: msg.label?.trim() || undefined };

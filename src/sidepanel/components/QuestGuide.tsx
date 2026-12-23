@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { trackUiEvent } from '../../shared/analytics';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
@@ -22,7 +23,7 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
     const item = find(`${openMenu} [data-create="${kind}"]`);
     const button = find(addButton);
     return item ? action(item, 1, labels) : action(button, 0, labels,
-      button ? undefined : '请在设置的「外观与侧边栏」中恢复「＋」');
+      button ? undefined : tr("请在设置的「外观与侧边栏」中恢复「＋」"));
   };
   if (id === 'workspace' || id === 'widget') return add(steps);
 
@@ -35,13 +36,13 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
     const row = find(visibleRows + '[data-webpage]') ?? find(visibleRows);
     if (row) return action(row);
     const expand = find('.sp-search-clear, .ws-collapse-btn[aria-expanded="false"], .ws-segmented[data-active="todos"] button:first-child');
-    return action(expand, 0, steps, expand?.matches('.sp-search-clear') ? '先清空搜索' :
-      expand?.matches('.ws-collapse-btn') ? '先展开工作区' : expand ? '先切回「链接树」' : '先打开一个网页');
+    return action(expand, 0, steps, expand?.matches('.sp-search-clear') ? tr("先清空搜索") :
+      expand?.matches('.ws-collapse-btn') ? tr("先展开工作区") : expand ? tr("先切回「链接树」") : tr("先打开一个网页"));
   }
 
   if (id === 'todo') {
     const clear = find('.sp-search-clear');
-    if (clear) return action(clear, 0, steps, '先清空搜索');
+    if (clear) return action(clear, 0, steps, tr("先清空搜索"));
     const card = find(withTodos) ?? find(workspace);
     if (!card) return add([...guideSteps.workspace, ...steps]);
 
@@ -51,8 +52,8 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
       action(target, prefix.length + index, [...prefix, ...labels]);
     const toggle = find('.ws-more-menu:not([data-presence="exiting"]) .ws-todos-toggle[aria-checked="false"]');
     if (toggle) return todo(toggle, 1);
-    if (!card.matches(withTodos)) return todo(find('.ws-header-right [aria-expanded][aria-label="更多操作"]', card), 0);
-    const existing = ['展开工作区', '点「待办」', steps[2]];
+    if (!card.matches(withTodos)) return todo(find('.ws-header-right [aria-expanded][data-workspace-more]', card), 0);
+    const existing = [tr("展开工作区"), tr("点「待办」"), steps[2]];
     const expand = find('.ws-collapse-btn[aria-expanded="false"]', card);
     if (expand) return todo(expand, 0, existing);
     const input = find('.todo-add-input', card);
@@ -64,12 +65,12 @@ function nextAction(id: PanelQuest, startedEmpty: boolean, hadTodos: boolean) {
     id === 'playing' ? '.sp-playing-button' : `[data-toolbar-key="${id}"]`);
   if (button && !button.matches(':disabled')) return action(button);
   const hints: Partial<Record<PanelQuest, string>> = {
-    undo: '先给网页打个标签，再撤回',
-    redo: '先撤回一次，再点重做',
-    playing: '先播放一段有声音的视频',
-    recent: '先在这个窗口切换一次标签页',
+    undo: tr("先给网页打个标签，再撤回"),
+    redo: tr("先撤回一次，再点重做"),
+    playing: tr("先播放一段有声音的视频"),
+    recent: tr("先在这个窗口切换一次标签页"),
   };
-  return action(null, 0, steps, hints[id] ?? '请在设置的「外观与侧边栏」中恢复这个按钮');
+  return action(null, 0, steps, hints[id] ?? tr("请在设置的「外观与侧边栏」中恢复这个按钮"));
 }
 
 export function QuestGuide({ windowId }: { windowId: number }) {
@@ -133,6 +134,6 @@ export function QuestGuide({ windowId }: { windowId: number }) {
   const { index, steps, hint } = progress;
   return <div className="sp-quest-guide">
     <span role="status"><b>{index + 2} / {steps.length + 1}</b>{hint ?? steps[index]}</span>
-    <button type="button" aria-label="结束引导" title="结束引导" onClick={stop}><X size={14} /></button>
+    <button type="button" aria-label={tr("结束引导")} title={tr("结束引导")} onClick={stop}><X size={14} /></button>
   </div>;
 }

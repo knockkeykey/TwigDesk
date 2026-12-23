@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { trackUiEvent } from '../shared/analytics';
 import { SidePanelSettings } from './SidePanelSettings';
 import { createQuestTour } from '../shared/questTour';
@@ -15,36 +16,36 @@ import { toolbarButtons } from './ToolbarSettings';
 import { QuestGarden } from './QuestGarden';
 import './quests.css';
 
-const steps: Record<Quest, [typeof Camera, string, string, string]> = {
-  panel: [PanelLeft, '#2480ec', '打开 TwigDesk，确认侧边栏放在顺手的一边。', '打开侧边栏'],
-  tree: [GitFork, '#169775', '把相关网页连成一棵树，方便回到最初的页面。', '去试试'],
-  workspace: [FolderPlus, '#df8a18', '把同一个项目的网页放在一起。', '去新建'],
-  tag: [Tag, '#9760db', '给网页加个「稍后读」之类的标记，方便下次查找。', '去标记'],
-  todo: [ListChecks, '#179895', '把要做的事记在对应的工作区里。', '去记录'],
-  widget: [LayoutGrid, '#e07751', '把常用链接或休息提醒放在手边。', '去添加'],
-  snapshot: [Camera, '#427de0', '在「快照与本地备份」中点「立即快照」，为当前的工作区留一个恢复点。', '去保存'],
-  search: [Search, '#2480ec', '在侧边栏顶部的搜索框输入网页标题、网址或标签的一部分，按 Esc 清空。', '去搜索'],
-  undo: [toolbarButtons.undo.Icon, '#9760db', '先给网页打个标签，再点顶部的「撤回」，取消刚才的修改。', '去撤回'],
-  redo: [toolbarButtons.redo.Icon, '#9760db', '撤回后，直接点顶部的「重做」，把刚才的修改恢复回来。', '去重做'],
-  collapse: [toolbarButtons.collapse.Icon, '#169775', '点顶部的双箭头收起工作区，再点一次可以展开。', '去试试'],
-  playing: [toolbarButtons.playing.Icon, '#df8a18', '播放一段有声音的视频，点顶部的喇叭让正在出声的网页静音。再点一次可恢复声音。', '去试试'],
-  locate: [toolbarButtons.locate.Icon, '#2480ec', '点顶部的定位图标，在侧边栏找到当前正在看的网页。', '去定位'],
-  recent: [toolbarButtons.recent.Icon, '#179895', '在同一窗口切换一次标签页，再点顶部的返回箭头，回到上一个网页。', '去返回'],
-  add: [toolbarButtons.add.Icon, '#e07751', '点顶部的「＋」，看看可以新建哪些内容。', '去打开'],
-  settings: [Settings, '#427de0', '点侧边栏右下角的齿轮打开设置。在「外观与侧边栏」里可以调节搜索框宽度和按钮顺序。', '去打开'],
-  deepseek: [Sparkles, '#7357d2', '填入自己的 AI API Key，点击「测试连接」。连接成功即可解锁这颗星。', '去配置'],
+const steps: Record<Quest, readonly [typeof Camera, string, string, string]> = {
+  get panel() { return [PanelLeft, '#2480ec', tr("打开 TwigDesk，确认侧边栏放在顺手的一边。"), tr("打开侧边栏")] as const; },
+  get tree() { return [GitFork, '#169775', tr("把相关网页连成一棵树，方便回到最初的页面。"), tr("去试试")] as const; },
+  get workspace() { return [FolderPlus, '#df8a18', tr("把同一个项目的网页放在一起。"), tr("去新建")] as const; },
+  get tag() { return [Tag, '#9760db', tr("给网页加个「稍后读」之类的标记，方便下次查找。"), tr("去标记")] as const; },
+  get todo() { return [ListChecks, '#179895', tr("把要做的事记在对应的工作区里。"), tr("去记录")] as const; },
+  get widget() { return [LayoutGrid, '#e07751', tr("把常用链接或休息提醒放在手边。"), tr("去添加")] as const; },
+  get snapshot() { return [Camera, '#427de0', tr("在「快照与本地备份」中点「立即快照」，为当前的工作区留一个恢复点。"), tr("去保存")] as const; },
+  get search() { return [Search, '#2480ec', tr("在侧边栏顶部的搜索框输入网页标题、网址或标签的一部分，按 Esc 清空。"), tr("去搜索")] as const; },
+  get undo() { return [toolbarButtons.undo.Icon, '#9760db', tr("先给网页打个标签，再点顶部的「撤回」，取消刚才的修改。"), tr("去撤回")] as const; },
+  get redo() { return [toolbarButtons.redo.Icon, '#9760db', tr("撤回后，直接点顶部的「重做」，把刚才的修改恢复回来。"), tr("去重做")] as const; },
+  get collapse() { return [toolbarButtons.collapse.Icon, '#169775', tr("点顶部的双箭头收起工作区，再点一次可以展开。"), tr("去试试")] as const; },
+  get playing() { return [toolbarButtons.playing.Icon, '#df8a18', tr("播放一段有声音的视频，点顶部的喇叭让正在出声的网页静音。再点一次可恢复声音。"), tr("去试试")] as const; },
+  get locate() { return [toolbarButtons.locate.Icon, '#2480ec', tr("点顶部的定位图标，在侧边栏找到当前正在看的网页。"), tr("去定位")] as const; },
+  get recent() { return [toolbarButtons.recent.Icon, '#179895', tr("在同一窗口切换一次标签页，再点顶部的返回箭头，回到上一个网页。"), tr("去返回")] as const; },
+  get add() { return [toolbarButtons.add.Icon, '#e07751', tr("点顶部的「＋」，看看可以新建哪些内容。"), tr("去打开")] as const; },
+  get settings() { return [Settings, '#427de0', tr("点侧边栏右下角的齿轮打开设置。在「外观与侧边栏」里可以调节搜索框宽度和按钮顺序。"), tr("去打开")] as const; },
+  get deepseek() { return [Sparkles, '#7357d2', tr("填入自己的 AI API Key，点击「测试连接」。连接成功即可解锁这颗星。"), tr("去配置")] as const; },
 };
 const chapters = [
-  { title: '搭好工作台', tasks: mainQuests.slice(0, 3) },
-  { title: '用好工作区', tasks: mainQuests.slice(3) },
-  { title: '熟悉侧边栏工具', tasks: toolbarQuests, optional: true },
-  { title: 'AI 进阶', tasks: ['deepseek'] as Quest[], optional: true },
+  { get title() { return tr("搭好工作台"); }, tasks: mainQuests.slice(0, 3) },
+  { get title() { return tr("用好工作区"); }, tasks: mainQuests.slice(3) },
+  { get title() { return tr("熟悉侧边栏工具"); }, tasks: toolbarQuests, optional: true },
+  { get title() { return tr("AI 进阶"); }, tasks: ['deepseek'] as Quest[], optional: true },
 ];
 const ranks = [
-  { stars: 0, name: '新芽探索者' },
-  { stars: 2, name: '枝叶培育者' },
-  { stars: 5, name: '工作区园丁' },
-  { stars: mainQuests.length, name: '标签树大师' },
+  { stars: 0, get name() { return tr("新芽探索者"); } },
+  { stars: 2, get name() { return tr("枝叶培育者"); } },
+  { stars: 5, get name() { return tr("工作区园丁"); } },
+  { stars: mainQuests.length, get name() { return tr("标签树大师"); } },
 ];
 
 export function QuestPanel({ toolbar, searchHidden }: {
@@ -54,8 +55,8 @@ export function QuestPanel({ toolbar, searchHidden }: {
   const { guide, progress, setGuide } = useQuestGuide(done);
   const [failure, setFailure] = useState<{ id: Quest; text: string }>();
 
-  if (error) return <p role="alert">未能读取新手任务进度，请刷新重试。</p>;
-  if (!done) return <p role="status">正在读取新手任务…</p>;
+  if (error) return <p role="alert">{tr("未能读取新手任务进度，请刷新重试。")}</p>;
+  if (!done) return <p role="status">{tr("正在读取新手任务…")}</p>;
 
   const count = mainQuests.filter(id => done.has(id)).length;
   const level = ranks.filter(rank => rank.stars <= count).length;
@@ -75,7 +76,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
     }
     if (id === 'panel' && guide === id) {
       try { await completeQuest('panel'); }
-      catch { setFailure({ id, text: '进度未能保存，请重试。' }); }
+      catch { setFailure({ id, text: tr("进度未能保存，请重试。") }); }
       return;
     }
     try {
@@ -94,7 +95,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
     } catch {
       trackUiEvent('quest_open_failed', { quest_id: id });
       setGuide(undefined);
-      setFailure({ id, text: '请点击浏览器工具栏「扩展程序」中的 TwigDesk 打开侧边栏。' });
+      setFailure({ id, text: tr("请点击浏览器工具栏「扩展程序」中的 TwigDesk 打开侧边栏。") });
     }
   }
 
@@ -106,13 +107,13 @@ export function QuestPanel({ toolbar, searchHidden }: {
       <QuestGarden level={level} bonus={done.has('deepseek')} />
       <div className="quest-summary">
         <div className="quest-rank"><Trophy size={15} /> Lv.{level} · {rank.name}</div>
-        <h2>{all ? '全星通关！' : !nextRank ? '主线通关！' : '养成你的标签树'}</h2>
-        <p>{all ? '你集齐了所有星星，标签树也长大了。' : !nextRank ?
-          '基础任务已完成，继续收集选做任务的星星吧。' : count === 0 ?
-          `完成任务摘星，让小树长大。集齐 ${mainQuests.length} 颗主线星即可通关。` :
-          `再完成 ${nextRank.stars - count} 个主线任务，解锁「${nextRank.name}」。`}</p>
+        <h2>{all ? tr("全星通关！") : !nextRank ? tr("主线通关！") : tr("养成你的标签树")}</h2>
+        <p>{all ? tr("你集齐了所有星星，标签树也长大了。") : !nextRank ?
+          tr("基础任务已完成，继续收集选做任务的星星吧。") : count === 0 ?
+          tr("完成任务摘星，让小树长大。集齐 {0} 颗主线星即可通关。", mainQuests.length) :
+          tr("再完成 {0} 个主线任务，解锁「{1}」。", nextRank.stars - count, nextRank.name)}</p>
         <div className="quest-progress">
-          <div role="progressbar" aria-label="已收集星星" aria-valuenow={done.size}
+          <div role="progressbar" aria-label={tr("已收集星星")} aria-valuenow={done.size}
             aria-valuemin={0} aria-valuemax={quests.length}>
             {quests.map((id, index) => <i key={id} className={index < done.size ? 'earned' : ''}/>)}
           </div>
@@ -123,7 +124,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
     {chapters.map(({ title, tasks, optional }) => {
       const earned = tasks.filter(id => done.has(id)).length;
       return <section className="quest-chapter" key={title}>
-        <h3>{title}{optional && <small>选做 · 不影响主线通关</small>}
+        <h3>{title}{optional && <small>{tr("选做 · 不影响主线通关")}</small>}
           <span>{earned === tasks.length && <Trophy size={14} />} {earned} / {tasks.length}</span>
         </h3>
         <ul>{tasks.map(id => {
@@ -143,13 +144,13 @@ export function QuestPanel({ toolbar, searchHidden }: {
                   progress={current ? progress : undefined} />}
               {failure?.id === id && !complete && <p role="alert">{failure.text}</p>}
             </div>
-            {complete ? <span className="quest-done"><CircleCheck size={16}/>已完成</span> :
+            {complete ? <span className="quest-done"><CircleCheck size={16}/>{tr("已完成")}</span> :
               hidden ?
-                <a className="quest-action" href="#toolbar">恢复「{hidden === 'add' ? '＋' : toolbarButtons[hidden].label}」</a> :
+                <a className="quest-action" href="#toolbar">{tr("恢复「{0}」", hidden === 'add' ? '＋' : toolbarButtons[hidden].label)}</a> :
               current && id !== 'panel' && progress ?
-                <button type="button" className="quest-action quest-stop" onClick={() => { trackUiEvent('quest_stopped', { quest_id: id }); setGuide(undefined); }}>结束引导</button> :
+                <button type="button" className="quest-action quest-stop" onClick={() => { trackUiEvent('quest_stopped', { quest_id: id }); setGuide(undefined); }}>{tr("结束引导")}</button> :
               <button type="button" className="quest-action" data-next={next === id} onClick={() => void start(id)}>
-                {current && id === 'panel' ? <><Check size={14}/>确认位置</> : current ? '重新打开' : action}
+                {current && id === 'panel' ? <><Check size={14}/>{tr("确认位置")}</> : current ? tr("重新打开") : action}
               </button>}
           </li>;
         })}</ul>
@@ -157,7 +158,7 @@ export function QuestPanel({ toolbar, searchHidden }: {
     })}
     <div className="opt-status quest-reward" role="status">{reward && <>
       <Star size={16} fill="#ffce44" stroke="#ffce44" />
-      {all ? '全星通关！' : upgraded ? `升到 Lv.${level} · ${rank.name}！` : questTitles[reward] + '  +1 星'}
+      {all ? tr("全星通关！") : upgraded ? tr("升到 Lv.{0} · {1}！", level, rank.name) : questTitles[reward] + tr("  +1 星")}
     </>}</div>
   </div>;
 }
@@ -165,13 +166,13 @@ export function QuestPanel({ toolbar, searchHidden }: {
 function QuestSteps({ steps, complete, active, progress }: {
   steps: string[]; complete: boolean; active: boolean; progress?: GuideProgress;
 }) {
-  const labels = ['打开侧边栏', ...(progress?.steps ?? steps)];
+  const labels = [tr("打开侧边栏"), ...(progress?.steps ?? steps)];
   const current = complete ? labels.length : !active ? -1 : progress ? progress.index + 1 : 0;
   return <>
-    <ol className="quest-steps" aria-label="操作步骤" aria-live="polite">
+    <ol className="quest-steps" aria-label={tr("操作步骤")} aria-live="polite">
       {labels.map((label, index) =>
         <li key={label} aria-current={index === current ? 'step' : undefined} data-past={index < current}>
-          <span>{index < current ? <Check size={12} strokeWidth={3} aria-label="已完成" /> : index + 1}</span>
+          <span>{index < current ? <Check size={12} strokeWidth={3} aria-label={tr("已完成")} /> : index + 1}</span>
           {label}
         </li>)}
     </ol>
@@ -199,14 +200,14 @@ export function QuestReturn({ id, hasKey }: { id: 'snapshot' | 'deepseek'; hasKe
     const snapshot = id === 'snapshot';
     const target = panel.querySelector<HTMLElement>(snapshot ? '.quest-snapshot-button' :
       hasKey ? '.ai-key-controls .btn-secondary' : '.ai-key-input');
-    if (target) tour.current.show(target, snapshot ? '点「立即快照」' : hasKey ? '点「测试连接」' : '填入你的 API Key',
+    if (target) tour.current.show(target, snapshot ? tr("点「立即快照」") : hasKey ? tr("点「测试连接」") : tr("填入你的 API Key"),
       hasKey ? 2 : 1, snapshot ? 1 : 2);
   }, [id, complete, hasKey]);
   return <div ref={anchor} id={'quest-' + id} className="quest-return">
     <span role="status">
       <Star size={16} fill={done?.has(id) ? '#ffce44' : 'none'} />
-      {error ? '进度读取失败' : done?.has(id) ? '已摘星 +1' : '新手任务'} · {questTitles[id]}
+      {error ? tr("进度读取失败") : done?.has(id) ? tr("已摘星 +1") : tr("新手任务")} · {questTitles[id]}
     </span>
-    <a href="#quests">返回任务</a>
+    <a href="#quests">{tr("返回任务")}</a>
   </div>;
 }

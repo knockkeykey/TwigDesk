@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Broom } from '@phosphor-icons/react';
 import { Check, ChevronRight, ShieldCheck, Trash2, X } from 'lucide-react';
@@ -16,10 +17,10 @@ import { getDomainLabel } from '../../shared/url';
 import { groupCleanupCandidatesForDisplay } from '../../shared/workspaceCleanup';
 
 const CATEGORY_TITLE: Record<CleanupCandidateCategory, string> = {
-  duplicate: '重复标签',
-  ephemeral: '空白与异常页',
-  search: '搜索结果页',
-  stale: '长期未访问',
+  get duplicate() { return tr("重复标签"); },
+  get ephemeral() { return tr("空白与异常页"); },
+  get search() { return tr("搜索结果页"); },
+  get stale() { return tr("长期未访问"); },
 };
 
 const CATEGORY_ORDER: CleanupCandidateCategory[] = ['duplicate', 'ephemeral', 'search', 'stale'];
@@ -27,10 +28,10 @@ const CATEGORY_ORDER: CleanupCandidateCategory[] = ['duplicate', 'ephemeral', 's
 const PROTECT_REASON_ORDER: CleanupProtectReason[] = ['active', 'audible', 'tagged', 'parent'];
 
 const PROTECT_REASON_SHORT: Record<CleanupProtectReason, string> = {
-  active: '当前浏览',
-  audible: '播放声音',
-  tagged: '已打标',
-  parent: '含子标签',
+  get active() { return tr("当前浏览"); },
+  get audible() { return tr("播放声音"); },
+  get tagged() { return tr("已打标"); },
+  get parent() { return tr("含子标签"); },
 };
 
 function formatRowMeta(category: CleanupCandidateCategory, url: string, reason: string): string {
@@ -59,9 +60,9 @@ export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOption
         type: 'PREVIEW_WORKSPACE_CLEANUP', ...target,
       });
       if (res?.ok && res.plan) setPlan(res.plan);
-      else onShowToast(res?.error || '无法预览，请重试');
+      else onShowToast(res?.error || tr("无法预览，请重试"));
     } catch {
-      onShowToast('无法预览，请重试');
+      onShowToast(tr("无法预览，请重试"));
     } finally {
       setBusy(false);
     }
@@ -75,10 +76,10 @@ export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOption
         type: 'EXECUTE_WORKSPACE_CLEANUP', ...target, tabIds,
         expectedUrls: Object.fromEntries(plan.candidates.map(tab => [tab.tabId, tab.url])),
       });
-      if (!res?.ok) onShowToast(res?.error || '清扫未完成，请重试');
-      else onShowToast(res.closedCount ? `已清扫 ${res.closedCount} 个噪音标签` : '没有关闭任何标签');
+      if (!res?.ok) onShowToast(res?.error || tr("清扫未完成，请重试"));
+      else onShowToast(res.closedCount ? tr("已清扫 {0} 个噪音标签", res.closedCount) : tr("没有关闭任何标签"));
     } catch {
-      onShowToast('清扫未完成，请重新预览');
+      onShowToast(tr("清扫未完成，请重新预览"));
     } finally {
       setPlan(null);
       setBusy(false);
@@ -209,15 +210,14 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
         <div className="dialog-title-stack">
           <h2 id="ws-cleanup-title" className="dialog-title-with-icon">
             <Broom size={15} className="dialog-title-icon" aria-hidden="true" />
-            清扫噪音标签
-          </h2>
+            {tr("清扫噪音标签")} </h2>
           <span className="dialog-subtitle">
             {totalCandidates > 0
-              ? `${workspaceName} · 已选 ${selectedCount} / ${totalCandidates}`
+              ? tr("{0} · 已选 {1} / {2}", workspaceName, selectedCount, totalCandidates)
               : workspaceName}
           </span>
         </div>
-        <button className="icon-btn icon-btn-sm" aria-label="关闭" disabled={busy} onClick={onClose}>
+        <button className="icon-btn icon-btn-sm" aria-label={tr("关闭")} disabled={busy} onClick={onClose}>
           <X size={14} />
         </button>
       </div>
@@ -227,13 +227,12 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="success" size={116} />
             <p className="ws-dialog-empty-title">
-              当前工作区很干净
-            </p>
+              {tr("当前工作区很干净")} </p>
           </div>
         ) : (
           <div className="cleanup-sections">
             {grouped.map(({ category, items, rows }) => {
-              const title = category === 'stale' ? `超过 ${plan.staleDays} 天未访问` : CATEGORY_TITLE[category];
+              const title = category === 'stale' ? tr("超过 {0} 天未访问", plan.staleDays) : CATEGORY_TITLE[category];
               const allChecked = items.every((i) => selectedIds.has(i.tabId));
               return (
                 <section key={category} className="cleanup-section">
@@ -248,7 +247,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
                       disabled={busy}
                       onClick={() => toggleCategory(items)}
                     >
-                      {allChecked ? '取消全选' : '全选'}
+                      {allChecked ? tr("取消全选") : tr("全选")}
                     </button>
                   </div>
 
@@ -287,7 +286,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
                               {row.tabIds.length > 1 && (
                                 <span
                                   className="cleanup-row-count"
-                                  title={`将关闭 ${row.tabIds.length} 个标签页`}
+                                  title={tr("将关闭 {0} 个标签页", row.tabIds.length)}
                                 >
                                   ×{row.tabIds.length}
                                 </span>
@@ -312,16 +311,14 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
               className="cleanup-protected-toggle"
               aria-expanded={showProtected}
               disabled={protectedTabs.length === 0}
-              title={protectedSummary || '当前浏览、播放声音、已打标或含子标签'}
+              title={protectedSummary || tr("当前浏览、播放声音、已打标或含子标签")}
               onClick={() => setShowProtected((prev) => !prev)}
             >
               <ShieldCheck size={14} className="cleanup-protected-icon" />
-              <span className="cleanup-protected-title">
-                已跳过 {plan.protectedCount} 个受保护标签
-              </span>
+              <span className="cleanup-protected-title">{tr("已跳过 {0} 个受保护标签", plan.protectedCount)}</span>
               {protectedTabs.length > 0 && (
                 <span className="cleanup-protected-chevron">
-                  <span>{showProtected ? '收起' : '查看'}</span>
+                  <span>{showProtected ? tr("收起") : tr("查看")}</span>
                   <span className="disclosure-chevron" data-open={showProtected ? 'true' : 'false'}>
                     <ChevronRight size={13} />
                   </span>
@@ -368,8 +365,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
           disabled={busy}
           onClick={onClose}
         >
-          取消
-        </button>
+          {tr("取消")} </button>
         {grouped.length > 0 && (
           <button
             type="button"
@@ -378,7 +374,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
             onClick={() => onConfirm([...selectedIds])}
           >
             <Trash2 size={13} />
-            {busy ? '清扫中…' : `关闭所选 (${selectedCount})`}
+            {busy ? tr("清扫中…") : tr("关闭所选 ({0})", selectedCount)}
           </button>
         )}
       </div>

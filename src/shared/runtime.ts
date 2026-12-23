@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { messageAction } from './diagnosticActions';
 import { failureCode, logEvent } from './diagnostics';
 import type { AppState, BroadcastEvent, RuntimeMessage } from './types';
@@ -40,7 +41,7 @@ export async function sendMessage<T = { ok: boolean }>(msg: RuntimeMessage): Pro
   }
   const result = await request(msg);
   if (result?.snapshotBlocked && !msg.skipSafetySnapshot && typeof window !== 'undefined' &&
-      window.confirm(`${result.error}\n\n本次仍然继续？本次操作没有新增恢复点。取消后可先重试快照或导出完整备份。`)) {
+      window.confirm(tr("{0}\n\n本次仍然继续？本次操作没有新增恢复点。取消后可先重试快照或导出完整备份。", result.error))) {
     return await request({ ...msg, skipSafetySnapshot: true }) as T;
   }
   return result as T;
@@ -50,7 +51,7 @@ export async function fetchAppState(): Promise<AppState> {
   const res = await sendMessage<{ ok: boolean; state: AppState }>({ type: 'GET_STATE' });
   if (!res?.ok || !res.state?.settings || !Array.isArray(res.state.workspaces) ||
       !res.state.tabs || typeof res.state.tabs !== 'object' || Array.isArray(res.state.tabs)) {
-    throw new Error('工作区数据尚未就绪');
+    throw new Error(tr("工作区数据尚未就绪"));
   }
   return res.state;
 }

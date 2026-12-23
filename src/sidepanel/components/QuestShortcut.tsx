@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { useEffect, useState } from 'react';
 import { Sprout, Star, Trophy } from 'lucide-react';
 import { completeQuest, questPage, quests, questTitles } from '../../shared/quests';
@@ -64,12 +65,12 @@ export function QuestShortcut({ state }: { state: AppState }) {
   const allDone = done != null && done.size >= quests.length;
   if (!hasError && (!done || (allDone && !reward))) return null;
 
-  const progressLabel = done ? `新手任务（已完成 ${done.size}/${quests.length}）` : '新手任务';
+  const progressLabel = done ? tr("新手任务（已完成 {0}/{1}）", done.size, quests.length) : tr("新手任务");
   const label = hasError
-    ? '任务异常，请刷新'
+    ? tr("任务异常，请刷新")
     : reward
-      ? (allDone ? '全星通关！' : `+1 · ${questTitles[reward]}`)
-      : '新手任务';
+      ? (allDone ? tr("全星通关！") : `+1 · ${questTitles[reward]}`)
+      : tr("新手任务");
 
   return <button type="button" className="sp-footer-btn sp-quests" title={progressLabel} aria-label={progressLabel} aria-live="polite"
     data-reward={reward ? 'true' : undefined}

@@ -1,4 +1,7 @@
+import { LanguageSelect } from '../shared/LanguageSelect';
+import { tr, language, saveLanguage } from '../shared/i18n';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { capturePromoPng } from './promoExport';
 import {
   Download,
@@ -20,16 +23,16 @@ import { DEMO_ICONS } from './demoIcons';
 
 export type PromoCanvasSize = '440x280' | '1280x800' | '1400x560';
 const PROMO_DIMENSIONS = { '440x280': [440, 280], '1280x800': [1280, 800], '1400x560': [1400, 560] } as const;
-const COMPACT_HEADLINES: Record<PromoSceneId, [string, string]> = {
-  'tree-tags': ['标签成树', '工作有序'],
-  'browser-groups': ['分组同步', '一目了然'],
-  'workspace-actions': ['快捷操作', '管理工作区'],
-  widgets: ['常用工具', '触手可及'],
-  'todos-themes': ['工作待办', '尽在掌握'],
-  'quick-drop': ['轻松一拖', '即刻归位'],
-  'ai-organize': ['AI 语义整理', '杂乱秒清晰'],
-  'ai-recall-cleanup': ['AI 记忆找回', '安全清噪音'],
-};
+const compactHeadlines = (): Record<PromoSceneId, [string, string]> => ({
+  'tree-tags': [tr("标签成树"), tr("工作有序")],
+  'browser-groups': [tr("分组同步"), tr("一目了然")],
+  'workspace-actions': [tr("快捷操作"), tr("管理工作区")],
+  widgets: [tr("常用工具"), tr("触手可及")],
+  'todos-themes': [tr("工作待办"), tr("尽在掌握")],
+  'quick-drop': [tr("轻松一拖"), tr("即刻归位")],
+  'ai-organize': [tr("AI 分组"), tr("杂乱秒清晰")],
+  'ai-recall-cleanup': [tr("AI 记忆找回"), tr("安全清噪音")],
+});
 export type PromoBgStyle = 'paper' | 'aurora' | 'slate' | 'mint';
 
 interface DoodleNote {
@@ -66,12 +69,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'tree-tags',
     order: '01',
-    label: '01 树形与标签',
+    get label() { return tr("01 树形与标签"); },
     defaultBg: 'paper',
     notes: [
       {
         id: 'c1_tree',
-        text: '父子页面自动成树',
+        get text() { return tr("父子页面自动成树"); },
         x: 78,
         y: 162,
         width: 356,
@@ -86,8 +89,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c1_divider',
-        text: '分隔线清晰分段',
-        sub: '同一工作区内按阶段或模块清爽隔开',
+        get text() { return tr("分隔线清晰分段"); },
+        get sub() { return tr("同一工作区内按阶段或模块清爽隔开"); },
         x: 78,
         y: 332,
         width: 356,
@@ -102,7 +105,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c1_tags',
-        text: '自动/手动打标签',
+        get text() { return tr("自动/手动打标签"); },
         x: 960,
         y: 164,
         width: 360,
@@ -120,12 +123,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'browser-groups',
     order: '02',
-    label: '02 分组与工作区',
+    get label() { return tr("02 分组与工作区"); },
     defaultBg: 'aurora',
     notes: [
       {
         id: 'c2_chrome',
-        text: '分组同步工作区',
+        get text() { return tr("分组同步工作区"); },
         x: 24,
         y: 86,
         width: 288,
@@ -140,13 +143,13 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c2_smart',
-        text: '一键整理标签页',
+        get text() { return tr("一键整理标签页"); },
         x: 1086,
         y: 358,
         width: 288,
         rotate: -2,
         align: 'left',
-        targetSelector: '#ungrouped-card button[aria-label="智能整理未分组标签"]',
+        targetSelector: '.ungrouped-card .ws-organize',
         targetEdge: 'center',
         fallbackTip: [1028, 396],
         curveSign: 1,
@@ -157,12 +160,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'workspace-actions',
     order: '03',
-    label: '03 工作区快捷操作',
+    get label() { return tr("03 工作区快捷操作"); },
     defaultBg: 'paper',
     notes: [
       {
         id: 'c3_opt',
-        text: '按住 Shift / Alt 关整棵子树',
+        get text() { return tr("按住 Shift / Alt 关整棵子树"); },
         x: 72,
         y: 214,
         width: 364,
@@ -177,13 +180,13 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c3_head',
-        text: '在工作区内新建标签页',
+        get text() { return tr("在工作区内新建标签页"); },
         x: 944,
         y: 66,
         width: 400,
         rotate: 1,
         align: 'left',
-        targetSelector: '#ws-card-ws_dev button[title="在工作区中新建标签页"]',
+        targetSelector: '#ws-card-ws_dev .ws-new-tab',
         targetEdge: 'center',
         fallbackTip: [840, 124],
         curveSign: -1,
@@ -191,8 +194,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c3_row',
-        text: '单行 4 个高频操作',
-        sub: '1. 新建同级标签页\n2. 复制副本\n3. 手动打标签\n4. 关闭标签',
+        get text() { return tr("单行 4 个高频操作"); },
+        get sub() { return tr("1. 新建同级标签页\n2. 复制副本\n3. 手动打标签\n4. 关闭标签"); },
         x: 960,
         y: 196,
         width: 360,
@@ -207,8 +210,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c3_menu',
-        text: '工作区管理',
-        sub: '1. 换色\n2. 重命名\n3. 添加分隔线',
+        get text() { return tr("工作区管理"); },
+        get sub() { return tr("1. 换色\n2. 重命名\n3. 添加分隔线"); },
         x: 960,
         y: 392,
         width: 360,
@@ -226,12 +229,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'widgets',
     order: '04',
-    label: '04 效率小组件',
+    get label() { return tr("04 效率小组件"); },
     defaultBg: 'mint',
     notes: [
       {
         id: 'c4_create',
-        text: '添加工作区 / 小组件',
+        get text() { return tr("添加工作区 / 小组件"); },
         x: 960,
         y: 28,
         width: 360,
@@ -245,7 +248,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c4_grid',
-        text: '高频网站一键直达',
+        get text() { return tr("高频网站一键直达"); },
         x: 78,
         y: 174,
         width: 356,
@@ -260,7 +263,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c4_sedentary',
-        text: '久坐倒计时',
+        get text() { return tr("久坐倒计时"); },
         x: 78,
         y: 382,
         width: 356,
@@ -275,7 +278,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c4_today',
-        text: '提前起身也能一键重计',
+        get text() { return tr("提前起身也能一键重计"); },
         x: 960,
         y: 384,
         width: 360,
@@ -293,12 +296,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'todos-themes',
     order: '05',
-    label: '05 工作区待办与双主题',
+    get label() { return tr("05 工作区待办与双主题"); },
     defaultBg: 'slate',
     notes: [
       {
         id: 'c5_due',
-        text: '工作区专属待办',
+        get text() { return tr("工作区专属待办"); },
         sub: '',
         x: 24,
         y: 354,
@@ -314,7 +317,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c5_quick',
-        text: '快捷倒计时',
+        get text() { return tr("快捷倒计时"); },
         sub: '',
         x: 24,
         y: 472,
@@ -330,8 +333,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c5_local',
-        text: '工作区专属待办月历',
-        sub: '左链接树，右待办月历',
+        get text() { return tr("明暗双主题"); },
+        get sub() { return tr("同一份待办，两种主题"); },
         x: 1086,
         y: 62,
         width: 288,
@@ -348,12 +351,12 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'quick-drop',
     order: '06',
-    label: '06 快速拖入工作区',
+    get label() { return tr("06 快速拖入工作区"); },
     defaultBg: 'paper',
     notes: [
       {
         id: 'c6_drag',
-        text: '拖出原区域，展开快捷栏',
+        get text() { return tr("拖出原区域，展开快捷栏"); },
         x: 34, y: 244, width: 320, rotate: -2, align: 'right',
         targetSelector: '#tab-row-1005', targetEdge: 'left',
         targetOffset: [-4, 0], fallbackTip: [456, 320],
@@ -361,7 +364,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c6_current',
-        text: '当前工作区自动避让',
+        get text() { return tr("当前工作区自动避让"); },
         x: 1050, y: 58, width: 316, rotate: -1, align: 'left',
         targetSelector: '.quick-drop-chip.is-current', targetEdge: 'right',
         targetOffset: [5, 0], fallbackTip: [954, 146],
@@ -369,7 +372,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c6_target',
-        text: '对准目标，松手即归位',
+        get text() { return tr("对准目标，松手即归位"); },
         x: 1050, y: 210, width: 316, rotate: 2, align: 'left',
         targetSelector: '.quick-drop-chip[data-ws-color="purple"]', targetEdge: 'right',
         targetOffset: [5, 0], fallbackTip: [954, 178],
@@ -377,7 +380,7 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c6_more',
-        text: '拖入即可新建工作区',
+        get text() { return tr("拖入即可新建工作区"); },
         x: 1050, y: 380, width: 316, rotate: -2, align: 'left',
         targetSelector: '.quick-drop-chip.is-new', targetEdge: 'right',
         targetOffset: [5, 0], fallbackTip: [954, 290],
@@ -388,13 +391,13 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'ai-organize',
     order: '07',
-    label: '07 AI 语义整理',
+    get label() { return tr("07 AI 语义整理"); },
     defaultBg: 'aurora',
     notes: [
       {
         id: 'c7_preview',
-        text: 'AI 按任务归类',
-        sub: '跨站分组，先预览微调再应用',
+        get text() { return tr("AI 按任务归类"); },
+        get sub() { return tr("跨站分组，先预览微调再应用"); },
         x: 24,
         y: 120,
         width: 292,
@@ -409,8 +412,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c7_move',
-        text: '直达对应工作区',
-        sub: '支持移入已有或新建工作区',
+        get text() { return tr("直达对应工作区"); },
+        get sub() { return tr("支持移入已有或新建工作区"); },
         x: 24,
         y: 344,
         width: 292,
@@ -425,8 +428,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c7_virtual',
-        text: '虚拟父页收纳',
-        sub: '折进折叠节点，AI 自动命名',
+        get text() { return tr("虚拟父页收纳"); },
+        get sub() { return tr("折进折叠节点，AI 自动命名"); },
         x: 1086,
         y: 102,
         width: 288,
@@ -441,8 +444,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c7_titles',
-        text: 'AI 标题精简',
-        sub: '冗长网页标题自动提炼短标题',
+        get text() { return tr("AI 标题精简"); },
+        get sub() { return tr("冗长网页标题自动提炼短标题"); },
         x: 1086,
         y: 378,
         width: 288,
@@ -460,13 +463,13 @@ const PROMO_SCENES: PromoSceneConfig[] = [
   {
     id: 'ai-recall-cleanup',
     order: '08',
-    label: '08 AI 找回清扫',
+    get label() { return tr("08 AI 找回清扫"); },
     defaultBg: 'mint',
     notes: [
       {
         id: 'c8_recall',
-        text: '模糊记忆找回',
-        sub: '搜标签、待办与历史快照',
+        get text() { return tr("按记忆找回"); },
+        get sub() { return tr("搜标签、待办与历史快照"); },
         x: 24,
         y: 122,
         width: 292,
@@ -481,8 +484,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c8_privacy',
-        text: '支持本机 Ollama',
-        sub: 'DeepSeek / OpenAI / 本地模型\n密钥仅存本机，隐私可控',
+        get text() { return tr("支持本机 Ollama"); },
+        get sub() { return tr("DeepSeek / OpenAI / 本地模型\n密钥仅存本机，隐私可控"); },
         x: 24,
         y: 392,
         width: 292,
@@ -497,8 +500,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c8_cleanup',
-        text: '识别临时噪音页',
-        sub: '已完成搜索、重复页一键揪出',
+        get text() { return tr("识别临时噪音页"); },
+        get sub() { return tr("已完成搜索、重复页一键揪出"); },
         x: 1086,
         y: 92,
         width: 288,
@@ -513,8 +516,8 @@ const PROMO_SCENES: PromoSceneConfig[] = [
       },
       {
         id: 'c8_protect',
-        text: '保护页绝不误关',
-        sub: '跳过当前页与已打标标签',
+        get text() { return tr("保护页绝不误关"); },
+        get sub() { return tr("跳过当前页与已打标标签"); },
         x: 1086,
         y: 382,
         width: 288,
@@ -674,11 +677,12 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
         return { ...note, x: note.align === 'right' ? 24 : 930, y: note.y + 120, width: 326 };
       }),
     };
-  }, [sceneId, canvasSize]);
+  }, [sceneId, canvasSize, language]);
 
   const [canvasW, canvasH] = PROMO_DIMENSIONS[canvasSize];
   const exportDimensions = `${canvasW * exportScale}×${canvasH * exportScale}`;
-  const exportSuffix = exportScale === 2 ? '@2x' : '';
+  const exportLanguage = language;
+  const exportSuffix = `-${exportLanguage}` + (exportScale === 2 ? '@2x' : '');
   const compact = canvasSize === '440x280';
 
   const handleSelectScene = (id: PromoSceneId) => {
@@ -701,7 +705,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     updateScale();
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
-  }, [canvasW, canvasH, chromeHidden]);
+  }, [canvasW, canvasH, chromeHidden, language]);
 
   const primaryState = useMemo(() => {
     const state = createDemoState(sceneId, panelTheme);
@@ -712,25 +716,25 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     state.tabs = Object.fromEntries(Object.entries(state.tabs).filter(([, tab]) => tab.workspaceId === workspace.id));
     state.tabs[1006] = {
       ...state.tabs[1005], tabId: 1006, order: 5,
-      title: 'v2.0 发布计划 · Notion', url: 'https://www.notion.so/twigdesk-release',
-      favIconUrl: DEMO_ICONS.notion, autoTag: { label: '计划', tone: 'soft' },
+      title: tr("v2.0 发布计划 · Notion"), url: 'https://www.notion.so/twigdesk-release',
+      favIconUrl: DEMO_ICONS.notion, autoTag: { label: tr("计划"), tone: 'soft' },
     };
     state.tabs[1007] = {
       ...state.tabs[1006], tabId: 1007, parentTabId: 1006, order: 6,
-      title: '上线验收清单 · GitHub', url: 'https://github.com/knockkeykey/TwigDesk/issues/152',
-      favIconUrl: DEMO_ICONS.github, autoTag: { label: '清单', tone: 'medium' },
+      title: tr("上线验收清单 · GitHub"), url: 'https://github.com/knockkeykey/TwigDesk/issues/152',
+      favIconUrl: DEMO_ICONS.github, autoTag: { label: tr("清单"), tone: 'medium' },
     };
     state.tabs[1008] = {
       ...state.tabs[1005], tabId: 1008, order: 7,
-      title: '性能优化指南 · MDN', url: 'https://developer.mozilla.org/zh-CN/docs/Web/Performance',
-      favIconUrl: DEMO_ICONS.mdn, autoTag: { label: '文档', tone: 'subtle' },
+      title: tr("性能优化指南 · MDN"), url: 'https://developer.mozilla.org/zh-CN/docs/Web/Performance',
+      favIconUrl: DEMO_ICONS.mdn, autoTag: { label: tr("文档"), tone: 'subtle' },
     };
     workspace.rootOrder.splice(1, 0, { kind: 'tab', tabId: 1006 });
     workspace.rootOrder.push({ kind: 'tab', tabId: 1008 });
     return state;
-  }, [sceneId, panelTheme, compact]);
-  const todosLightState = useMemo(() => createDemoState('todos-themes', 'light'), []);
-  const todosDarkState = useMemo(() => createDemoState('todos-themes', 'dark'), []);
+  }, [sceneId, panelTheme, compact, language]);
+  const todosLightState = useMemo(() => createDemoState('todos-themes', 'light'), [language]);
+  const todosDarkState = useMemo(() => createDemoState('todos-themes', 'dark'), [language]);
   const isDarkBg = bgStyle === 'slate';
 
   // Auto-measure target DOM elements inside the canvas so arrows point with pixel precision
@@ -798,7 +802,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
         {
           id: 'b_blue',
           color: '#007aff',
-          label: '= 同一个分组',
+          label: tr("= 同一个分组"),
           fromSel: '.mock-tab-group.is-blue .mock-group-pill',
           toSel: '#ws-card-ws_dev .ws-header',
         },
@@ -815,7 +819,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
         const tEl = canvasEl.querySelector(p.toSel) as HTMLElement | null;
         if (!fEl || !tEl) continue;
         const fr = fEl.getBoundingClientRect();
-        const tr = tEl.getBoundingClientRect();
+        const targetRect = tEl.getBoundingClientRect();
         bridges.push({
           id: p.id,
           color: p.color,
@@ -825,8 +829,8 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
             Math.round((fr.bottom - cRect.top) / scaleY + 4),
           ],
           to: [
-            Math.round((tr.left - cRect.left) / scaleX - 6),
-            Math.round((tr.top + tr.height / 2 - cRect.top) / scaleY),
+            Math.round((targetRect.left - cRect.left) / scaleX - 6),
+            Math.round((targetRect.top + targetRect.height / 2 - cRect.top) / scaleY),
           ],
         });
       }
@@ -834,21 +838,38 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     } else {
       setSyncBridges([]);
     }
-  }, [scene, canvasW, canvasH]);
+  }, [scene, canvasW, canvasH, language]);
   // Batch export handlers outlive a scene render; always measure the current scene.
   const measureAnchorsRef = useRef(measureAnchors);
   measureAnchorsRef.current = measureAnchors;
 
   useLayoutEffect(() => {
+    // The embedded sidebar can finish mounting after the first layout, especially
+    // when a language switch also loads a new font. Recheck once its targets exist.
+    const canvas = canvasRef.current;
+    let active = true;
+    const observer = new MutationObserver(() => {
+      if (!scene.notes.every(note => canvas?.querySelector(note.targetSelector))) return;
+      observer.disconnect();
+      measureAnchors();
+    });
+    if (canvas && !compact && scene.notes.some(note => !canvas.querySelector(note.targetSelector))) {
+      observer.observe(canvas, { childList: true, subtree: true });
+    }
+    void document.fonts.ready.then(() => {
+      if (active) measureAnchors();
+    });
     const raf = window.requestAnimationFrame(() => measureAnchors());
     const t1 = window.setTimeout(measureAnchors, 80);
     const t2 = window.setTimeout(measureAnchors, 220);
     return () => {
+      active = false;
+      observer.disconnect();
       window.cancelAnimationFrame(raf);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [measureAnchors, previewScale, panelTheme, sceneId, canvasSize]);
+  }, [measureAnchors, previewScale, panelTheme, scene, compact]);
 
   // Drag handler for note block
   const startDragNote = (e: React.PointerEvent, note: DoodleNote) => {
@@ -907,9 +928,11 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
   const captureCurrentCanvas = async (filename: string) => {
     if (!canvasRef.current) return;
     await document.fonts.ready;
-    measureAnchorsRef.current();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Background tabs suspend animation frames. Commit measured arrows before cloning the DOM.
+    flushSync(() => measureAnchorsRef.current());
+    if (language !== exportLanguage) throw new Error('Language changed during export');
     const dataUrl = await capturePromoPng(canvasRef.current, canvasW, canvasH, exportScale);
+    if (language !== exportLanguage) throw new Error('Language changed during export');
     const a = document.createElement('a');
     a.download = filename;
     a.href = dataUrl;
@@ -919,17 +942,17 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
   const handleExportPng = async () => {
     if (!canvasRef.current || exporting) return;
     setExporting(true);
-    setStatusMsg('正在生成高清 PNG…');
+    setStatusMsg(tr("正在生成高清 PNG…"));
     await new Promise((r) => window.setTimeout(r, 40));
     try {
       await captureCurrentCanvas(
         `twigdesk-${scene.order}-${scene.id}-${canvasW}x${canvasH}${exportSuffix}.png`
       );
-      setStatusMsg(`已导出 ${exportDimensions} PNG`);
+      setStatusMsg(tr("已导出 {0} PNG", exportDimensions));
       window.setTimeout(() => setStatusMsg(''), 2800);
     } catch (err) {
       console.error('Export PNG failed:', err);
-      setStatusMsg('导出失败，可切换纯净模式使用系统截图');
+      setStatusMsg(tr("导出失败，可切换纯净模式使用系统截图"));
       window.setTimeout(() => setStatusMsg(''), 3500);
     } finally {
       setExporting(false);
@@ -944,7 +967,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     try {
       for (let i = 0; i < PROMO_SCENES.length; i++) {
         const item = PROMO_SCENES[i];
-        setStatusMsg(`正在导出第 ${i + 1}/${PROMO_SCENES.length} 张（${item.label}）…`);
+        setStatusMsg(tr("正在导出第 {0}/{1} 张（{2}）…", i + 1, PROMO_SCENES.length, item.label));
         setSceneId(item.id);
         setBgStyle(item.defaultBg);
         await new Promise((r) => window.setTimeout(r, 320));
@@ -955,13 +978,13 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
       }
       setSceneId(prevScene);
       setBgStyle(prevBg);
-      setStatusMsg(`全部 ${PROMO_SCENES.length} 张 ${exportDimensions} PNG 导出完成`);
+      setStatusMsg(tr("全部 {0} 张 {1} PNG 导出完成", PROMO_SCENES.length, exportDimensions));
       window.setTimeout(() => setStatusMsg(''), 3200);
     } catch (err) {
       console.error('Batch export failed:', err);
       setSceneId(prevScene);
       setBgStyle(prevBg);
-      setStatusMsg('批量导出中断，请重试单张导出');
+      setStatusMsg(tr("批量导出中断，请重试单张导出"));
       window.setTimeout(() => setStatusMsg(''), 3500);
     } finally {
       setExporting(false);
@@ -979,13 +1002,22 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
     <div className="promo-studio">
       {!chromeHidden && (
         <div className="promo-toolbar">
+          <label className="promo-toolbar-group">
+            <span className="promo-tb-label">{tr("界面语言")}</span>
+            <LanguageSelect className="promo-language" disabled={exporting}
+              onChange={event => {
+                setStatusMsg('');
+                void saveLanguage(event.target.value).catch(() => setStatusMsg(tr("语言设置保存失败，请重试")));
+              }} />
+          </label>
           <div className="promo-toolbar-group">
-            <span className="promo-tb-label">{PROMO_SCENES.length} 张套图</span>
+            <span className="promo-tb-label">{tr("{0} 张套图", PROMO_SCENES.length)}</span>
             <div className="promo-seg">
               {PROMO_SCENES.map((s) => (
                 <button
                   key={s.id}
                   type="button"
+                  disabled={exporting}
                   className={`promo-seg-btn ${sceneId === s.id ? 'active' : ''}`}
                   onClick={() => handleSelectScene(s.id)}
                 >
@@ -996,7 +1028,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
           </div>
 
           <div className="promo-toolbar-group">
-            <span className="promo-tb-label">尺寸</span>
+            <span className="promo-tb-label">{tr("尺寸")}</span>
             <div className="promo-seg">
               {(Object.keys(PROMO_DIMENSIONS) as PromoCanvasSize[]).map((size) => (
                 <button key={size} type="button" className={`promo-seg-btn ${canvasSize === size ? 'active' : ''}`}
@@ -1008,14 +1040,14 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
           </div>
 
           <div className="promo-toolbar-group">
-            <span className="promo-tb-label">清晰度</span>
-            <div className="promo-seg" role="group" aria-label="导出清晰度">
+            <span className="promo-tb-label">{tr("清晰度")}</span>
+            <div className="promo-seg" role="group" aria-label={tr("导出清晰度")}>
               {([1, 2] as const).map((scale) => (
                 <button key={scale} type="button"
                   className={`promo-seg-btn ${exportScale === scale ? 'active' : ''}`}
                   aria-label={`${scale}x`}
                   aria-pressed={exportScale === scale}
-                  title={`导出 ${canvasW * scale}×${canvasH * scale} PNG`}
+                  title={tr("导出 {0}×{1} PNG", canvasW * scale, canvasH * scale)}
                   disabled={exporting} onClick={() => setExportScale(scale)}>
                   {scale}x
                 </button>
@@ -1024,14 +1056,14 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
           </div>
 
           <div className="promo-toolbar-group">
-            <span className="promo-tb-label">底色</span>
+            <span className="promo-tb-label">{tr("底色")}</span>
             <div className="promo-bg-dots">
               {(
                 [
-                  { id: 'paper', label: '暖白手账纸', swatch: '#faf8f4' },
-                  { id: 'aurora', label: '柔光蓝紫', swatch: 'linear-gradient(135deg,#eef4ff,#f3ecff)' },
-                  { id: 'mint', label: '清新薄荷', swatch: 'linear-gradient(135deg,#ecfdf5,#eff6ff)' },
-                  { id: 'slate', label: '暗夜深灰', swatch: '#14151a' },
+                  { id: 'paper', label: tr("暖白手账纸"), swatch: '#faf8f4' },
+                  { id: 'aurora', label: tr("柔光蓝紫"), swatch: 'linear-gradient(135deg,#eef4ff,#f3ecff)' },
+                  { id: 'mint', label: tr("清新薄荷"), swatch: 'linear-gradient(135deg,#ecfdf5,#eff6ff)' },
+                  { id: 'slate', label: tr("暗夜深灰"), swatch: '#14151a' },
                 ] as Array<{ id: PromoBgStyle; label: string; swatch: string }>
               ).map((bg) => (
                 <button
@@ -1048,21 +1080,21 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
 
           {sceneId !== 'todos-themes' && (
             <div className="promo-toolbar-group">
-              <span className="promo-tb-label">面板</span>
+              <span className="promo-tb-label">{tr("面板")}</span>
               <div className="promo-seg">
                 <button
                   type="button"
                   className={`promo-seg-btn ${panelTheme === 'light' ? 'active' : ''}`}
                   onClick={() => setPanelTheme('light')}
                 >
-                  浅色
+                  {tr("浅色")}
                 </button>
                 <button
                   type="button"
                   className={`promo-seg-btn ${panelTheme === 'dark' ? 'active' : ''}`}
                   onClick={() => setPanelTheme('dark')}
                 >
-                  深色
+                  {tr("深色")}
                 </button>
               </div>
             </div>
@@ -1073,16 +1105,16 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
               type="button"
               className={`demo-pill-btn ${showDoodles ? 'is-on' : ''}`}
               onClick={() => setShowDoodles((v) => !v)}
-              title="显示/隐藏手写批注与涂鸦箭头"
+              title={tr("显示/隐藏手写批注与涂鸦箭头")}
             >
               <PenTool size={13} />
-              <span>手写涂鸦</span>
+              <span>{tr("手写涂鸦")}</span>
             </button>
             <button
               type="button"
               className="demo-pill-btn"
               onClick={resetAllEdits}
-              title="重置所有文字、位置与箭头落点"
+              title={tr("重置所有文字、位置与箭头落点")}
             >
               <RotateCcw size={13} />
             </button>
@@ -1090,7 +1122,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
               type="button"
               className="demo-pill-btn"
               onClick={onToggleChromeHidden}
-              title="隐藏工具栏全屏预览"
+              title={tr("隐藏工具栏全屏预览")}
             >
               <Maximize2 size={13} />
             </button>
@@ -1105,17 +1137,17 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
               onClick={handleExportPng}
             >
               <Download size={14} />
-              <span>导出当前</span>
+              <span>{tr("导出当前")}</span>
             </button>
             <button
               type="button"
               className="promo-export-all-btn"
               disabled={exporting}
               onClick={handleExportAll}
-              title={`依次自动导出全部 ${PROMO_SCENES.length} 张宣传图 PNG`}
+              title={tr("依次自动导出全部 {0} 张宣传图 PNG", PROMO_SCENES.length)}
             >
               <Layers size={14} />
-              <span>一键导出 {PROMO_SCENES.length} 张</span>
+              <span>{tr("一键导出 {0} 张", PROMO_SCENES.length)}</span>
             </button>
           </div>
         </div>
@@ -1128,7 +1160,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
           onClick={onToggleChromeHidden}
         >
           <Minimize2 size={14} />
-          <span>退出纯净预览</span>
+          <span>{tr("退出纯净预览")}</span>
         </button>
       )}
 
@@ -1156,8 +1188,8 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
             {compact && (
               <div className="promo-compact-copy">
                 <div className="promo-compact-brand"><img src="/icons/icon-48.png" alt="" />TwigDesk</div>
-                <h1>{COMPACT_HEADLINES[sceneId].map((line) => <span key={line}>{line}</span>)}</h1>
-                <p>浏览器工作区助手</p>
+                <h1>{compactHeadlines()[sceneId].map((line) => <span key={line}>{line}</span>)}</h1>
+                <p>{tr("浏览器工作区助手")}</p>
                 <span className="promo-compact-feature">{scene.label.slice(3)}</span>
               </div>
             )}
@@ -1172,7 +1204,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot g" />
                   </div>
                   <div className="mock-tab-group is-blue">
-                    <span className="mock-group-pill">产品研发 · v2.0</span>
+                    <span className="mock-group-pill">{tr("产品研发 · v2.0")}</span>
                     <span className="mock-tab is-active">
                       <img src={DEMO_ICONS.github} alt="" />
                       <span>PR #148</span>
@@ -1183,10 +1215,10 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     </span>
                   </div>
                   <div className="mock-tab-group is-purple">
-                    <span className="mock-group-pill">AI 与技术调研</span>
+                    <span className="mock-group-pill">{tr("AI 与技术调研")}</span>
                   </div>
                   <div className="mock-tab-group is-teal">
-                    <span className="mock-group-pill">灵感与阅读</span>
+                    <span className="mock-group-pill">{tr("灵感与阅读")}</span>
                   </div>
                   <span className="mock-tab">
                     <img src={DEMO_ICONS.huggingface} alt="" />
@@ -1230,15 +1262,14 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TwigDesk · 浅色</span>
+                    <span className="promo-device-title">{tr("TwigDesk · 浅色")}</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp embedded demoMode staticState={todosLightState} />
                   </div>
                   {/* Show the countdown presets normally opened in a body-level portal. */}
                   <div className="todo-quick-times promo-countdown">
-                    倒计时
-                    {['10分钟后', '半小时后', '自定义'].map(label =>
+                    {tr("倒计时")} {[tr("10分钟后"), tr("半小时后"), tr("自定义")].map(label =>
                       <button type="button" key={label} className="time-chip" tabIndex={-1}>{label}</button>)}
                   </div>
                 </div>
@@ -1248,7 +1279,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TwigDesk · 深色</span>
+                    <span className="promo-device-title">{tr("TwigDesk · 深色")}</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp embedded demoMode staticState={todosDarkState} />
@@ -1272,7 +1303,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                     <span className="dot r" />
                     <span className="dot y" />
                     <span className="dot g" />
-                    <span className="promo-device-title">TwigDesk 侧边栏</span>
+                    <span className="promo-device-title">{tr("TwigDesk 侧边栏")}</span>
                   </div>
                   <div className="promo-device-body">
                     <SidePanelApp
@@ -1292,10 +1323,10 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
             )}
 
             {scene.id === 'quick-drop' && (
-              <div className="promo-drag-preview" aria-label="拖动中的标签页示意">
+              <div className="promo-drag-preview" aria-label={tr("拖动中的标签页示意")}>
                 <GripHorizontal size={14} />
                 <img src={DEMO_ICONS.figma} alt="" />
-                <span>TwigDesk 2.0 组件设计规范</span>
+                <span>{tr("TwigDesk 2.0 组件设计规范")}</span>
                 <MousePointer2 className="promo-drag-cursor" size={30} fill="currentColor" />
               </div>
             )}
@@ -1450,7 +1481,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                             className="doodle-tip-handle"
                             onPointerDown={(e) => startDragTip(e, note, tip)}
                           >
-                            <title>拖动箭头尖端自由调整指向</title>
+                            <title>{tr("拖动箭头尖端自由调整指向")}</title>
                           </circle>
                         )}
                       </g>
@@ -1461,13 +1492,14 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                 {scene.notes.map((note) => {
                   const palette = ACCENT_COLORS[note.accent ?? 'orange'];
                   const color = isDarkBg ? palette.dark : palette.light;
-                  const ov = noteOverrides[note.id];
+                  const copyKey = language + '/' + note.id;
+                  const ov = noteOverrides[copyKey];
                   const pos = posOverrides[note.id] ?? { x: note.x, y: note.y };
                   const text = ov?.text ?? note.text;
                   const sub = ov?.sub ?? note.sub;
                   return (
                     <div
-                      key={note.id}
+                      key={copyKey}
                       data-promo-note={note.id}
                       className={`doodle-note align-${note.align}`}
                       style={{
@@ -1482,7 +1514,7 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                         <button
                           type="button"
                           className="doodle-drag-handle"
-                          title="拖动移动手写标注位置"
+                          title={tr("拖动移动手写标注位置")}
                           onPointerDown={(e) => startDragNote(e, note)}
                         >
                           <GripHorizontal size={13} />
@@ -1492,15 +1524,10 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                         className="doodle-note-title"
                         contentEditable
                         suppressContentEditableWarning
-                        onBlur={(e) =>
-                          setNoteOverrides((prev) => ({
-                            ...prev,
-                            [note.id]: {
-                              ...prev[note.id],
-                              text: e.currentTarget.textContent ?? note.text,
-                            },
-                          }))
-                        }
+                        onBlur={event => {
+                          const value = event.currentTarget.textContent ?? note.text;
+                          setNoteOverrides(prev => ({ ...prev, [copyKey]: { ...prev[copyKey], text: value } }));
+                        }}
                       >
                         {renderPromoText(text)}
                       </div>
@@ -1509,15 +1536,10 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
                           className="doodle-note-sub"
                           contentEditable
                           suppressContentEditableWarning
-                          onBlur={(e) =>
-                            setNoteOverrides((prev) => ({
-                              ...prev,
-                              [note.id]: {
-                                ...prev[note.id],
-                                sub: e.currentTarget.textContent ?? note.sub,
-                              },
-                            }))
-                          }
+                          onBlur={event => {
+                            const value = event.currentTarget.textContent ?? note.sub;
+                            setNoteOverrides(prev => ({ ...prev, [copyKey]: { ...prev[copyKey], sub: value } }));
+                          }}
                         >
                           {renderPromoText(sub)}
                         </div>
@@ -1534,11 +1556,11 @@ export const PromoStudio: React.FC<PromoStudioProps> = ({
       {!chromeHidden && (
         <div className="promo-footer-hint">
           <span>
-            自动 DOM 精准锚定 · 悬停手写文字可拖顶部把手挪位，拖动箭头尖端圆点可任意调整指向（导出 PNG 自动隐藏手柄）
+            {tr("自动 DOM 精准锚定 · 悬停手写文字可拖顶部把手挪位，拖动箭头尖端圆点可任意调整指向（导出 PNG 自动隐藏手柄）")}
           </span>
           <span className="promo-footer-toggle" onClick={() => setShowDoodles((v) => !v)}>
             {showDoodles ? <Eye size={12} /> : <EyeOff size={12} />}
-            <span>{showDoodles ? '手写涂鸦已开启' : '手写涂鸦已隐藏'}</span>
+            <span>{showDoodles ? tr("手写涂鸦已开启") : tr("手写涂鸦已隐藏")}</span>
           </span>
         </div>
       )}

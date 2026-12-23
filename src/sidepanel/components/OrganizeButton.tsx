@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { AiMenu } from './AiPlanning';
 import React, { useState } from 'react';
 import { Broom } from '@phosphor-icons/react';
@@ -28,9 +29,9 @@ export function OrganizeButton(props: OrganizeButtonProps) {
     <>
       <button
         ref={trigger}
-        className={`icon-btn icon-btn-sm ${open ? 'is-active' : ''}`}
-        title="整理与清扫标签页"
-        aria-label={!loose ? '整理工作区' : '智能整理未分组标签'}
+        className={`icon-btn icon-btn-sm ws-organize ${open ? 'is-active' : ''}`}
+        title={tr("整理与清扫标签页")}
+        aria-label={!loose ? tr("整理工作区") : tr("智能整理未分组标签")}
         aria-expanded={open}
         onClick={() => {
           if (!open) onOpen?.();
@@ -76,16 +77,16 @@ function OrganizeMenu({ target, reopen, onSmart, onAi, onCombined, onCleanup, cl
 
   const helpText: Record<HelpKey, string> = {
     organize: aiActive
-      ? '默认在当前工作区内分类。先预览，再选择是否移入已有或新建工作区。'
-      : '本机整理按规则、标签和网站在当前工作区内分类，保留手动命名的分隔线。',
-    cleanup: cleanupUseAi ? 'AI 会列出建议关闭的页面和理由，确认后只关闭勾选的页面。'
-      : '查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。',
+      ? tr("默认在当前工作区内分类。先预览，再选择是否移入已有或新建工作区。")
+      : tr("本机整理按规则、标签和网站在当前工作区内分类，保留手动命名的分隔线。"),
+    cleanup: cleanupUseAi ? tr("AI 会列出建议关闭的页面和理由，确认后只关闭勾选的页面。")
+      : tr("查找重复页、空白或异常页、搜索结果和长期未访问的页面。先预览，确认后只关闭选中的标签页。"),
   };
 
   const aiSwitch = (cleanup: boolean) => {
     const enabled = cleanup ? cleanupUseAi : aiActive;
     return <button type="button" role="switch" aria-checked={!!enabled}
-      aria-label={cleanup ? '清扫是否使用 AI' : '是否使用 AI'}
+      aria-label={cleanup ? tr("清扫是否使用 AI") : tr("是否使用 AI")}
       className={`ws-ai-toggle ${enabled ? 'is-on' : ''}`}
       onClick={() => target && toggle(cleanup ? 'cleanupUseAi' : 'organizeUseAi', target, reopen)}>
       <span className="ws-ai-toggle-label">AI</span><span className="ws-toggle-track" aria-hidden="true" />
@@ -99,7 +100,7 @@ function OrganizeMenu({ target, reopen, onSmart, onAi, onCombined, onCleanup, cl
     <button
       type="button"
       className={`icon-btn ${activeKey === key ? 'is-active' : ''}`}
-      aria-label={`${label}说明`}
+      aria-label={tr("{0}说明", label)}
       aria-expanded={activeKey === key}
       onMouseEnter={() => setHovered(key)}
       onMouseLeave={() => setHovered(null)}
@@ -122,26 +123,26 @@ function OrganizeMenu({ target, reopen, onSmart, onAi, onCombined, onCleanup, cl
             onClick={handleOrganize}
           >
             <OrganizeIcon size={13} className={aiActive ? 'ws-organize-ai-icon' : undefined} />
-            <span>整理</span>
+            <span>{tr("整理")}</span>
           </button>
           {aiSwitch(false)}
         </div>
-        {renderHelpBtn('organize', '整理')}
+        {renderHelpBtn('organize', tr("整理"))}
       </div>
       <div className="ws-organize-row">
         <div className="ws-organize-item">
           <button type="button" className="popover-item" onClick={onCleanup} disabled={cleanupDisabled}>
             <Broom size={14} className={cleanupUseAi ? "ws-organize-ai-icon" : "ws-cleanup-icon"} />
-            <span>清扫</span>
+            <span>{tr("清扫")}</span>
           </button>
           {aiSwitch(true)}
         </div>
-        {renderHelpBtn('cleanup', '清扫')}
+        {renderHelpBtn('cleanup', tr("清扫"))}
       </div>
       <div className="combined-entry">
         <button type="button" className="popover-item" disabled={cleanupDisabled} onClick={onCombined}>
           <Zap size={13} className="ws-organize-ai-icon" />
-          <span>清扫并整理</span>
+          <span>{tr("清扫并整理")}</span>
         </button>
       </div>
       {activeKey && <div className="ws-organize-help" role="status">{helpText[activeKey]}</div>}

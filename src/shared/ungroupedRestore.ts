@@ -4,6 +4,21 @@ import type { AppState, TabNode, UngroupedRecoveryTab } from './types';
 const urlOf = (tab: chrome.tabs.Tab) => tab.url || tab.pendingUrl || '';
 const ungrouped = (tab: chrome.tabs.Tab) => tab.groupId === undefined || tab.groupId === -1;
 
+export function isExternalWebLink(tab: chrome.tabs.Tab): boolean {
+  return Boolean(tab.active && /^https?:\/\//i.test(tab.pendingUrl || tab.url || ''));
+}
+
+// A closed window's manual recovery record is not evidence that a new
+// foreground link in an existing window is a restored tab. Apply the same
+// rule during worker initialization, before onCreated can place the link.
+export function matchesRecoveryUrl(
+  saved: UngroupedRecoveryTab, tab: chrome.tabs.Tab, state: AppState, sameBrowserSession: boolean,
+): boolean {
+  if (saved.url !== urlOf(tab)) return false;
+  if (!sameBrowserSession || saved.restoreOnStartup !== false || !isExternalWebLink(tab)) return true;
+  return !Object.values(state.tabs).some(other => !other.virtual && other.windowId === tab.windowId && other.tabId !== tab.id);
+}
+
 export function isPlaceholderUrl(url: string): boolean {
   return !url || url === 'about:blank' || /^(chrome|edge):\/\/(newtab|new-tab-page)(?:[/?#]|$)/.test(url);
 }
@@ -114,7 +129,12 @@ export function restoreUngroupedTabs(
     let score = 0;
     for (const tab of nativeUngrouped.filter(tab => tab.windowId === newId)) {
       const url = urlOf(tab), count = counts.get(url) ?? 0;
-      if (count) { score++; counts.set(url, count - 1); }
+      if (!count) continue;
+      // Do not let a rejected foreground link rebind the entire saved window.
+      if (sameBrowserSession && isExternalWebLink(tab) &&
+        !members.some(saved => matchesRecoveryUrl(saved, tab, state, sameBrowserSession))) continue;
+      score++;
+      counts.set(url, count - 1);
     }
     return score;
   };
@@ -145,7 +165,7 @@ export function restoreUngroupedTabs(
   for (const previous of [...saved].sort((a, b) => a.order - b.order || a.tabId - b.tabId)) {
     if (matches.has(previous.tabId) || (sameBrowserSession && !pendingById.has(previous.tabId))) continue;
     const match = nativeUngrouped.filter(tab => !claimed.has(tab.id!) &&
-      tab.windowId === windowMap.get(previous.windowId) && previous.url && urlOf(tab) === previous.url)
+      tab.windowId === windowMap.get(previous.windowId) && previous.url && matchesRecoveryUrl(previous, tab, state, sameBrowserSession))
       .sort((a, b) => a.index - b.index || a.id! - b.id!)[0];
     if (match) { matches.set(previous.tabId, match); claimed.add(match.id!); }
   }

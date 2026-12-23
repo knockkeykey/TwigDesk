@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { aiRoots, destinations, parseCleanup, parseSections, type AiLayout } from '../shared/aiPlan';
 import { mergeSections, planBatches, type CombinedChoice, type CombinedPlan } from '../shared/combinedPlan';
 import { defaultWorkspace } from '../shared/defaultWorkspace';
@@ -9,6 +10,8 @@ import type { AppState, RuntimeMessage, TabNode } from '../shared/types';
 import { aiMode, authorize, redact } from './aiContext';
 import { buildPlanInput, cleanupPool, planPrompts } from './aiPreview';
 import type { traceAction } from './operationLog';
+
+export class StalePreviewError extends Error {}
 
 type Preview = Extract<RuntimeMessage, { type: 'PREVIEW_COMBINED' }>;
 type Trace = ReturnType<typeof traceAction>;
@@ -69,7 +72,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
   const { settings } = state;
   const ws = state.workspaces.find(w => w.id === msg.workspaceId);
   const windowId = msg.workspaceId === null ? msg.windowId : ws?.windowId;
-  if (windowId == null) throw new Error('未找到工作区');
+  if (windowId == null) throw new Error(tr("未找到工作区"));
   const moving = !!msg.moveToWorkspaces;
   const targets = moving ? destinations(state, windowId, msg.workspaceId) : [];
   const live = new Map((await chrome.tabs.query({ windowId })).map(t => [t.id,t]));
@@ -89,7 +92,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
     void chrome.runtime.sendMessage({ type: 'COMBINED_PROGRESS', requestId: msg.requestId, phase,
       total: tabs.length, protectedCount, duplicates: plan.candidates.filter(c => c.category === 'duplicate').length }).catch(() => {});
   };
-  progress('正在核对页面和保护规则…');
+  progress(tr("正在核对页面和保护规则…"));
   const roots = aiRoots(state, tabs, moving && !ws ? undefined : layout)
     .filter(r => [r.node,...r.descendants].every(valid));
   const candidates = new Map(plan.candidates.map(c => [c.tabId,c]));
@@ -99,7 +102,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
     plan.candidates.map(c => [c.tabId,c.category,c.keptTabId]), targets.map(w => [w.id,w.name,w.updatedAt])]);
   const recent = await recentPlans();
   const previous = recent.find(t => t.key === key && t.plan.planId === msg.fallbackId)?.plan;
-  if (msg.fallbackId && !previous) throw new Error('工作区或分析结果已变化，请重新分析');
+  if (msg.fallbackId && !previous) throw new StalePreviewError(tr("工作区或分析结果已变化，请重新分析"));
   const local = msg.local || !!msg.fallbackId;
   const aiCleanup = !!settings.cleanupUseAi && !local;
   const aiOrganize = !!settings.organizeUseAi && !local;
@@ -117,7 +120,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
       const exact = c.category === 'duplicate' && c.keptTabId != null &&
         state.tabs[c.keptTabId]?.url === tab.url && valid(state.tabs[c.keptTabId]);
       choices.push({ tabId: tab.tabId, action: 'close', category: c.category, checked: !!exact,
-        keptTabId: c.keptTabId, reason: c.category === 'duplicate' ? (exact ? '网址完全一致 · ' : '网址相近 · ') + c.reason : c.reason });
+        keptTabId: c.keptTabId, reason: c.category === 'duplicate' ? (exact ? tr("网址完全一致 · ") : tr("网址相近 · ")) + c.reason : c.reason });
     }
   }
   const result: CombinedPlan = {
@@ -143,11 +146,11 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
     const hit = recent.find(t => t.key === key && t.plan.aiCleanup === aiCleanup && t.plan.aiOrganize === aiOrganize &&
       !t.plan.cleanupError && !t.plan.organizeError);
     if (hit && !msg.refresh) return { ok: true, ...hit.plan, cachedAt: hit.time };
-    progress('正在读取页面信息…');
+    progress(tr("正在读取页面信息…"));
     const { payload, items, original } = await buildPlanInput(state, sources, aiOrganize ? targets : [], card, layout,
       available, aiCleanup ? candidates : new Map(), trace, signal);
     if (settings !== state.settings || sources.some(s => state.tabs[s.node.tabId]?.url !== s.node.url))
-      throw new Error('页面或设置已变化，请重新分析');
+      throw new StalePreviewError(tr("页面或设置已变化，请重新分析"));
     const batches = planBatches(items.map(item => ({ ...item,
       organize: aiOrganize && rootIds.has(original(item.tabId)), cleanup: cleanIds.has(original(item.tabId)) })));
     if (batches.length > 1 && msg.batchCount !== batches.length) return { ok: false, batchCount: batches.length };
@@ -158,10 +161,10 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
         (moving ? '优先按 destinations 匹配已有工作区，填写 destination 的 id，否则新建。' : '只在原地分组。') : '') +
       (aiCleanup && aiOrganize ? '合并为同一个 JSON 对象，必须同时包含 sections 和 suggestions 数组。' : '');
     for (const [index,batch] of batches.entries()) {
-      progress(batches.length > 1 ? '正在分析第 ' + (index + 1) + ' / ' + batches.length + ' 批…' : '正在分析页面与分类…');
+      progress(batches.length > 1 ? tr("正在分析第 ") + (index + 1) + ' / ' + batches.length + tr(" 批…") : tr("正在分析页面与分类…"));
       trace.step('模型请求', '联合分析 · 第 ' + (index + 1) + '/' + batches.length + ' 批 · ' + batch.length + ' 页');
       const input = { ...payload, tabs: batch, topics: aiOrganize ? [...new Set(result.sections.map(s => s.title))].slice(0,50) : [] };
-      if (state.settings !== settings) throw new Error('设置已变化，请重新分析');
+      if (state.settings !== settings) throw new StalePreviewError(tr("设置已变化，请重新分析"));
       const sanitized = JSON.parse(JSON.stringify(input, (k,v) => typeof v === 'string' && k !== 'id' ? redact(v) : v));
       let data;
       try {
@@ -182,7 +185,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
             const tabId = original(s.tabId);
             choices.push({ ...s, tabId, checked: false, category: candidates.get(tabId)?.category ?? 'ai' });
           }
-        } catch { result.cleanupError = '未返回有效的清扫建议'; }
+        } catch { result.cleanupError = tr("未返回有效的清扫建议"); }
       }
       if (batch.some(i => i.organize)) {
         try {
@@ -191,7 +194,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
           for (const s of sections) result.sections.push({ ...s, tabIds: s.tabIds.map(original),
             destination: targets.find((_,i) => 'W' + (i+1) === s.destination)?.id,
             parents: Object.fromEntries(Object.entries(s.parents ?? {}).map(([id,p]) => [original(+id),original(p)])) });
-        } catch { result.organizeError = '未返回有效的整理方案'; }
+        } catch { result.organizeError = tr("未返回有效的整理方案"); }
       }
     }
     if (result.cleanupError) result.suggestions = [];
@@ -206,7 +209,7 @@ async function analyze(state: AppState, msg: Preview, trace: Trace, signal: Abor
   if (result.cleanupError || result.organizeError) {
     trace.warn(result.cleanupError && result.organizeError ? '联合分析失败' : '部分分析失败');
   }
-  progress('正在生成预览…');
+  progress(tr("正在生成预览…"));
   const ticket: Ticket = { time: Date.now(), key, windowId, workspaceId: msg.workspaceId, layout, moving, plan: result };
   await chrome.storage.session.set({ [prefix + result.planId]: ticket });
   return { ok: true, ...result };

@@ -1,3 +1,5 @@
+import { aiProviderFor } from './aiProvider';
+import { localizedPrompt, tr } from './i18n';
 import type { AiProviderPreset, AiUsageFeature, Settings } from './types';
 import { recordAiUsage } from './aiUsage';
 
@@ -19,12 +21,12 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPreset, AiProviderPresetInfo>
   deepseek: {
     id: 'deepseek',
     label: 'DeepSeek',
-    description: '默认推荐，性价比高且中文表现稳定',
+    get description() { return tr("性价比高，中文表现稳定"); },
     defaultBaseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
     requiresApiKey: true,
     keyHelpUrl: 'https://platform.deepseek.com/api_keys',
-    keyHelpLabel: '前往 DeepSeek 获取 API Key',
+    get keyHelpLabel() { return tr("前往 DeepSeek 获取 API Key"); },
     placeholderBaseUrl: 'https://api.deepseek.com',
     placeholderModel: 'deepseek-flash',
     placeholderKey: 'sk-...',
@@ -32,41 +34,39 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPreset, AiProviderPresetInfo>
   openai: {
     id: 'openai',
     label: 'OpenAI',
-    description: '官方 OpenAI 接口（如 gpt-4o-mini）',
+    get description() { return tr("官方 OpenAI 接口（如 gpt-4o-mini）"); },
     defaultBaseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4o-mini',
     requiresApiKey: true,
     keyHelpUrl: 'https://platform.openai.com/api-keys',
-    keyHelpLabel: '前往 OpenAI 获取 API Key',
+    get keyHelpLabel() { return tr("前往 OpenAI 获取 API Key"); },
     placeholderBaseUrl: 'https://api.openai.com/v1',
     placeholderModel: 'gpt-4o-mini',
     placeholderKey: 'sk-...',
   },
   ollama: {
     id: 'ollama',
-    label: '本地 Ollama',
-    description: '连接本机 Ollama（默认端口 11434），无需 API Key，数据不出本机',
+    get label() { return tr("本地 Ollama"); },
+    get description() { return tr("连接本机 Ollama（默认端口 11434），无需 API Key，数据不出本机"); },
     defaultBaseUrl: 'http://localhost:11434/v1',
     defaultModel: 'qwen2.5:7b',
     requiresApiKey: false,
     placeholderBaseUrl: 'http://localhost:11434/v1',
     placeholderModel: 'qwen2.5:7b',
-    placeholderKey: '本地运行可留空',
+    get placeholderKey() { return tr("本地运行可留空"); },
   },
   custom: {
     id: 'custom',
-    label: '自定义兼容接口',
-    description: '任何兼容 OpenAI Chat Completions 协议的服务（硅基流动、OpenRouter、阿里云百炼、vLLM 等）',
+    get label() { return tr("自定义兼容接口"); },
+    get description() { return tr("任何兼容 OpenAI Chat Completions 协议的服务（硅基流动、OpenRouter、阿里云百炼、vLLM 等）"); },
     defaultBaseUrl: '',
     defaultModel: '',
     requiresApiKey: false,
     placeholderBaseUrl: 'https://api.example.com/v1',
-    placeholderModel: '输入模型名称',
-    placeholderKey: '如服务端需要请填写 API Key',
+    get placeholderModel() { return tr("输入模型名称"); },
+    get placeholderKey() { return tr("如服务端需要请填写 API Key"); },
   },
 };
-
-export const AI_PROVIDER_LIST: AiProviderPreset[] = ['deepseek', 'openai', 'ollama', 'custom'];
 
 export interface ResolvedAiConfig {
   provider: AiProviderPreset;
@@ -78,11 +78,6 @@ export interface ResolvedAiConfig {
   isLocal: boolean;
   ready: boolean;
   displayName: string;
-}
-
-export function normalizeAiProvider(raw?: unknown): AiProviderPreset {
-  if (raw === 'openai' || raw === 'ollama' || raw === 'custom') return raw;
-  return 'deepseek';
 }
 
 export function normalizeAiBaseUrl(raw?: string | null): string {
@@ -110,7 +105,7 @@ export function isLocalAiUrl(url: string): boolean {
 }
 
 export function resolveAiConfig(settings?: Partial<Settings> | null): ResolvedAiConfig {
-  const provider = normalizeAiProvider(settings?.aiProvider);
+  const provider = aiProviderFor(settings);
   const preset = AI_PROVIDER_PRESETS[provider];
   const rawBaseUrl = settings?.aiBaseUrl?.trim() ? settings.aiBaseUrl : preset.defaultBaseUrl;
   const baseUrl = normalizeAiBaseUrl(rawBaseUrl);
@@ -147,14 +142,14 @@ export class AiClientHttpError extends Error {
   constructor(public status: number) {
     super(
       status === 401 || status === 403
-        ? 'AI API Key 无效或未授权'
+        ? tr("AI API Key 无效或未授权")
         : status === 402
-          ? 'AI 账户余额不足'
+          ? tr("AI 账户余额不足")
           : status === 404
-            ? 'AI 接口地址或模型不存在（404）'
+            ? tr("AI 接口地址或模型不存在（404）")
             : status === 429
-              ? 'AI 请求过于频繁，请稍后重试'
-              : `AI 接口返回 ${status}`,
+              ? tr("AI 请求过于频繁，请稍后重试")
+              : tr("AI 接口返回 {0}", status),
     );
   }
 }
@@ -183,9 +178,9 @@ export async function requestAiChat(
   options: AiChatRequestOptions,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AiChatResponse> {
-  if (!config.baseUrl) throw new Error('请先配置有效的 AI 接口地址');
-  if (!config.model) throw new Error('请先填写 AI 模型名称');
-  if (config.requiresApiKey && !config.apiKey) throw new Error('请先配置 AI API Key');
+  if (!config.baseUrl) throw new Error(tr("请先配置有效的 AI 接口地址"));
+  if (!config.model) throw new Error(tr("请先填写 AI 模型名称"));
+  if (config.requiresApiKey && !config.apiKey) throw new Error(tr("请先配置 AI API Key"));
 
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 28_000;
@@ -200,7 +195,7 @@ export async function requestAiChat(
     model: config.model,
     temperature: options.temperature ?? 0.2,
     messages: [
-      { role: 'system', content: options.systemPrompt },
+      { role: 'system', content: localizedPrompt(options.systemPrompt) },
       {
         role: 'user',
         content: typeof options.userContent === 'string'
@@ -214,7 +209,7 @@ export async function requestAiChat(
   if (config.isDeepSeek) body.thinking = { type: 'disabled' };
 
   try {
-    if (options.signal?.aborted) throw new DOMException('已取消', 'AbortError');
+    if (options.signal?.aborted) throw new DOMException(tr("已取消"), 'AbortError');
     const resp = await fetchImpl(`${config.baseUrl}/chat/completions`, {
       method: 'POST',
       redirect: 'error',
@@ -249,18 +244,18 @@ export async function requestAiChat(
     const finishReason = choice?.finish_reason;
     const content = choice?.message?.content;
     if (content != null && typeof content !== 'string') {
-      throw new Error('AI 返回格式无效，请重试');
+      throw new Error(tr("AI 返回格式无效，请重试"));
     }
     if (!content?.trim()) {
-      throw new Error('AI 未返回有效内容');
+      throw new Error(tr("AI 未返回有效内容"));
     }
 
     return { content, tokens, finishReason, model: config.model };
   } catch (err) {
-    if (err instanceof SyntaxError) throw new Error('AI 返回格式无效，请重试');
+    if (err instanceof SyntaxError) throw new Error(tr("AI 返回格式无效，请重试"));
     if (err instanceof DOMException && err.name === 'AbortError') {
       if (options.signal?.aborted) throw err;
-      throw new Error('AI 请求超时，请稍后重试');
+      throw new Error(tr("AI 请求超时，请稍后重试"));
     }
     throw err;
   } finally {
@@ -279,13 +274,13 @@ export async function testAiConnection(
   });
 
   if (!cfg.baseUrl) {
-    return { ok: false, error: '请输入有效的 HTTP/HTTPS 接口地址' };
+    return { ok: false, error: tr("请输入有效的 HTTP/HTTPS 接口地址") };
   }
   if (!cfg.model) {
-    return { ok: false, error: '请先填写模型名称' };
+    return { ok: false, error: tr("请先填写模型名称") };
   }
   if (cfg.requiresApiKey && !cfg.apiKey) {
-    return { ok: false, error: '请先输入 AI API Key' };
+    return { ok: false, error: tr("请先输入 AI API Key") };
   }
 
   const controller = new AbortController();
@@ -314,8 +309,8 @@ export async function testAiConnection(
       }
       return { ok: true, models };
     }
-    if (resp.status === 401 || resp.status === 403) return { ok: false, error: 'API Key 无效或未授权' };
-    if (resp.status === 402) return { ok: false, error: '账户余额不足' };
+    if (resp.status === 401 || resp.status === 403) return { ok: false, error: tr("API Key 无效或未授权") };
+    if (resp.status === 402) return { ok: false, error: tr("账户余额不足") };
     if (resp.status === 404 && cfg.provider === 'ollama') {
       // Fallback for older Ollama servers that expose /api/tags instead of /v1/models
       const tagsUrl = cfg.baseUrl.replace(/\/v1$/i, '') + '/api/tags';
@@ -334,14 +329,14 @@ export async function testAiConnection(
         return { ok: true, models };
       }
     }
-    return { ok: false, error: `连接失败（HTTP ${resp.status}）` };
+    return { ok: false, error: tr("连接失败（HTTP {0}）", resp.status) };
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      return { ok: false, error: '连接超时，请检查网络或服务是否已启动' };
+      return { ok: false, error: tr("连接超时，请检查网络或服务是否已启动") };
     }
-    const msg = err instanceof Error ? err.message : '网络请求失败';
+    const msg = err instanceof Error ? err.message : tr("网络请求失败");
     if (cfg.isLocal) {
-      return { ok: false, error: '无法连接本地服务，请确认 Ollama 或本地接口已启动并允许访问' };
+      return { ok: false, error: tr("无法连接本地服务，请确认 Ollama 或本地接口已启动并允许访问") };
     }
     return { ok: false, error: msg };
   } finally {

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { setUngroupedCollapsed } from './workspaceExpansion';
 import { revealTabInTree, setTabExpansionOrder } from './treeExpansion';
 import { revealDefaultTree } from './defaultWorkspace';
@@ -80,7 +81,7 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
   const { workspaceId, placement } = request;
   const ws = state.workspaces.find(w => w.id === workspaceId);
   const windowId = request.workspaceId === null ? request.windowId : ws?.windowId;
-  if (windowId == null) throw new Error('工作区已不存在');
+  if (windowId == null) throw new Error(tr("工作区已不存在"));
   const tabs = Object.values(state.tabs).filter(t => t.workspaceId === workspaceId && t.windowId === windowId);
   const rows = buildWorkspaceRootRows(tabs, ws?.dividers, ws?.rootOrder);
   const roots = rows.flatMap(row => row.kind === 'tab' ? [row.item] : []);
@@ -92,7 +93,7 @@ export function createVirtualTab(state: AppState, request: VirtualCreation) {
   const children = placement.mode === 'wrap'
     ? selectedBranches(roots, placement.tabIds).map(item => item.node) : [];
   if (placement.mode !== 'root') {
-    if (!children.length) throw new Error('标签位置已变化，请重新选择');
+    if (!children.length) throw new Error(tr("标签位置已变化，请重新选择"));
     node.parentTabId = children[0].parentTabId;
     node.order = children[0].order;
   }

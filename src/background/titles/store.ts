@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { pointLabels, type TitleBackup, type TitlePoint, titleConfig, type TitleRecord, type TitleView, type TitleConfig } from '../../shared/tabTitles';
 
 export type Job = { key: string; mode: 'auto' | 'batch' | 'single' | 'distinguish'; avoid?: string; countedDay?: string };
@@ -65,7 +66,7 @@ export class TitleStore {
         open.result.createObjectStore('records', { keyPath: 'key' });
         open.result.createObjectStore('meta');
       };
-      open.onerror = open.onblocked = () => reject(new Error('标题缓存打开失败'));
+      open.onerror = open.onblocked = () => reject(new Error(tr("标题缓存打开失败")));
       open.onsuccess = () => resolve(open.result);
     });
     return new Promise<{ meta: Meta; records: Map<string, TitleRecord>; points: SavedPoint[]; damaged: boolean; skipped: number }>((resolve, reject) => {

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type {
   AiOrganizeSection,
   Settings,
@@ -49,7 +50,7 @@ function makeDividerId(prefix = 'div'): string {
 }
 
 export function formatOrganizeSectionLabel(title: string): string {
-  return title.trim() || '其他';
+  return title.trim() || tr("其他");
 }
 
 function collectSubtreeTagLabels(items: TabTreeItem[], maxLabels = 3): string[] {
@@ -193,9 +194,9 @@ function groupSegmentItems(
     }
 
     const buckets: GroupedSection[] = [];
-    if (today.length) buckets.push({ title: '今天活跃', tabIds: today.map((i) => i.node.tabId), items: today, priority: 0, firstIndex: 0, kind: 'recent' });
-    if (week.length) buckets.push({ title: '近 7 天', tabIds: week.map((i) => i.node.tabId), items: week, priority: 1, firstIndex: 1, kind: 'recent' });
-    if (earlier.length) buckets.push({ title: '更早', tabIds: earlier.map((i) => i.node.tabId), items: earlier, priority: 2, firstIndex: 2, kind: 'recent' });
+    if (today.length) buckets.push({ title: tr("今天活跃"), tabIds: today.map((i) => i.node.tabId), items: today, priority: 0, firstIndex: 0, kind: 'recent' });
+    if (week.length) buckets.push({ title: tr("近 7 天"), tabIds: week.map((i) => i.node.tabId), items: week, priority: 1, firstIndex: 1, kind: 'recent' });
+    if (earlier.length) buckets.push({ title: tr("更早"), tabIds: earlier.map((i) => i.node.tabId), items: earlier, priority: 2, firstIndex: 2, kind: 'recent' });
     return buckets;
   }
 
@@ -229,7 +230,7 @@ function groupSegmentItems(
       }
     }
     if (untagged.length > 0) {
-      groups.push({ title: '未打标签', tabIds: untagged.map((i) => i.node.tabId), items: untagged, priority: 9, firstIndex: items.length, kind: 'other' });
+      groups.push({ title: tr("未打标签"), tabIds: untagged.map((i) => i.node.tabId), items: untagged, priority: 9, firstIndex: items.length, kind: 'other' });
     }
     return groups;
   }
@@ -266,7 +267,7 @@ function groupSegmentItems(
     multi.sort((a, b) => b.tabIds.length - a.tabIds.length || a.firstIndex - b.firstIndex);
     const singleItems = items.filter((i) => singleSet.has(i.node.tabId));
     if (singleItems.length > 0) {
-      multi.push({ title: '其他', tabIds: singleItems.map((i) => i.node.tabId), items: singleItems, priority: 9, firstIndex: items.length, kind: 'other' });
+      multi.push({ title: tr("其他"), tabIds: singleItems.map((i) => i.node.tabId), items: singleItems, priority: 9, firstIndex: items.length, kind: 'other' });
     }
     return multi;
   }
@@ -350,7 +351,7 @@ function groupSegmentItems(
   const orderedOtherItems = items.filter((i) => singleSiteSet.has(i.node.tabId));
   if (orderedOtherItems.length > 0) {
     sections.push({
-      title: '其他',
+      title: tr("其他"),
       tabIds: orderedOtherItems.map((i) => i.node.tabId),
       items: orderedOtherItems,
       priority: 9,
@@ -366,7 +367,7 @@ function groupSegmentItems(
 export function localSections(tabs: TabNode[], settings: Settings): AiOrganizeSection[] {
   const items = buildWorkspaceRootRows(tabs).flatMap(row => row.kind === 'tab' ? [row.item] : []);
   return groupSegmentItems(items, 'smart', buildRuleLookup(settings), Date.now()).map(group => ({
-    title: group.kind === 'other' ? '其他页面' : group.title, tabIds: group.tabIds,
+    title: group.kind === 'other' ? tr("其他页面") : group.title, tabIds: group.tabIds,
   }));
 }
 
@@ -427,7 +428,7 @@ export function organizeWorkspaceRoots(
     const hasMeaningfulGroups =
       mode === 'recent'
         ? true
-        : groups.some((g) => g.title !== '其他' && g.title !== '未打标签');
+        : groups.some((g) => g.title !== tr("其他") && g.title !== tr("未打标签"));
 
     if (hasMeaningfulGroups) {
       meaningfulGroupingFound = true;
@@ -522,7 +523,7 @@ export function applyAiSectionsToWorkspace(
     }
     if (validIds.length > 0) {
       cleanedSections.push({
-        title: section.title.trim() || '其他',
+        title: section.title.trim() || tr("其他"),
         tabIds: validIds,
       });
     }
@@ -530,7 +531,7 @@ export function applyAiSectionsToWorkspace(
 
   const missing = rootTabIds.filter((id) => !seen.has(id));
   if (missing.length > 0) {
-    cleanedSections.push({ title: '其他', tabIds: missing });
+    cleanedSections.push({ title: tr("其他"), tabIds: missing });
   }
 
   if (cleanedSections.length === 0) {

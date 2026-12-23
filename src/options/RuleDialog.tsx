@@ -1,12 +1,14 @@
+import { tr } from '../shared/i18n';
 import { trackUiEvent } from '../shared/analytics';
 import { AiSetup } from '../shared/aiSetup';
+import { aiProviderFor } from '../shared/aiProvider';
 import { AiKeyDialog } from '../shared/AiKeyDialog';
 import { isAiConfigured } from '../shared/aiClient';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, PanelsTopLeft, Sparkles, X } from 'lucide-react';
 import type { AppState, Settings, TabNode, TagRule, TagTone } from '../shared/types';
 import { getTagHost, isTagHost } from '../shared/domainTagging';
-import { hasTagRuleCondition } from '../shared/tagEngine';
+import { hasTagRuleCondition, ruleDisplayName } from '../shared/tagEngine';
 import { TagIllustration } from './TagIllustration';
 import { Address, Modal, PagePicker, Pattern } from './TagParts';
 import {
@@ -30,7 +32,7 @@ type Props = {
   save: (rule: TagRule, before?: string) => void;
 };
 
-const ranges = { host: '整个域名', url: '指定网址', title: '页面标题', content: '页面内容', combined: '组合条件' };
+const ranges = { get host() { return tr("整个域名"); }, get url() { return tr("指定网址"); }, get title() { return tr("页面标题"); }, get content() { return tr("页面内容"); }, get combined() { return tr("组合条件"); } };
 type Range = keyof typeof ranges;
 
 function ruleRange(rule: TagRule): Range {
@@ -42,11 +44,11 @@ function ruleRange(rule: TagRule): Range {
   return 'url';
 }
 
-const tones: [TagTone, string][] = [
-  ['deep', '醒目'],
-  ['medium', '标准'],
-  ['soft', '柔和'],
-  ['subtle', '描边'],
+const tones = (): [TagTone, string][] => [
+  ['deep', tr("醒目")],
+  ['medium', tr("标准")],
+  ['soft', tr("柔和")],
+  ['subtle', tr("描边")],
 ];
 const lines = (text: string) => [
   ...new Set(
@@ -70,11 +72,11 @@ function ExampleField({
   return (
     <>
       <textarea
-        aria-label={negative ? '排除网址' : '示例网址'}
+        aria-label={negative ? tr("排除网址") : tr("示例网址")}
         rows={negative || items.length ? 2 : 3}
         value={value}
         spellCheck={false}
-        placeholder={negative ? '不给这些网页打标签，每行一个' : '粘贴一个或多个网址，每行一个'}
+        placeholder={negative ? tr("不给这些网页打标签，每行一个") : tr("粘贴一个或多个网址，每行一个")}
         onChange={(e) => onChange(e.target.value)}
       />
       {!!items.length && (
@@ -83,9 +85,9 @@ function ExampleField({
             const u = parseAddress(item);
             return (
               <div key={item}>
-                {u ? <Address url={u} negative={negative} /> : <span>第 {i + 1} 行网址无效</span>}
+                {u ? <Address url={u} negative={negative} /> : <span>{tr("第 {0} 行网址无效", i + 1)}</span>}
                 <button
-                  aria-label={'移除第' + (i + 1) + '行'}
+                  aria-label={tr("移除第") + (i + 1) + tr("行")}
                   onClick={() => onChange(items.filter((s) => s !== item).join('\n'))}
                 >
                   <X size={13} />
@@ -216,7 +218,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     const controller = new AbortController();
     request.current = controller;
     try {
-      const prompt = (suggestion ? '继续调整这个范围：' + suggestion.description + '\n' : '') + note;
+      const prompt = (suggestion ? tr("继续调整这个范围：") + suggestion.description + '\n' : '') + note;
       const { suggestions, reason } = await suggest(settings, examples, prompt, controller.signal);
       if (controller.signal.aborted) return;
       const fresh = suggestions.filter(
@@ -227,7 +229,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
       trackUiEvent('tag_rule_suggestions', { result: ai ? local ? 'mixed' : 'ai' : local ? 'local' : 'empty' });
       setOptions(fresh);
       if (!fresh.length) expand(true);
-      setNotice(fresh.length ? reason : '没有新的可用规则，请检查示例和排除的网址，或手动编辑已有规则。');
+      setNotice(fresh.length ? reason : tr("没有新的可用规则，请检查示例和排除的网址，或手动编辑已有规则。"));
       if (fresh.length) {
         const idx = Math.max(
           0,
@@ -240,7 +242,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     } catch {
       if (!controller.signal.aborted) {
         trackUiEvent('tag_rule_suggestions', { result: 'failed' });
-        setNotice('生成失败，请重试或手动编辑');
+        setNotice(tr("生成失败，请重试或手动编辑"));
       }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
@@ -249,7 +251,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
   const canGenerate = examples.include.length > 0 && !invalid && !tooMany;
   const configure = () => {
     setKeyPrompt(false);
-    setup({ label: canGenerate ? '返回标签规则并根据示例生成建议' : '返回标签规则编辑器', resume: () => {
+    setup({ label: canGenerate ? tr("返回标签规则并根据示例生成建议") : tr("返回标签规则编辑器"), resume: () => {
       setAssist(true);
       setResume(true);
       location.hash = 'auto-tags';
@@ -267,10 +269,10 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
   );
   function validationError() {
     if (range === 'host')
-      return isTagHost(draft.urlPattern) && !draft.urlPattern.includes('*') ? '' : '请填写有效的域名或网址';
-    if (assist && suggestion && !draft.urlPattern.trim()) return '请填写匹配表达式';
-    if (fieldError) return '请检查标题或页面文字中的正则表达式';
-    if (!hasTagRuleCondition(draft)) return '请至少填写一项匹配条件';
+      return isTagHost(draft.urlPattern) && !draft.urlPattern.includes('*') ? '' : tr("请填写有效的域名或网址");
+    if (assist && suggestion && !draft.urlPattern.trim()) return tr("请填写匹配表达式");
+    if (fieldError) return tr("请检查标题或页面文字中的正则表达式");
+    if (!hasTagRuleCondition(draft)) return tr("请至少填写一项匹配条件");
     if (draft.urlPattern && (draft.urlPattern !== existing?.urlPattern || suggestion))
       return validatePattern(draft.urlPattern, assist && suggestion ? examples : undefined);
     return '';
@@ -298,15 +300,15 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
   // Keep the draft mounted when the user visits the key field in another settings category.
   if (!active) return null;
   if (keyPrompt) return (
-    <AiKeyDialog feature="标签规则" configure={configure} close={assist ? close : () => setKeyPrompt(false)}
+    <AiKeyDialog provider={aiProviderFor(settings)} feature={'标签规则'} configure={configure} close={assist ? close : () => setKeyPrompt(false)}
       local={() => { clear(); setAssist(true); setKeyPrompt(false); }} />
   );
-  const title = !assist ? (existing ? '编辑标签规则' : '手动创建规则')
-    : !hasKey ? '根据网址生成规则' : existing ? '用 AI 优化规则' : '让 AI 帮你写规则';
+  const title = !assist ? (existing ? tr("编辑标签规则") : tr("手动创建规则"))
+    : !hasKey ? tr("根据网址生成规则") : existing ? tr("用 AI 优化规则") : tr("让 AI 帮你写规则");
   const pickerButton = (
     <button ref={pickerTrigger} className="tg-link" onClick={() => setPick(true)}>
       <PanelsTopLeft size={15} />
-      从已打开的网页选择{assist && pendingUrls.length > 0 && '（' + pendingUrls.length + '）'}
+      {tr("从已打开的网页选择")}{assist && pendingUrls.length > 0 && '（' + pendingUrls.length + '）'}
     </button>
   );
   function scopeOption(s: Suggestion, i: number) {
@@ -319,7 +321,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             <span className="tg-radio">{active && <Check size={12} />}</span>
             <span>
               <strong>{s.description}</strong>
-              {mixed && !s.local && <small>AI 建议</small>}
+              {mixed && !s.local && <small>{tr("AI 建议")}</small>}
               <span className="tg-scope-detail">{s.detail}</span>
             </span>
           </button>
@@ -328,25 +330,25 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
               className="tg-match-count"
               disabled={busy || !matchCounts[i]}
               aria-expanded={open}
-              aria-label={s.description + '，' + (open ? '收起' : '查看') + '符合的 ' + matchCounts[i] + ' 个网页'}
+              aria-label={s.description + '，' + (open ? tr("收起") : tr("查看")) + tr("符合的 ") + matchCounts[i] + tr(" 个网页")}
               onClick={() => inspect(open ? null : i)}
             >
-              <span><span>当前符合 </span>{matchCounts[i]} 页</span>
+              <span><span>{tr("当前符合")} </span>{matchCounts[i]} {tr("页")}</span>
               {matchCounts[i] > 0 && (open ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
             </button>
           )}
         </div>
         {open && (
-          <div className="tg-matches" role="region" aria-label={s.description + '的网页'}>
+          <div className="tg-matches" role="region" aria-label={s.description + tr("的网页")}>
             {inspectedRows.map(({ tab, reason }) => (
               <div className="tg-match" key={tab.tabId}>
                 <div>
-                  <div title={tab.title}>{tab.title || '无标题网页'}</div>
+                  <div title={tab.title}>{tab.title || tr("无标题网页")}</div>
                   <div title={tab.url}>{tab.url}</div>
                 </div>
                 <div>
-                  <div>{reason === '手动标签' ? '保留手动标签' : reason || '预计生效'}</div>
-                  <div>{workspaces.find((w) => w.id === tab.workspaceId)?.name || settings.ungroupedAppearance?.name || '未分组'}</div>
+                  <div>{reason === tr("手动标签") ? tr("保留手动标签") : reason || tr("预计生效")}</div>
+                  <div>{workspaces.find((w) => w.id === tab.workspaceId)?.name || settings.ungroupedAppearance?.name || tr("未分组")}</div>
                 </div>
               </div>
             ))}
@@ -356,7 +358,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     );
   }
   if (pick) return (
-    <Modal title="从已打开的网页选择" picking close={collapsePicker}>
+    <Modal title={tr("从已打开的网页选择")} picking close={collapsePicker}>
       <PagePicker
         tabs={tabs}
         workspaces={workspaces}
@@ -385,20 +387,16 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             mood={busy ? 'think' : notice && hasKey ? 'error' : suggestion ? 'done' : 'look'}
           />
           <div>
-            <h2>{busy ? '正在寻找共同点…' : assist && suggestion && !expanded ? '给哪些网页自动打标签？' : title}</h2>
-            {show && <p>粘贴想打标签的网址。多给几个例子，范围会更准确。</p>}
+            <h2>{busy ? tr("正在寻找共同点…") : assist && suggestion && !expanded ? tr("给哪些网页自动打标签？") : title}</h2>
+            {show && <p>{tr("粘贴想打标签的网址。多给几个例子，范围会更准确。")}</p>}
             {assist && suggestion && !expanded && <p>{hosts.join('、')}</p>}
           </div>
         </header>
         {assist && suggestion && !expanded && (
           <div className="tg-between">
-            <button className="tg-link" disabled={busy} onClick={() => expand(true)}>
-              修改示例与要求（{examples.include.length} 个网址
-              {examples.exclude.length ? '，排除 ' + examples.exclude.length + ' 个' : ''}）
-            </button>
+            <button className="tg-link" disabled={busy} onClick={() => expand(true)}>{tr("修改示例与要求（{0} 个网址 {1}）", examples.include.length, examples.exclude.length ? tr("，排除 {0} 个", examples.exclude.length) : '')}</button>
             <button className="tg-link" disabled={busy} onClick={generate}>
-              重新生成
-            </button>
+              {tr("重新生成")} </button>
           </div>
         )}
         {assist && (!suggestion || expanded) && (
@@ -414,17 +412,17 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
               {pickerButton}
               <button aria-expanded={more} onClick={() => setMore(!more)}>
                 {more ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {more ? '收起要求' : '补充要求'}
+                {more ? tr("收起要求") : tr("补充要求")}
               </button>
             </div>
             {more && (
               <>
                 <textarea
                   ref={noteField}
-                  aria-label="补充要求"
+                  aria-label={tr("补充要求")}
                   maxLength={600}
                   rows={2}
-                  placeholder="例如，只给商品详情页打标签，跳过商品列表"
+                  placeholder={tr("例如，只给商品详情页打标签，跳过商品列表")}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
@@ -438,18 +436,17 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 />
               </>
             )}
-            {existing && <p>正在优化「{initial.name}」。仅调整网址条件，保留名称、分组和页面条件。</p>}
+            {existing && <p>{tr("正在优化「{0}」。仅调整网址条件，保留名称、分组和页面条件。", ruleDisplayName(initial))}</p>}
             {tooMany ? (
-              <p>每次最多使用 30 个示例和排除网址。</p>
+              <p>{tr("每次最多使用 30 个示例和排除网址。")}</p>
             ) : !hasKey ? (
               <p>
-                本地模式只参考网址。
-                <a href="#ai-organize" onClick={e => { e.preventDefault(); configure(); }}>
-                  {canGenerate ? '配置 AI 并生成建议' : '配置 AI'}
+                {tr("本地模式只参考网址。")} <a href="#ai-organize" onClick={e => { e.preventDefault(); configure(); }}>
+                  {canGenerate ? tr("配置 AI 并生成建议") : tr("配置 AI")}
                 </a>
               </p>
             ) : (
-              <p>只向 AI 发送脱敏后的网址和补充要求。请勿填写私密信息。</p>
+              <p>{tr("只向 AI 发送脱敏后的网址和补充要求。请勿填写私密信息。")}</p>
             )}
             <button
               className={suggestion ? 'tg-secondary' : 'tg-primary tg-generate'}
@@ -457,14 +454,13 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
               onClick={generate}
             >
               <Sparkles size={16} />
-              {busy ? '正在生成…' : suggestion ? (more && note ? '按要求调整' : '重新生成') : '看看可以给哪些网页打标签'}
+              {busy ? tr("正在生成…") : suggestion ? (more && note ? tr("按要求调整") : tr("重新生成")) : tr("看看可以给哪些网页打标签")}
             </button>
           </fieldset>
         )}
         {assist && expanded && suggestion && (
           <button className="tg-link" disabled={busy} onClick={() => expand(false)}>
-            返回当前建议
-          </button>
+            {tr("返回当前建议")} </button>
         )}
         {assist && notice && (
           <p role="status" className="tg-notice">
@@ -476,11 +472,11 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             {options.map((s, i) => (!s.exact || options.length === 1) && scopeOption(s, i))}
             {options.length > 1 && options.some((s) => s.exact) && (
               <details className="tg-exact" open={suggestion.exact}>
-                <summary>{suggestion.exact && !custom ? '已选中完整网址' : '更多选项'}</summary>
+                <summary>{suggestion.exact && !custom ? tr("已选中完整网址") : tr("更多选项")}</summary>
                 {options.map((s, i) => s.exact && scopeOption(s, i))}
               </details>
             )}
-            {custom && <p>已改用自定义网址规则。选择上面的选项会替换你的修改。</p>}
+            {custom && <p>{tr("已改用自定义网址规则。选择上面的选项会替换你的修改。")}</p>}
             <button
               className="tg-link"
               onClick={() => {
@@ -489,18 +485,16 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 requestAnimationFrame(() => noteField.current?.focus());
               }}
             >
-              补充要求或排除网址
-            </button>
+              {tr("补充要求或排除网址")} </button>
           </div>
         )}
         {editing && !(assist && expanded) && (
           <fieldset disabled={busy} className="tg-form">
             <label>
-              标签名称
-              <input
-                placeholder="例如，设计稿"
+              {tr("标签名称")} <input
+                placeholder={tr("例如，设计稿")}
                 maxLength={80}
-                value={draft.name}
+                value={ruleDisplayName(draft)}
                 onChange={(e) => {
                   named.current = !!e.target.value.trim();
                   patch({ name: e.target.value });
@@ -509,14 +503,14 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             </label>
             {!assist && (
               <div className="tg-tones">
-                {tones.map(([tone, hint]) => (
+                {tones().map(([tone, hint]) => (
                   <button
                     key={tone}
                     className={'tone-option-card' + (tone === draft.tone ? ' selected' : '')}
                     onClick={() => patch({ tone })}
                   >
                     <span className="tag-pill" data-tone={tone}>
-                      {draft.name || '标签'}
+                      {ruleDisplayName(draft) || tr("标签")}
                     </span>
                     <small>{hint}</small>
                   </button>
@@ -525,12 +519,12 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             )}
             {assist ? (
               <details>
-                <summary>高级设置 · 查看或修改网址规则</summary>
+                <summary>{tr("高级设置 · 查看或修改网址规则")}</summary>
                 <Pattern rule={draft} />
                 <textarea
                   spellCheck={false}
                   rows={3}
-                  aria-label="匹配表达式"
+                  aria-label={tr("匹配表达式")}
                   value={draft.urlPattern}
                   onChange={(e) => changePattern(e.target.value)}
                 />
@@ -541,17 +535,17 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                       await navigator.clipboard.writeText(draft.urlPattern);
                       setCopied(true);
                     } catch {
-                      setNotice('无法复制，请选中表达式手动复制');
+                      setNotice(tr("无法复制，请选中表达式手动复制"));
                     }
                   }}
                 >
                   <Copy size={14} />
-                  {copied ? '已复制' : '复制表达式'}
+                  {copied ? tr("已复制") : tr("复制表达式")}
                 </button>
               </details>
             ) : (
               <>
-                <div className="tg-range" role="group" aria-label="匹配范围">
+                <div className="tg-range" role="group" aria-label={tr("匹配范围")}>
                   {(Object.keys(ranges) as Range[]).map((value) => (
                     <button key={value} aria-pressed={range === value} onClick={() => {
                       setRange(value);
@@ -563,23 +557,22 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 {range === 'host' && (
                   <div className="tg-host">
                     <div className="tg-between">
-                      <label htmlFor="tg-host-input">域名或网址</label>
+                      <label htmlFor="tg-host-input">{tr("域名或网址")}</label>
                       {pickerButton}
                     </div>
                     <input id="tg-host-input" spellCheck={false} value={hostInput}
-                      placeholder="例如 docs.example.com" onChange={(e) => setHostInput(e.target.value)} />
-                    <p>{draft.urlPattern ? '匹配 ' + draft.urlPattern + ' 下的所有页面' : '自动提取域名'}，不含子域名。</p>
+                      placeholder={tr("例如 docs.example.com")} onChange={(e) => setHostInput(e.target.value)} />
+                    <p>{tr("{0}，不含子域名。", draft.urlPattern ? tr("匹配 ") + draft.urlPattern + tr(" 下的所有页面") : tr("自动提取域名"))}</p>
                   </div>
                 )}
-                {range === 'combined' && <p>只匹配同时满足所有已填条件的页面。</p>}
+                {range === 'combined' && <p>{tr("只匹配同时满足所有已填条件的页面。")}</p>}
                 {(range === 'url' || range === 'combined') && (
                   <>
                     <label>
-                      匹配网址或正则表达式
-                      <input
+                      {tr("匹配网址或正则表达式")} <input
                         spellCheck={false}
                         value={typed}
-                        placeholder="例如 figma.com 或 github.com/pulls"
+                        placeholder={tr("例如 figma.com 或 github.com/pulls")}
                         onChange={(e) => changePattern(e.target.value)}
                       />
                     </label>
@@ -588,51 +581,46 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 )}
                 {(range === 'title' || range === 'combined') && (
                   <label>
-                    标题关键词或正则
-                    <input value={draft.titlePattern ?? ''}
+                    {tr("标题关键词或正则")} <input value={draft.titlePattern ?? ''}
                       onChange={(e) => patch({ titlePattern: e.target.value, description: undefined })} />
                   </label>
                 )}
                 {(range === 'content' || range === 'combined') && (
                   <>
                     <label>
-                      页面文字关键词或正则
-                      <input value={draft.domTextPattern ?? ''}
+                      {tr("页面文字关键词或正则")} <input value={draft.domTextPattern ?? ''}
                         onChange={(e) => patch({ domTextPattern: e.target.value, description: undefined })} />
                     </label>
                     <label>
-                      CSS 选择器（留空时查找全文）
-                      <input value={draft.domSelector ?? ''} onChange={(e) => patch({ domSelector: e.target.value })} />
+                      {tr("CSS 选择器（留空时查找全文）")} <input value={draft.domSelector ?? ''} onChange={(e) => patch({ domSelector: e.target.value })} />
                     </label>
                   </>
                 )}
               </>
             )}
             <div className="tg-between tg-protection">
-              <span>清扫时保护这些网页</span>
-              <button role="switch" aria-label="清扫时保护这些网页" aria-checked={!!draft.protectFromCleanup}
+              <span>{tr("清扫时保护这些网页")}</span>
+              <button role="switch" aria-label={tr("清扫时保护这些网页")} aria-checked={!!draft.protectFromCleanup}
                 className={'apple-switch apple-switch-sm' + (draft.protectFromCleanup ? ' on' : '')}
                 onClick={() => patch({ protectFromCleanup: !draft.protectFromCleanup })} />
             </div>
             {error && (range === 'host' ? hostInput : draft.urlPattern || draft.name) && <p role="alert">{error}</p>}
-            {duplicate && <p role="alert">与「{duplicate.name}」条件重复，请调整范围。</p>}
+            {duplicate && <p role="alert">{tr("与「{0}」条件重复，请调整范围。", ruleDisplayName(duplicate))}</p>}
             {preview && (!assist || custom) && (draft.urlPattern.endsWith('(?:[/?#]|$)') || /^\^?\.\*/.test(draft.urlPattern)) && (
-              <p>这个范围会包含子页面，请核对是否过宽。</p>
+              <p>{tr("这个范围会包含子页面，请核对是否过宽。")}</p>
             )}
             {preview?.conflict && (
               <label className="tg-rank">
                 <input type="checkbox" checked={promote} onChange={(e) => setPromote(e.target.checked)} />
-                放在「{preview.conflict.name}」前，避免被优先匹配
-              </label>
+                {tr("放在「")}{ruleDisplayName(preview.conflict)}{tr("」前，避免被优先匹配")} </label>
             )}
             {preview && (!assist || custom) && (
               <details className="tg-preview">
                 <summary>
-                  匹配 {rows.length} 个网页 · {rows.filter((r) => !r.reason).length} 个预计生效
-                </summary>
-                <select aria-label="预览范围" value={scope} onChange={(e) => setScope(e.target.value)}>
-                  <option value="all">所有工作区</option>
-                  <option value="none">未分组</option>
+                  {tr("匹配")} {rows.length} {tr("个网页 ·")} {rows.filter((r) => !r.reason).length} {tr("个预计生效")} </summary>
+                <select aria-label={tr("预览范围")} value={scope} onChange={(e) => setScope(e.target.value)}>
+                  <option value="all">{tr("所有工作区")}</option>
+                  <option value="none">{tr("未分组")}</option>
                   {workspaces.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.name}
@@ -643,13 +631,13 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                   {rows.map(({ tab, reason }) => (
                     <div key={tab.tabId}>
                       <span>
-                        {reason || '✓ 生效'} · {tab.title}
+                        {reason || tr("✓ 生效")} · {tab.title}
                         <Address url={new URL(tab.url)} />
                       </span>
                     </div>
                   ))}
                 </div>
-                {draft.domTextPattern && <p>页面文字需要在保存后重新核对。</p>}
+                {draft.domTextPattern && <p>{tr("页面文字需要在保存后重新核对。")}</p>}
               </details>
             )}
           </fieldset>
@@ -661,13 +649,12 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
           clear();
           setAssist(!assist);
         }}>
-          {assist ? (existing ? '手动编辑' : '手动创建') : '使用 AI 生成'}
+          {assist ? (existing ? tr("手动编辑") : tr("手动创建")) : tr("使用 AI 生成")}
         </button>
         {editing && (
           <>
             <button className="tg-secondary" onClick={close}>
-              取消
-            </button>
+              {tr("取消")} </button>
             <button
               className="tg-primary"
               disabled={!canSave}
@@ -680,7 +667,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 }
               }}
             >
-              {existing ? (assist ? '采用并检查' : '保存修改') : '创建规则'}
+              {existing ? (assist ? tr("采用并检查") : tr("保存修改")) : tr("创建规则")}
             </button>
           </>
         )}

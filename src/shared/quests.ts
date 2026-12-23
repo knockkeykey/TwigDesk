@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { trackUiEvent } from './analytics';
 import { DEFAULT_TOOLBAR } from './toolbar';
 import type { RuntimeMessage } from './types';
@@ -10,23 +11,23 @@ export const quests = [...mainQuests, ...toolbarQuests, 'deepseek'] as const;
 export type Quest = typeof quests[number];
 
 export const questTitles: Record<Quest, string> = {
-  panel: '安顿好侧边栏',
-  tree: '长出第一条分支',
-  workspace: '新建一个工作区',
-  tag: '给网页打个标签',
-  todo: '记下一条待办',
-  widget: '添加一个小组件',
-  snapshot: '保存一份快照',
-  search: '搜索已打开的网页',
-  undo: '撤回上一步',
-  redo: '重做刚撤回的操作',
-  collapse: '一键折叠或展开',
-  playing: '静音或恢复声音',
-  locate: '定位当前标签页',
-  recent: '返回上一个标签页',
-  add: '打开新建菜单',
-  settings: '从侧边栏打开设置',
-  deepseek: '连接 AI',
+  get panel() { return tr("安顿好侧边栏"); },
+  get tree() { return tr("长出第一条分支"); },
+  get workspace() { return tr("新建一个工作区"); },
+  get tag() { return tr("给网页打个标签"); },
+  get todo() { return tr("记下一条待办"); },
+  get widget() { return tr("添加一个小组件"); },
+  get snapshot() { return tr("保存一份快照"); },
+  get search() { return tr("搜索已打开的网页"); },
+  get undo() { return tr("撤回上一步"); },
+  get redo() { return tr("重做刚撤回的操作"); },
+  get collapse() { return tr("一键折叠或展开"); },
+  get playing() { return tr("静音或恢复声音"); },
+  get locate() { return tr("定位当前标签页"); },
+  get recent() { return tr("返回上一个标签页"); },
+  get add() { return tr("打开新建菜单"); },
+  get settings() { return tr("从侧边栏打开设置"); },
+  get deepseek() { return tr("连接 AI"); },
 };
 
 // Separate, monotonic flags keep concurrent windows from overwriting each other.

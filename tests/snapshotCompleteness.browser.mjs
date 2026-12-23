@@ -60,8 +60,9 @@ try {
     globalThis.metrics = [];
     globalThis.fetch = async (url, init) => {
       if (!url.endsWith('/analytics')) throw new Error('Unexpected network');
-      metrics.push(...JSON.parse(init.body).batch);
-      return Response.json({ ok: true });
+      const body = JSON.parse(init.body);
+      metrics.push(...body.batch);
+      return Response.json({ ok: true, accepted: body.batch.length });
     };
   });
   await ok('CREATE_SNAPSHOT');
@@ -176,7 +177,7 @@ try {
   };
   await upload();
   assert.equal(await options.run(() => [...document.querySelectorAll('dialog[aria-labelledby="import-points-title"] button')].find(b => b.textContent.includes('导入所选')).disabled), true);
-  await options.run(() => [...document.querySelectorAll('dialog[aria-labelledby="import-points-title"] button')].find(b => b.textContent === '取消').click());
+  await options.run(() => [...document.querySelectorAll('dialog[aria-labelledby="import-points-title"] button')].find(b => b.textContent.trim() === '取消').click());
   assert.equal((await ok('LIST_SNAPSHOTS')).snapshots.length, importBefore);
   await upload();
   await options.run(() => {

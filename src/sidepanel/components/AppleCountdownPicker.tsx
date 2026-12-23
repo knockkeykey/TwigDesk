@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Timer, X } from 'lucide-react';
@@ -13,11 +14,11 @@ interface AppleCountdownPickerProps {
 }
 
 const QUICK_DURATIONS: Array<{ label: string; minutes: number }> = [
-  { label: '5分', minutes: 5 },
-  { label: '15分', minutes: 15 },
-  { label: '25分', minutes: 25 },
-  { label: '45分', minutes: 45 },
-  { label: '2小时', minutes: 120 },
+  { get label() { return tr("5分"); }, minutes: 5 },
+  { get label() { return tr("15分"); }, minutes: 15 },
+  { get label() { return tr("25分"); }, minutes: 25 },
+  { get label() { return tr("45分"); }, minutes: 45 },
+  { get label() { return tr("2小时"); }, minutes: 120 },
 ];
 
 const POPOVER_WIDTH = 244;
@@ -31,13 +32,13 @@ function pad2(n: number): string {
 function formatDurationLabel(totalMinutes: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
-  if (hours > 0 && mins > 0) return `${hours}小时${mins}分后`;
-  if (hours > 0) return `${hours}小时后`;
-  return `${mins}分钟后`;
+  if (hours > 0 && mins > 0) return tr("{0}小时{1}分后", hours, mins);
+  if (hours > 0) return tr("{0}小时后", hours);
+  return tr("{0}分钟后", mins);
 }
 
 function formatTargetPreview(totalMinutes: number): string {
-  if (totalMinutes <= 0) return '请设置至少 1 分钟';
+  if (totalMinutes <= 0) return tr("请设置至少 1 分钟");
   const now = new Date();
   const target = new Date(now.getTime() + totalMinutes * 60_000);
   const hhmm = `${pad2(target.getHours())}:${pad2(target.getMinutes())}`;
@@ -45,7 +46,7 @@ function formatTargetPreview(totalMinutes: number): string {
     now.getFullYear() === target.getFullYear() &&
     now.getMonth() === target.getMonth() &&
     now.getDate() === target.getDate();
-  if (sameDay) return `预计 今天 ${hhmm} 提醒`;
+  if (sameDay) return tr("预计 今天 {0} 提醒", hhmm);
 
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
@@ -53,9 +54,9 @@ function formatTargetPreview(totalMinutes: number): string {
     tomorrow.getFullYear() === target.getFullYear() &&
     tomorrow.getMonth() === target.getMonth() &&
     tomorrow.getDate() === target.getDate();
-  if (isTomorrow) return `预计 明天 ${hhmm} 提醒`;
+  if (isTomorrow) return tr("预计 明天 {0} 提醒", hhmm);
 
-  return `预计 ${target.getMonth() + 1}/${target.getDate()} ${hhmm} 提醒`;
+  return tr("预计 {0}/{1} {2} 提醒", target.getMonth() + 1, target.getDate(), hhmm);
 }
 
 export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
@@ -257,18 +258,18 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
         type="button"
         className={`apple-dt-trigger ${showActiveValue ? 'active' : ''} ${open ? 'open' : ''}`}
         onClick={handleOpenToggle}
-        title="设置自定义倒计时"
+        title={tr("设置自定义倒计时")}
       >
         <Timer size={11} className="apple-dt-trigger-icon" />
         <span className="apple-dt-trigger-text">
-          {showActiveValue ? formatDurationLabel(value) : '自定义倒计时'}
+          {showActiveValue ? formatDurationLabel(value) : tr("自定义倒计时")}
         </span>
         {showActiveValue && (
           <span
             role="button"
             tabIndex={-1}
             className="apple-dt-trigger-clear"
-            title="清除倒计时"
+            title={tr("清除倒计时")}
             onClick={(e) => {
               e.stopPropagation();
               onChange(null);
@@ -290,7 +291,7 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
             onMouseDown={(e) => e.stopPropagation()}
           >
             <div className="apple-dt-header">
-              <div className="apple-dt-month-title">自定义倒计时</div>
+              <div className="apple-dt-month-title">{tr("自定义倒计时")}</div>
               <span className="apple-cd-preview-badge">{formatDurationLabel(Math.max(1, totalMinutes))}</span>
             </div>
 
@@ -301,7 +302,7 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
                     type="text"
                     inputMode="numeric"
                     maxLength={2}
-                    aria-label="倒计时小时"
+                    aria-label={tr("倒计时小时")}
                     className="apple-dt-time-num apple-cd-num"
                     value={hourText}
                     onFocus={(e) => e.currentTarget.select()}
@@ -313,7 +314,7 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
                       applyDuration(hours + (e.deltaY < 0 ? 1 : -1), minutes);
                     }}
                   />
-                  <span className="apple-cd-unit">小时</span>
+                  <span className="apple-cd-unit">{tr("小时")}</span>
                 </div>
               </div>
 
@@ -323,7 +324,7 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
                     type="text"
                     inputMode="numeric"
                     maxLength={2}
-                    aria-label="倒计时分钟"
+                    aria-label={tr("倒计时分钟")}
                     className="apple-dt-time-num apple-cd-num"
                     value={minuteText}
                     onFocus={(e) => e.currentTarget.select()}
@@ -335,7 +336,7 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
                       applyDuration(hours, minutes + (e.deltaY < 0 ? 5 : -5));
                     }}
                   />
-                  <span className="apple-cd-unit">分钟</span>
+                  <span className="apple-cd-unit">{tr("分钟")}</span>
                 </div>
               </div>
             </div>
@@ -362,11 +363,9 @@ export const AppleCountdownPicker: React.FC<AppleCountdownPickerProps> = ({
 
             <div className="apple-dt-footer">
               <button type="button" className="apple-dt-clear-btn" onClick={handleClear}>
-                清除
-              </button>
+                {tr("清除")} </button>
               <button type="button" className="apple-dt-done-btn" onClick={handleDone}>
-                完成
-              </button>
+                {tr("完成")} </button>
             </div>
           </div>,
           document.body,

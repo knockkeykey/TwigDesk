@@ -27,10 +27,12 @@ test('ordinary panel drags, window resizes and zero-size startup frames are igno
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+const normalStyle = { width: '', height: '', transformOrigin: '', scale: '' };
+
 function createPanel(t) {
   let focus;
   const updates = [];
-  const shell = { style: { width: '', height: '' } };
+  const shell = { style: { ...normalStyle } };
   const root = { style: { overflow: '' }, querySelector: () => shell };
   const host = { id: 7, focused: true, type: 'normal', state: 'maximized', width: 1340, height: 944 };
   globalThis.window = Object.assign(new EventTarget(), full, { setTimeout, clearTimeout });
@@ -61,7 +63,7 @@ function createPanel(t) {
   Object.assign(window, tiny);
   visible(true);
   window.dispatchEvent(new Event('resize'));
-  return { focus, visible, stop, updates, shell, host };
+  return { focus, visible, stop, updates, shell, root, host };
 }
 
 test('repairs on Space selection without waiting for the transition or panel focus', async t => {
@@ -77,17 +79,31 @@ test('repairs on Space selection without waiting for the transition or panel foc
   assert.equal(updates.length, 2);
 });
 
-test('preview retains the normal layout through intermediate Spaces and releases it on resize', async t => {
-  const { visible, shell, updates, focus } = createPanel(t);
-  assert.deepEqual(shell.style, { width: '360px', height: '807px' });
+test('the entire panel fits each Space thumbnail and returns to normal on selection', async t => {
+  const { visible, shell, root, updates, focus } = createPanel(t);
+  function checkPreview() {
+    const { width, height, scale, transformOrigin } = shell.style;
+    assert.equal(width, '360px');
+    assert.equal(height, '807px');
+    const w = parseFloat(width) * Number(scale || 1);
+    const h = parseFloat(height) * Number(scale || 1);
+    assert.ok(w <= window.innerWidth && h <= window.innerHeight, `${w}x${h} clipped in ${window.innerWidth}x${window.innerHeight}`);
+    assert.ok(w === window.innerWidth || h === window.innerHeight);
+    assert.equal(transformOrigin, 'top left');
+  }
+  checkPreview();
   visible(false);
   Object.assign(window, { innerWidth: 76, innerHeight: 168 });
   visible(true);
-  assert.deepEqual(shell.style, { width: '360px', height: '807px' });
+  checkPreview();
+  Object.assign(window, { innerWidth: 105, innerHeight: 233 });
+  window.dispatchEvent(new Event('resize'));
+  checkPreview();
   focus(7);
   Object.assign(window, full);
   window.dispatchEvent(new Event('resize'));
-  assert.deepEqual(shell.style, { width: '', height: '' });
+  assert.deepEqual(shell.style, normalStyle);
+  assert.equal(root.style.overflow, '');
   await flush();
   assert.deepEqual(updates, []);
 });
@@ -109,5 +125,5 @@ test('cancels pending work on focus loss, hide, window changes and unmount', asy
   stop();
   await flush();
   assert.deepEqual(updates, []);
-  assert.deepEqual(shell.style, { width: '', height: '' });
+  assert.deepEqual(shell.style, normalStyle);
 });

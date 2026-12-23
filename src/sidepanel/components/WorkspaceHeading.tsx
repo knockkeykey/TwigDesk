@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { useEffect, useRef } from 'react';
 import { prefersReducedMotion } from '../../shared/motion';
 import { WorkspaceFolder } from './WorkspaceFolder';
@@ -121,7 +122,7 @@ export function WorkspaceHeading({
       <button
         className={ungrouped ? 'ws-collapse-btn ungrouped-title' : 'ws-collapse-btn'}
         aria-expanded={!collapsed}
-        aria-label={collapsed ? '展开工作区' : '折叠工作区'}
+        aria-label={collapsed ? tr("展开工作区") : tr("折叠工作区")}
         onClick={event => {
           cancelClick();
           if (!searching) {
@@ -139,7 +140,7 @@ export function WorkspaceHeading({
       ) : (
         <button
           className="ws-title"
-          title={`${name}（吸顶时单击回到开头，双击重命名）`}
+          title={tr("{0}（吸顶时单击回到开头，双击重命名）", name)}
           onPointerDown={cancelClick}
           onClick={event => {
             const title = event.currentTarget;
@@ -162,7 +163,7 @@ export function WorkspaceHeading({
         </button>
       )}
       <span className="ws-count">{count}</span>
-      {windowBadge && <span className="ws-window-badge" title={`位于 ${windowBadge}`}>{windowBadge}</span>}
+      {windowBadge && <span className="ws-window-badge" title={tr("位于 {0}", windowBadge)}>{windowBadge}</span>}
     </div>
   );
 }

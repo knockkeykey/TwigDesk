@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Clock, Pencil, Timer, Trash2 } from 'lucide-react';
 import type { TodoItem } from '../../shared/types';
@@ -95,7 +96,7 @@ const TodoEditTextarea: React.FC<TodoEditTextareaProps> = ({
       className="todo-edit-input"
       rows={1}
       value={draft}
-      aria-label="编辑待办内容"
+      aria-label={tr("编辑待办内容")}
       onChange={(e) => setDraft(e.target.value)}
       onKeyDown={handleKeyDown}
       onBlur={commitEdit}
@@ -162,7 +163,7 @@ export const TodoRow: React.FC<TodoRowProps> = ({
               className={`todo-due todo-due-btn ${
                 due.overdue ? 'overdue' : due.countdown ? 'countdown' : ''
               } ${isTimeOpen ? 'active' : ''}`}
-              title="修改或清除时间"
+              title={tr("修改或清除时间")}
               onClick={(e) => onOpenTimePicker(todo, e.currentTarget)}
             >
               {due.countdown ? <Timer size={10} /> : <Clock size={10} />}
@@ -178,7 +179,7 @@ export const TodoRow: React.FC<TodoRowProps> = ({
               <button
                 type="button"
                 className="todo-edit-btn"
-                title="编辑待办"
+                title={tr("编辑待办")}
                 onClick={() => onStartEdit(todo.id)}
               >
                 <Pencil size={12} />
@@ -189,7 +190,7 @@ export const TodoRow: React.FC<TodoRowProps> = ({
               <button
                 type="button"
                 className={`todo-time-btn ${isTimeOpen ? 'active' : ''}`}
-                title="设置时间"
+                title={tr("设置时间")}
                 onClick={(e) => onOpenTimePicker(todo, e.currentTarget)}
               >
                 <Clock size={12} />
@@ -200,7 +201,7 @@ export const TodoRow: React.FC<TodoRowProps> = ({
               <button
                 type="button"
                 className="todo-cal-jump"
-                title="定位到该日期"
+                title={tr("定位到该日期")}
                 onClick={() => onJumpDate(todo.dueAt!)}
               >
                 <CalendarDays size={12} />
@@ -210,7 +211,7 @@ export const TodoRow: React.FC<TodoRowProps> = ({
             <button
               type="button"
               className="todo-del"
-              title="删除待办"
+              title={tr("删除待办")}
               onClick={() => onDelete(todo.id)}
             >
               <Trash2 size={12} />

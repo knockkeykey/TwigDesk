@@ -27,8 +27,9 @@ try {
     globalThis.analyticsBatches = [];
     globalThis.fetch = async (url, init) => {
       if (url.endsWith('/analytics')) {
-        globalThis.analyticsBatches.push(JSON.parse(init.body));
-        return Response.json({ ok: true });
+        const body = JSON.parse(init.body);
+        globalThis.analyticsBatches.push(body);
+        return Response.json({ ok: true, accepted: body.batch.length });
       }
       if (url.endsWith('/models')) {
         globalThis.connections = (globalThis.connections || 0) + 1;

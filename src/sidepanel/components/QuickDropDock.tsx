@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Inbox, Plus } from 'lucide-react';
 import { usePresence } from '../../shared/motion';
@@ -108,7 +109,7 @@ export const QuickDropDock: React.FC<QuickDropDockProps> = ({
     <aside
       className="quick-drop-dock"
       data-presence={presenceState}
-      aria-label="快速移入工作区"
+      aria-label={tr("快速移入工作区")}
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -166,7 +167,7 @@ export const QuickDropDock: React.FC<QuickDropDockProps> = ({
               <span className="quick-drop-dot" />
               <span className="quick-drop-name">{ws.name}</span>
               {isCurrent ? (
-                <span className="quick-drop-badge">当前</span>
+                <span className="quick-drop-badge">{tr("当前")}</span>
               ) : (
                 <span className="quick-drop-count">{count}</span>
               )}
@@ -201,7 +202,7 @@ export const QuickDropDock: React.FC<QuickDropDockProps> = ({
           }}
         >
           <Plus size={12} className="quick-drop-chip-icon" />
-          <span className="quick-drop-name">新建工作区</span>
+          <span className="quick-drop-name">{tr("新建工作区")}</span>
         </div>
       </div>
     </aside>

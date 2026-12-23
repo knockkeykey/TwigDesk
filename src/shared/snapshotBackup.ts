@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { TitleBackup } from './tabTitles';
 import { createInitialState } from './storage';
 import { isStateBackup } from './stateBackup';
@@ -31,7 +32,7 @@ export async function normalizeSnapshotBackup(payload: unknown): Promise<{
   snapshots: Snapshot[]; invalid: unknown[]; aiTitles?: TitleBackup; stashedImageData?: Record<string, string>;
 }> {
   const safe = redactBackup(payload);
-  if (safe && typeof safe === 'object' && 'format' in safe && !isFullSnapshotBackup(safe)) throw new Error('不支持的备份格式或版本');
+  if (safe && typeof safe === 'object' && 'format' in safe && !isFullSnapshotBackup(safe)) throw new Error(tr("不支持的备份格式或版本"));
   const snapshots: Snapshot[] = [], invalid: unknown[] = [];
   const add = async (entry: unknown) => {
     const parsed = parseSnapshot(entry);
@@ -39,9 +40,9 @@ export async function normalizeSnapshotBackup(payload: unknown): Promise<{
     else invalid.push(entry);
   };
   if (isFullSnapshotBackup(safe)) {
-    const current = { id: 'import_current', createdAt: safe.exportedAt, reason: 'imported', label: '备份中的当前数据', data: safe.current };
+    const current = { id: 'import_current', createdAt: safe.exportedAt, reason: 'imported', label: tr("备份中的当前数据"), data: safe.current };
     const parsed = parseSnapshot(current);
-    if (!parsed) throw new Error('备份中的当前数据无效，未导入');
+    if (!parsed) throw new Error(tr("备份中的当前数据无效，未导入"));
     const key = await identity(parsed.data);
     snapshots.push({ ...parsed, id: `ss_import_${key}`, importKey: key });
     const history = safe.history as any;
@@ -50,12 +51,12 @@ export async function normalizeSnapshotBackup(payload: unknown): Promise<{
       if (Array.isArray(history.invalidSnapshots)) invalid.push(...history.invalidSnapshots);
     } else if (history !== undefined) invalid.push(history);
   } else {
-    if (!isStateBackup(safe)) throw new Error('无效或不支持的备份文件');
+    if (!isStateBackup(safe)) throw new Error(tr("无效或不支持的备份文件"));
     const base = createInitialState();
     const state = { ...base, ...safe, settings: { ...base.settings, ...(safe.settings ?? {}) } };
     const data = backupData(state), key = await identity(data);
-    await add({ id: `ss_import_${key}`, importKey: key, createdAt: Date.now(), reason: 'imported', label: '旧版备份中的数据', data });
-    if (!snapshots.length) throw new Error('旧版备份结构无效');
+    await add({ id: `ss_import_${key}`, importKey: key, createdAt: Date.now(), reason: 'imported', label: tr("旧版备份中的数据"), data });
+    if (!snapshots.length) throw new Error(tr("旧版备份结构无效"));
   }
   return { snapshots, invalid, ...(isFullSnapshotBackup(safe) && safe.aiTitles ? { aiTitles: safe.aiTitles } : {}), stashedImageData: (safe as any).stashedImageData };
 }

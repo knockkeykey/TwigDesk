@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
 import { allowedPage, genericSection } from '../shared/aiPlan';
 import { buildSanitizedAiPayload } from '../shared/deepseekOrganize';
@@ -76,17 +77,17 @@ export async function generateVirtualTabName(
 ): Promise<{ ok: true; title: string; emoji?: string } | { ok: false; needsApiKey?: boolean; error: string }> {
   const ai = resolveAiConfig(state.settings);
   if (!ai.ready) {
-    return { ok: false, needsApiKey: true, error: '请先配置 AI 服务' };
+    return { ok: false, needsApiKey: true, error: tr("请先配置 AI 服务") };
   }
   const node = state.tabs[virtualTabId];
   if (!node || !node.virtual) {
-    return { ok: false, error: '虚拟标签页不存在' };
+    return { ok: false, error: tr("虚拟标签页不存在") };
   }
   const children = collectVirtualDescendants(state, virtualTabId);
   if (!children.length) {
-    return { ok: false, error: '该虚拟标签页下没有可供 AI 读取的网页（或均在排除名单中）' };
+    return { ok: false, error: tr("该虚拟标签页下没有可供 AI 读取的网页（或均在排除名单中）") };
   }
-  const wsName = state.workspaces.find((w) => w.id === node.workspaceId)?.name ?? '未分组';
+  const wsName = state.workspaces.find((w) => w.id === node.workspaceId)?.name ?? tr("未分组");
   const items = buildSanitizedAiPayload(children).map((item, idx) => ({
     id: idx + 1,
     title: redact(item.title),
@@ -114,7 +115,7 @@ export async function generateVirtualTabName(
 
   const parsed = parseVirtualNameReply(res.content);
   if (!parsed) {
-    return { ok: false, error: 'AI 未能生成有效名称，请重试' };
+    return { ok: false, error: tr("AI 未能生成有效名称，请重试") };
   }
   return { ok: true, ...parsed };
 }

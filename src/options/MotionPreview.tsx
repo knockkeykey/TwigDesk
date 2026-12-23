@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { useLayoutEffect, useRef } from 'react';
 import { ChevronRight, FileText, Folder, ListChecks, Notebook, RotateCcw, X } from 'lucide-react';
 import {
@@ -64,12 +65,11 @@ export function TabRemovalPreview(props: PreviewProps) {
   return (
     <div className="motion-preview">
       <div className="motion-sample removal-sample" aria-hidden="true">
-        <div ref={first}><FileText size={15} />项目文档<X size={13} /></div>
-        <div ref={second}><ListChecks size={15} />待办清单</div>
+        <div ref={first}><FileText size={15} />{tr("项目文档")}<X size={13} /></div>
+        <div ref={second}><ListChecks size={15} />{tr("待办清单")}</div>
       </div>
-      <button type="button" onClick={replay} aria-label="重播关闭标签页动画">
-        <RotateCcw size={13} />重播
-      </button>
+      <button type="button" onClick={replay} aria-label={tr("重播关闭标签页动画")}>
+        <RotateCcw size={13} />{tr("重播")} </button>
     </div>
   );
 }
@@ -95,17 +95,16 @@ export function TreePreview(props: PreviewProps & { opening: boolean }) {
   return (
     <div className="motion-preview">
       <div className="motion-sample tree-sample" aria-hidden="true" data-opening={opening}>
-        <div className="sample-row"><ChevronRight ref={arrow} size={13} /><Folder size={15} />项目资料</div>
+        <div className="sample-row"><ChevronRight ref={arrow} size={13} /><Folder size={15} />{tr("项目资料")}</div>
         <div ref={branch} className="sample-children">
-          <div className="sample-row"><FileText size={15} />项目文档</div>
-          <div className="sample-row"><ListChecks size={15} />待办清单</div>
+          <div className="sample-row"><FileText size={15} />{tr("项目文档")}</div>
+          <div className="sample-row"><ListChecks size={15} />{tr("待办清单")}</div>
         </div>
-        <div className="sample-row"><Notebook size={15} />工作笔记</div>
-        <div className="sample-row"><FileText size={15} />会议记录</div>
+        <div className="sample-row"><Notebook size={15} />{tr("工作笔记")}</div>
+        <div className="sample-row"><FileText size={15} />{tr("会议记录")}</div>
       </div>
-      <button type="button" onClick={replay} aria-label={opening ? '重播树展开动画' : '重播树收起动画'}>
-        <RotateCcw size={13} />重播
-      </button>
+      <button type="button" onClick={replay} aria-label={opening ? tr("重播树展开动画") : tr("重播树收起动画")}>
+        <RotateCcw size={13} />{tr("重播")} </button>
     </div>
   );
 }

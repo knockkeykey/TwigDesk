@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { workspaceForEdit } from './defaultWorkspace';
 import type { AppState, RuntimeMessage, StashedImage } from './types';
 
@@ -11,8 +12,8 @@ function openDatabase(): Promise<IDBDatabase> {
     database = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DATABASE, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
-      request.onerror = () => reject(request.error ?? new Error('无法打开图片存储'));
-      request.onblocked = () => reject(new Error('图片存储正在升级，请关闭其他 TwigDesk 页面后重试'));
+      request.onerror = () => reject(request.error ?? new Error(tr("无法打开图片存储")));
+      request.onblocked = () => reject(new Error(tr("图片存储正在升级，请关闭其他 TwigDesk 页面后重试")));
       request.onsuccess = () => {
         const db = request.result;
         db.onversionchange = () => { db.close(); database = undefined; };
@@ -29,14 +30,14 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
     const tx = db.transaction(STORE, mode);
     const request = action(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(request.result);
-    tx.onabort = () => reject(tx.error ?? request.error ?? new Error('图片保存失败'));
+    tx.onabort = () => reject(tx.error ?? request.error ?? new Error(tr("图片保存失败")));
     tx.onerror = () => {}; // onabort reports the final transaction result.
   });
 }
 
 export async function getStashedImage(id: string): Promise<Blob> {
   const record = await transaction<ImageRecord | undefined>('readonly', store => store.get(id));
-  if (!record) throw new Error('未找到本机图片，请从完整备份恢复');
+  if (!record) throw new Error(tr("未找到本机图片，请从完整备份恢复"));
   return record.blob;
 }
 
@@ -74,7 +75,7 @@ function validImage(image: StashedImage): boolean {
 export async function stageImage(blob: Blob, name: string): Promise<StashedImage> {
   const image: StashedImage = { id: `img_${crypto.randomUUID()}`, name, type: blob.type,
     size: blob.size, createdAt: Date.now() };
-  if (!validImage(image)) throw new Error('请选择有效的图片文件');
+  if (!validImage(image)) throw new Error(tr("请选择有效的图片文件"));
   // A lease protects uploads while they await registration in the background queue.
   await transaction('readwrite', store => store.add({ id: image.id, blob, pendingUntil: Date.now() + 3600_000 }));
   return image;
@@ -82,9 +83,9 @@ export async function stageImage(blob: Blob, name: string): Promise<StashedImage
 
 export async function commitImageBlobs(images: StashedImage[]): Promise<void> {
   for (const image of images) {
-    if (!validImage(image)) throw new Error('图片信息无效');
+    if (!validImage(image)) throw new Error(tr("图片信息无效"));
     const blob = await getStashedImage(image.id);
-    if (blob.size !== image.size || blob.type !== image.type) throw new Error('图片文件不完整，请重新添加');
+    if (blob.size !== image.size || blob.type !== image.type) throw new Error(tr("图片文件不完整，请重新添加"));
   }
   if (images.length) await transaction('readwrite', store => {
     // Update leases inside the transaction, without loading/copying image bytes again.
@@ -114,13 +115,13 @@ export async function pruneImageBlobs(...roots: unknown[]): Promise<void> {
 type StashMessage = Extract<RuntimeMessage, { type: 'ADD_STASH_IMAGES' | 'DELETE_STASH_IMAGE' }>;
 export async function updateImageStash(state: AppState, msg: StashMessage, persist: () => Promise<void>) {
   const workspace = workspaceForEdit(state, msg.workspaceId);
-  if (!workspace) return { ok: false, error: '工作区已不存在，图片未保存' };
+  if (!workspace) return { ok: false, error: tr("工作区已不存在，图片未保存") };
   const previous = workspace.stashedImages;
   const previousEnabled = workspace.todosEnabled;
   const updatedAt = workspace.updatedAt;
   try {
     if (msg.type === 'ADD_STASH_IMAGES') {
-      if (!Array.isArray(msg.images) || !msg.images.length) throw new Error('没有可保存的图片');
+      if (!Array.isArray(msg.images) || !msg.images.length) throw new Error(tr("没有可保存的图片"));
       await commitImageBlobs(msg.images);
       const existing = new Set((previous ?? []).map(image => image.id));
       workspace.todosEnabled = true;
@@ -135,7 +136,7 @@ export async function updateImageStash(state: AppState, msg: StashMessage, persi
     workspace.todosEnabled = previousEnabled;
     workspace.stashedImages = previous;
     workspace.updatedAt = updatedAt;
-    return { ok: false, error: error instanceof Error ? error.message : '图片保存失败，请重试' };
+    return { ok: false, error: error instanceof Error ? error.message : tr("图片保存失败，请重试") };
   }
 }
 
@@ -143,7 +144,7 @@ function blobDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error('无法读取备份图片'));
+    reader.onerror = () => reject(new Error(tr("无法读取备份图片")));
     reader.readAsDataURL(blob);
   });
 }
@@ -167,7 +168,7 @@ export async function exportImageBackup<T extends object>(state: T, allowMissing
   for (const image of collectStashedImages(state).values()) {
     try {
       const blob = await getStashedImage(image.id);
-      if (blob.size !== image.size || blob.type !== image.type) throw new Error('原图不完整');
+      if (blob.size !== image.size || blob.type !== image.type) throw new Error(tr("原图不完整"));
       stashedImageData[image.id] = await blobDataUrl(blob);
     } catch (error) {
       if (!allowMissing) throw error;
@@ -178,13 +179,13 @@ export async function exportImageBackup<T extends object>(state: T, allowMissing
 }
 
 export async function prepareImageBackup<T = AppState>(payload: unknown, allowMissing = false): Promise<{ payload: T; stagedIds: string[] }> {
-  if (!payload || typeof payload !== 'object') throw new Error('无效的备份文件');
+  if (!payload || typeof payload !== 'object') throw new Error(tr("无效的备份文件"));
   const copy = JSON.parse(JSON.stringify(payload)) as { stashedImageData?: Record<string, string> };
   const replacements = new Map<string, StashedImage>();
   const stagedIds: string[] = [];
   try {
     for (const image of collectStashedImages(copy).values()) {
-      if (!validImage(image)) { if (allowMissing) continue; throw new Error('备份中的图片信息无效'); }
+      if (!validImage(image)) { if (allowMissing) continue; throw new Error(tr("备份中的图片信息无效")); }
       const encoded = copy.stashedImageData?.[image.id];
       if (typeof encoded !== 'string' || !encoded.startsWith(`data:${image.type};base64,`)) {
         if (allowMissing) {
@@ -192,11 +193,11 @@ export async function prepareImageBackup<T = AppState>(payload: unknown, allowMi
           replacements.set(image.id, { ...image, id: `img_missing_${crypto.randomUUID()}` });
           continue;
         }
-        throw new Error('备份缺少原图，请使用包含图片的完整备份');
+        throw new Error(tr("备份缺少原图，请使用包含图片的完整备份"));
       }
       const binary = atob(encoded.slice(encoded.indexOf(',') + 1));
       const blob = new Blob([Uint8Array.from(binary, char => char.charCodeAt(0))], { type: image.type });
-      if (blob.size !== image.size) throw new Error('备份中的图片文件不完整');
+      if (blob.size !== image.size) throw new Error(tr("备份中的图片文件不完整"));
       // Imported IDs never overwrite a live image or one retained in history.
       const replacement = await stageImage(blob, image.name);
       stagedIds.push(replacement.id);

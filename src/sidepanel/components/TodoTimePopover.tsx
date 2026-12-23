@@ -1,3 +1,4 @@
+import { monthTitle, tr, weekdays } from '../../shared/i18n';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -28,14 +29,13 @@ const COUNTDOWN_MINUTES: Record<CountdownPreset, number> = {
 };
 
 const QUICK_DURATIONS: Array<{ label: string; minutes: number }> = [
-  { label: '5分', minutes: 5 },
-  { label: '15分', minutes: 15 },
-  { label: '25分', minutes: 25 },
-  { label: '45分', minutes: 45 },
-  { label: '2小时', minutes: 120 },
+  { get label() { return tr("5分"); }, minutes: 5 },
+  { get label() { return tr("15分"); }, minutes: 15 },
+  { get label() { return tr("25分"); }, minutes: 25 },
+  { get label() { return tr("45分"); }, minutes: 45 },
+  { get label() { return tr("2小时"); }, minutes: 120 },
 ];
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 const QUICK_TIMES: Array<{ label: string; hour: number; minute: number }> = [
   { label: '09:30', hour: 9, minute: 30 },
   { label: '12:00', hour: 12, minute: 0 },
@@ -88,23 +88,23 @@ function getDefaultDate(): Date {
 function formatDurationLabel(totalMinutes: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
-  if (hours > 0 && mins > 0) return `${hours}小时${mins}分后`;
-  if (hours > 0) return `${hours}小时后`;
-  return `${mins}分钟后`;
+  if (hours > 0 && mins > 0) return tr("{0}小时{1}分后", hours, mins);
+  if (hours > 0) return tr("{0}小时后", hours);
+  return tr("{0}分钟后", mins);
 }
 
 function formatTargetPreview(totalMinutes: number): string {
-  if (totalMinutes <= 0) return '请设置至少 1 分钟';
+  if (totalMinutes <= 0) return tr("请设置至少 1 分钟");
   const now = new Date();
   const target = new Date(now.getTime() + totalMinutes * 60_000);
   const hhmm = `${pad2(target.getHours())}:${pad2(target.getMinutes())}`;
-  if (isSameDay(now, target)) return `预计 今天 ${hhmm} 提醒`;
+  if (isSameDay(now, target)) return tr("预计 今天 {0} 提醒", hhmm);
 
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (isSameDay(tomorrow, target)) return `预计 明天 ${hhmm} 提醒`;
+  if (isSameDay(tomorrow, target)) return tr("预计 明天 {0} 提醒", hhmm);
 
-  return `预计 ${target.getMonth() + 1}/${target.getDate()} ${hhmm} 提醒`;
+  return tr("预计 {0}/{1} {2} 提醒", target.getMonth() + 1, target.getDate(), hhmm);
 }
 
 interface CalendarCell {
@@ -338,11 +338,11 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
       {panel === 'quick' && (
         <>
           <div className="apple-dt-header">
-            <div className="apple-dt-month-title">{hasDue ? '修改时间' : '设置时间'}</div>
+            <div className="apple-dt-month-title">{hasDue ? tr("修改时间") : tr("设置时间")}</div>
             <button
               type="button"
               className="apple-dt-nav-btn"
-              title="关闭"
+              title={tr("关闭")}
               onClick={onClose}
             >
               <X size={13} />
@@ -352,7 +352,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
           <div className="todo-tp-section">
             <div className="todo-tp-label">
               <Timer size={11} />
-              <span>倒计时</span>
+              <span>{tr("倒计时")}</span>
             </div>
             <div className="todo-tp-chips">
               <button
@@ -360,21 +360,19 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                 className="time-chip"
                 onClick={() => handleQuickPreset('10m')}
               >
-                10分钟后
-              </button>
+                {tr("10分钟后")} </button>
               <button
                 type="button"
                 className="time-chip"
                 onClick={() => handleQuickPreset('30m')}
               >
-                半小时后
-              </button>
+                {tr("半小时后")} </button>
               <button
                 type="button"
                 className="time-chip todo-tp-custom-chip"
                 onClick={openCountdownPanel}
               >
-                <span>自定义</span>
+                <span>{tr("自定义")}</span>
                 <ChevronRight size={11} />
               </button>
             </div>
@@ -383,7 +381,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
           <div className="todo-tp-section">
             <div className="todo-tp-label">
               <Calendar size={11} />
-              <span>日期</span>
+              <span>{tr("日期")}</span>
             </div>
             <div className="todo-tp-chips">
               <button
@@ -391,28 +389,25 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                 className="time-chip"
                 onClick={() => handleQuickPreset('today')}
               >
-                今天
-              </button>
+                {tr("今天")} </button>
               <button
                 type="button"
                 className="time-chip"
                 onClick={() => handleQuickPreset('tomorrow')}
               >
-                明天
-              </button>
+                {tr("明天")} </button>
               <button
                 type="button"
                 className="time-chip"
                 onClick={() => handleQuickPreset('friday')}
               >
-                本周五
-              </button>
+                {tr("本周五")} </button>
               <button
                 type="button"
                 className="time-chip todo-tp-custom-chip"
                 onClick={openDatePanel}
               >
-                <span>自定义日期</span>
+                <span>{tr("自定义日期")}</span>
                 <ChevronRight size={11} />
               </button>
             </div>
@@ -427,8 +422,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                   className="apple-dt-clear-btn todo-tp-clear-btn"
                   onClick={handleClear}
                 >
-                  清除时间
-                </button>
+                  {tr("清除时间")} </button>
               </div>
             </>
           )}
@@ -444,7 +438,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
               onClick={() => setPanel('quick')}
             >
               <ChevronLeft size={13} />
-              <span>自定义倒计时</span>
+              <span>{tr("自定义倒计时")}</span>
             </button>
             <span className="apple-cd-preview-badge">
               {formatDurationLabel(Math.max(1, totalCdMinutes))}
@@ -458,7 +452,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                   type="text"
                   inputMode="numeric"
                   maxLength={2}
-                  aria-label="倒计时小时"
+                  aria-label={tr("倒计时小时")}
                   className="apple-dt-time-num apple-cd-num"
                   value={cdHourText}
                   onFocus={(e) => e.currentTarget.select()}
@@ -487,7 +481,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                     applyDurationDraft(cdHours + (e.deltaY < 0 ? 1 : -1), cdMinutes);
                   }}
                 />
-                <span className="apple-cd-unit">小时</span>
+                <span className="apple-cd-unit">{tr("小时")}</span>
               </div>
             </div>
 
@@ -497,7 +491,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                   type="text"
                   inputMode="numeric"
                   maxLength={2}
-                  aria-label="倒计时分钟"
+                  aria-label={tr("倒计时分钟")}
                   className="apple-dt-time-num apple-cd-num"
                   value={cdMinuteText}
                   onFocus={(e) => e.currentTarget.select()}
@@ -526,7 +520,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                     applyDurationDraft(cdHours, cdMinutes + (e.deltaY < 0 ? 5 : -5));
                   }}
                 />
-                <span className="apple-cd-unit">分钟</span>
+                <span className="apple-cd-unit">{tr("分钟")}</span>
               </div>
             </div>
           </div>
@@ -554,16 +548,13 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
           <div className="apple-dt-footer">
             {hasDue ? (
               <button type="button" className="apple-dt-clear-btn" onClick={handleClear}>
-                清除时间
-              </button>
+                {tr("清除时间")} </button>
             ) : (
               <button type="button" className="apple-dt-clear-btn" onClick={() => setPanel('quick')}>
-                返回
-              </button>
+                {tr("返回")} </button>
             )}
             <button type="button" className="apple-dt-done-btn" onClick={handleCountdownDone}>
-              完成
-            </button>
+              {tr("完成")} </button>
           </div>
         </>
       )}
@@ -577,9 +568,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
               onClick={() => setPanel('quick')}
             >
               <ChevronLeft size={13} />
-              <span>
-                {viewYear}年{viewMonth + 1}月
-              </span>
+              <span>{monthTitle(viewYear, viewMonth)}</span>
             </button>
             <div className="apple-dt-nav">
               <button
@@ -600,10 +589,9 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                   setViewMonth(next.getMonth());
                   syncDateDraft(next);
                 }}
-                title="跳到今天"
+                title={tr("跳到今天")}
               >
-                今天
-              </button>
+                {tr("今天")} </button>
               <button
                 type="button"
                 className="apple-dt-nav-btn"
@@ -615,7 +603,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                     setViewMonth((m) => m - 1);
                   }
                 }}
-                title="上个月"
+                title={tr("上个月")}
               >
                 <ChevronLeft size={14} />
               </button>
@@ -630,7 +618,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                     setViewMonth((m) => m + 1);
                   }
                 }}
-                title="下个月"
+                title={tr("下个月")}
               >
                 <ChevronRight size={14} />
               </button>
@@ -638,7 +626,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
           </div>
 
           <div className="apple-dt-weekdays">
-            {WEEKDAYS.map((w) => (
+            {weekdays().map((w) => (
               <div key={w} className="apple-dt-weekday">
                 {w}
               </div>
@@ -691,14 +679,13 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
             <div className="apple-dt-time-row">
               <span className="apple-dt-time-label">
                 <Clock size={12} />
-                时间
-              </span>
+                {tr("时间")} </span>
               <div className="apple-dt-time-pill">
                 <input
                   type="text"
                   inputMode="numeric"
                   maxLength={2}
-                  aria-label="小时"
+                  aria-label={tr("小时")}
                   className="apple-dt-time-num"
                   value={dtHourText}
                   onFocus={(e) => e.currentTarget.select()}
@@ -735,7 +722,7 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
                   type="text"
                   inputMode="numeric"
                   maxLength={2}
-                  aria-label="分钟"
+                  aria-label={tr("分钟")}
                   className="apple-dt-time-num"
                   value={dtMinuteText}
                   onFocus={(e) => e.currentTarget.select()}
@@ -793,16 +780,13 @@ export const TodoTimePopover: React.FC<TodoTimePopoverProps> = ({
           <div className="apple-dt-footer">
             {hasDue ? (
               <button type="button" className="apple-dt-clear-btn" onClick={handleClear}>
-                清除时间
-              </button>
+                {tr("清除时间")} </button>
             ) : (
               <button type="button" className="apple-dt-clear-btn" onClick={() => setPanel('quick')}>
-                返回
-              </button>
+                {tr("返回")} </button>
             )}
             <button type="button" className="apple-dt-done-btn" onClick={handleDateDone}>
-              完成
-            </button>
+              {tr("完成")} </button>
           </div>
         </>
       )}

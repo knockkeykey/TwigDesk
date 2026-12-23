@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { RECENT_TABS_LIMIT } from '../../shared/externalTabReturn';
@@ -47,20 +48,20 @@ export const RecentTabsButton: React.FC<{
         tabId,
       });
       if (result?.ok) onSuccess();
-      else onShowToast(result?.error || '返回未完成，请重试');
+      else onShowToast(result?.error || tr("返回未完成，请重试"));
     } catch {
-      onShowToast('返回未完成，请重试');
+      onShowToast(tr("返回未完成，请重试"));
     } finally {
       lockRef.current = false;
       setPending(false);
     }
   };
-  const topLabel = topTab ? (topTab.title || topTab.url || '原标签页') : '';
+  const topLabel = topTab ? (topTab.title || topTab.url || tr("原标签页")) : '';
   const buttonTitle = !canReturn
-    ? '暂无可返回的标签页'
+    ? tr("暂无可返回的标签页")
     : recentTabs.length > 1
-      ? `左键返回：${topLabel} · 右键/长按查看最近 (${recentTabs.length})`
-      : `返回：${topLabel}`;
+      ? tr("左键返回：{0} · 右键/长按查看最近 ({1})", topLabel, recentTabs.length)
+      : tr("返回：{0}", topLabel);
 
   return (
     <TabJumpButton
@@ -69,9 +70,9 @@ export const RecentTabsButton: React.FC<{
       title={buttonTitle}
       disabled={!canReturn || pending}
       targets={recentTabs}
-      menuLabel="最近访问"
-      firstBadge="上一个"
-      caption={tab => tab.workspaceId ? workspaceNameMap.get(tab.workspaceId) || '工作区' : ungroupedName}
+      menuLabel={tr("最近访问")}
+      firstBadge={tr("上一个")}
+      caption={tab => tab.workspaceId ? workspaceNameMap.get(tab.workspaceId) || tr("工作区") : ungroupedName}
       onClick={() => topTab && void returnToTab(topTab.tabId)}
       onJump={returnToTab}
     >

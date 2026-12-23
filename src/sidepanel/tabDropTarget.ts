@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { compareTabOrder, type TreeTabItem, type WorkspaceTreeRow } from '../shared/tree';
 import type { TabNode, WorkspaceDivider } from '../shared/types';
 
@@ -138,12 +139,12 @@ export function formatDropLabel(
   resolveTitle: (tabId: number) => string | undefined,
 ): DropIndicatorLabel | null {
   if (cue.intent === 'sibling') return null;
-  if (cue.intent === 'root') return { prefix: '移出到根级' };
+  if (cue.intent === 'root') return { prefix: tr("移出到根级") };
   const name = cue.labelTabId !== undefined ? resolveTitle(cue.labelTabId)?.trim() : '';
   if (cue.intent === 'outdent') {
-    return name ? { prefix: '与「', name, suffix: '」同级' } : { prefix: '提至上一级' };
+    return name ? { prefix: tr("与「"), name, suffix: tr("」同级") } : { prefix: tr("提至上一级") };
   }
-  return name ? { prefix: '成为「', name, suffix: '」子级' } : { prefix: '成为子级' };
+  return name ? { prefix: tr("成为「"), name, suffix: tr("」子级") } : { prefix: tr("成为子级") };
 }
 
 export function computeIndentStep(maxDepth: number): number {

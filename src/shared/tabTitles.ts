@@ -1,9 +1,10 @@
+import { tr } from './i18n';
 import type { TabNode } from './types';
 
 export const titleSources = {
-  title: '网页原标题', site: '域名与有效路径', query: '搜索关键词',
-  headings: '网页主标题与副标题', meta: '网页摘要与分享信息', specific: '网站专属信息',
-  excerpt: '正文核心片段', workspace: '工作区名称', parent: '父级网页标题', tag: '已有标签',
+  get title() { return tr("网页原标题"); }, get site() { return tr("域名与有效路径"); }, get query() { return tr("搜索关键词"); },
+  get headings() { return tr("网页主标题与副标题"); }, get meta() { return tr("网页摘要与分享信息"); }, get specific() { return tr("网站专属信息"); },
+  get excerpt() { return tr("正文核心片段"); }, get workspace() { return tr("工作区名称"); }, get parent() { return tr("父级网页标题"); }, get tag() { return tr("已有标签"); },
 };
 export type Sources = Record<keyof typeof titleSources, boolean>;
 export type TitleConfig = {
@@ -64,8 +65,8 @@ export type TitleRecord = {
 };
 export type TitleBackup = { version: 1; config: Partial<TitleConfig>; records: TitleRecord[] };
 export const pointLabels = {
-  snapshot: '手动快照', edit: '修改标题前', generate: '重新生成前', original: '保留原标题前',
-  settings: '更改设置前', clear: '清空缓存前', clean: '清理缓存前', import: '导入前', recover: '恢复前',
+  get snapshot() { return tr("手动快照"); }, get edit() { return tr("修改标题前"); }, get generate() { return tr("重新生成前"); }, get original() { return tr("保留原标题前"); },
+  get settings() { return tr("更改设置前"); }, get clear() { return tr("清空缓存前"); }, get clean() { return tr("清理缓存前"); }, get import() { return tr("导入前"); }, get recover() { return tr("恢复前"); },
 } as const;
 export type TitlePoint = { id: string; time: number; reason: keyof typeof pointLabels; count: number };
 export type TitleRow = { identity: string; display?: string; ai?: string; custom?: string; original?: boolean };

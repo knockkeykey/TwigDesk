@@ -1,3 +1,4 @@
+import { tr, language, startLanguage } from '../shared/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, Moon, PanelLeft, RotateCcw, Settings, Sun } from 'lucide-react';
@@ -13,27 +14,32 @@ import { previewCommands } from './runtime';
 import './preview.css';
 
 declare const __PREVIEW_TIME__: string;
-const updated = new Date(__PREVIEW_TIME__).toLocaleString('zh-CN', {
-  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-});
 const requested = new URLSearchParams(location.search).get('scene');
-const shortLabels: Record<Scene, string> = {
-  overview: '切换场景', ai: 'AI 模拟', 'todos-themes': '待办日历',
-  widgets: '小组件', 'browser-groups': '未分组', empty: '空白场景',
-};
 const initial = requested && Object.hasOwn(scenes, requested) ? requested as Scene : 'overview';
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const effectiveDark = (theme: ThemeMode) => theme === 'dark' || (theme === 'system' && dark.matches);
 
 function start(scene: Scene, theme: ThemeMode) {
-  const controller = createDemoRuntime(scenario(scene, theme), previewCommands());
+  sample = scenario(scene, theme);
+  activeScene = scene;
+  const controller = createDemoRuntime(sample, previewCommands());
   setMockRuntime(controller.bridge);
   applyTheme(theme);
   return controller;
 }
-let runtime = start(initial, 'system');
+let runtime: ReturnType<typeof start>;
+let sample: ReturnType<typeof scenario>;
+let activeScene: Scene;
 
 function Preview() {
+  const updated = new Date(__PREVIEW_TIME__).toLocaleString(language, {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+  const shortLabels: Record<Scene, string> = {
+    overview: tr("切换场景"), ai: tr("AI 模拟"), 'todos-themes': tr("待办日历"),
+    widgets: tr("小组件"), 'browser-groups': tr("未分组"), empty: tr("空白场景"),
+  };
+
   const [scene, setScene] = useState<Scene>(initial);
   const [options, setOptions] = useState(Boolean(location.hash));
   const [revision, setRevision] = useState(0);
@@ -61,7 +67,7 @@ function Preview() {
     setScene(next);
     setOptions(false);
     setRevision(r => r + 1);
-    show(next === 'ai' ? '点工作区的闪光图标，试试模拟整理与清扫' : next === scene ? '演示数据已重置' : scenes[next]);
+    show(next === 'ai' ? tr("点工作区的闪光图标，试试模拟整理与清扫") : next === scene ? tr("演示数据已重置") : scenes[next]);
   };
   const toggle = () => {
     const settings = runtime.getState().settings;
@@ -135,39 +141,40 @@ function Preview() {
   const blockFiles = (e: React.SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    show('预览版不保存本地文件');
+    show(tr("预览版不保存本地文件"));
   };
   return <div className="preview"
+    style={{ '--preview-key-help': JSON.stringify(tr("本地模拟，无需密钥")) } as React.CSSProperties}
     onPasteCapture={event => { if (event.clipboardData.files.length) blockFiles(event); }}
     onDropCapture={event => { if (event.dataTransfer.files.length) blockFiles(event); }}
     onClickCapture={event => {
     const el = event.target as Element;
-    if (el.closest('input[type=file], .image-stash [aria-label="选择图片"]')) return blockFiles(event);
+    if (el.closest('input[type=file], .image-stash-header .icon-btn')) return blockFiles(event);
     if (el.closest('.quest-action')) {
       event.stopPropagation();
       navigate();
-      show('预览版仅展示任务进度，已切回侧栏');
+      show(tr("预览版仅展示任务进度，已切回侧栏"));
     }
   }}>
     <header className="preview-bar">
       <div className="preview-brand">
         <img src="./icons/icon-128.png" width="28" height="28" alt="" />
-        <div><strong>TwigDesk</strong><small>演示 · {updated}</small></div>
+        <div><strong>TwigDesk</strong><small>{tr("演示 · {0}", updated)}</small></div>
       </div>
       <label className="preview-scene">
         <span>{shortLabels[scene]}</span><ChevronDown size={14}/>
-        <select aria-label="切换场景" value={scene} onChange={e => reset(e.target.value as Scene)}>
+        <select aria-label={tr("切换场景")} value={scene} onChange={e => reset(e.target.value as Scene)}>
           {Object.entries(scenes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      <button aria-label={night ? '切换浅色' : '切换深色'} onClick={toggle}>{night ? <Sun/> : <Moon/>}</button>
-      <button aria-label="重置演示数据" onClick={() => reset(scene)}><RotateCcw/></button>
-      <button aria-label={options ? '返回侧栏' : '预览设置'} onClick={() => navigate(options ? '' : '#settings')}>
+      <button aria-label={night ? tr("切换浅色") : tr("切换深色")} onClick={toggle}>{night ? <Sun/> : <Moon/>}</button>
+      <button aria-label={tr("重置演示数据")} onClick={() => reset(scene)}><RotateCcw/></button>
+      <button aria-label={options ? tr("返回侧栏") : tr("预览设置")} onClick={() => navigate(options ? '' : '#settings')}>
         {options ? <PanelLeft/> : <Settings/>}
       </button>
     </header>
     {options ? <div className="preview-options" key={'settings' + revision}>
-      <button className="preview-return" onClick={() => navigate()}>‹ 返回侧栏</button>
+      <button className="preview-return" onClick={() => navigate()}>{tr("‹ 返回侧栏")}</button>
       <Options/>
     </div> : <div className="preview-panel" key={revision}>
       <Panel embedded demoMode previewWindowId={1} onOpenPage={path => navigate('#' + (path.split('#')[1] || 'settings'))}/>
@@ -176,4 +183,16 @@ function Preview() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<Preview/>);
+const root = createRoot(document.getElementById('root')!);
+// The offline preview disallows network connections. Vite packages these as local JS chunks.
+void startLanguage(() => {
+  document.title = tr('TwigDesk · 交互预览');
+  if (!runtime) {
+    runtime = start(initial, 'system');
+  } else {
+    const next = scenario(activeScene, runtime.getState().settings.theme);
+    runtime.translateSamples(sample, next);
+    sample = next;
+  }
+  root.render(<Preview/>);
+}, async code => (await import(`../../public/locales/${code}.json`)).default);

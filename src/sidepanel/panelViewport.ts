@@ -23,6 +23,8 @@ export function watchPanelViewport(windowId: number) {
     if (!pinned || !root) return;
     pinned.style.width = '';
     pinned.style.height = '';
+    pinned.style.transformOrigin = '';
+    pinned.style.scale = '';
     root.style.overflow = '';
     pinned = null;
   }
@@ -32,12 +34,21 @@ export function watchPanelViewport(windowId: number) {
       releaseLayout();
       return;
     }
-    if (pinned || !root) return;
-    pinned = root.querySelector<HTMLElement>('.sp-shell');
-    if (!pinned) return;
-    root.style.overflow = 'clip';
-    pinned.style.width = `${before.innerWidth}px`;
-    pinned.style.height = `${before.innerHeight}px`;
+    if (!root) return;
+    if (!pinned) {
+      pinned = root.querySelector<HTMLElement>('.sp-shell');
+      if (!pinned) return;
+      root.style.overflow = 'clip';
+      pinned.style.width = `${before.innerWidth}px`;
+      pinned.style.height = `${before.innerHeight}px`;
+      pinned.style.transformOrigin = 'top left';
+    }
+    // EGO can resize the same preview again as Spaces are added. Fit the
+    // full layout into each new viewport before the root clips overflow.
+    pinned.style.scale = String(Math.min(
+      window.innerWidth / before.innerWidth,
+      window.innerHeight / before.innerHeight,
+    ));
   }
 
   function onVisibility() {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import gateway, { Report, validReport, issueStatus } from '../feedback-worker/index.mjs';
 
@@ -8,9 +9,31 @@ const { outputFiles } = await build({
     resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, write: false, platform: 'node', format: 'esm'
 });
-const { failureCode, locationOf, tabPlacementDetail, summary, diagnosticText, diagnosticExport, contextRows } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { failureCode, locationOf, tabPlacementDetail, summary, diagnosticText, diagnosticExport, contextRows, requestFeedback } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const data = {kind:'问题反馈', text:'synthetic test', images:[], contact:'test@example.com', environment:'', logs:''};
 const endpoint = 'https://example.test/submit';
+
+test('Netlify exposes only the three expected routes and keeps the feedback receipt key', async t => {
+  const rules = await readFile(new URL('../feedback-worker/netlify/public/_redirects', import.meta.url), 'utf8');
+  assert.deepEqual(rules.trim().split(/\r?\n/).map(line => line.split(/\s+/)), [
+    ['/submit', 'https://tabspace-feedback.knockkeykey.workers.dev/submit', '200!'],
+    ['/status', 'https://tabspace-feedback.knockkeykey.workers.dev/status', '200!'],
+    ['/analytics', 'https://tabspace-feedback.knockkeykey.workers.dev/analytics', '200!'],
+  ]);
+  const key = 'f'.repeat(32);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const req = new Request(url, options);
+    calls.push([req.url, req.method, req.headers.get('X-Feedback-Key'), req.redirect, req.credentials, await req.text()]);
+    return Response.json({number: 9, status: '已收到'});
+  });
+  await requestFeedback(key, data);
+  await requestFeedback(key);
+  assert.deepEqual(calls, [
+    ['https://twigdesk-feedback.netlify.app/submit', 'POST', key, 'error', 'omit', JSON.stringify(data)],
+    ['https://twigdesk-feedback.netlify.app/status', 'POST', key, 'error', 'omit', ''],
+  ]);
+});
 
 test('logs contain structural references and numeric stack frames only', () => {
   const n = {workspaceId:'private', order:2, parentTabId:null, title:'title', url:'internal'};
@@ -189,4 +212,85 @@ test('storage failures are classified without storing error payloads', () => {
     ['An unexpected error occurred.', '浏览器未提供错误详情'],
     ['Converting circular structure to JSON', '数据序列化失败'],
   ]) assert.equal(failureCode(new Error(message + ' https://private.invalid/?token=secret')),code);
+});
+
+test('submit and status fail over to Pages with identical credentials and payloads', async t => {
+  const key = crypto.randomUUID().replaceAll('-', '');
+  const success = { number: 42, status: '已收到' };
+  const calls = [];
+  const failures = [
+    () => { throw new TypeError('network'); },
+    () => { throw new DOMException('timeout', 'TimeoutError'); },
+    () => new Response('<html>Login</html>'),
+    () => Response.json({ number: 0, status: 'unknown' }),
+    ...[402, 404, 408, 502, 503].map(status => () => new Response(null, { status })),
+  ];
+  let fail;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const req = new Request(url, init);
+    calls.push([req.url, req.headers.get('X-Feedback-Key'), await req.text(), req.redirect, req.credentials]);
+    return url.includes('netlify.app') ? fail() : Response.json(success);
+  });
+  for (fail of failures) {
+    for (const report of [data, undefined]) {
+      const path = report ? '/submit' : '/status';
+      assert.deepEqual(await requestFeedback(key, report), success);
+      const expected = [key, report ? JSON.stringify(report) : '', 'error', 'omit'];
+      assert.deepEqual(calls.splice(0), [
+        ['https://twigdesk-feedback.netlify.app' + path, ...expected],
+        ['https://twigdesk-feedback.pages.dev' + path, ...expected],
+      ]);
+    }
+  }
+});
+
+test('feedback never retries rejection or rate limits and stops after all three routes fail', async t => {
+  let status;
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status }));
+  for (status of [400, 403, 413, 415, 429, 503]) {
+    await assert.rejects(requestFeedback('a'.repeat(32), data));
+    assert.equal(mock.mock.callCount(), status === 503 ? 3 : 1);
+    mock.mock.resetCalls();
+  }
+});
+
+test('Pages forwards only feedback POSTs to the configured Worker, without changing the request', async () => {
+  const { default: pages } = await import('../feedback-worker/pages/public/_worker.js');
+  const config = JSON.parse(await readFile(new URL('../feedback-worker/pages/wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.equal(config.name, 'twigdesk-feedback');
+  assert.deepEqual(config.services, [{ binding: 'FEEDBACK', service: 'tabspace-feedback' }]);
+  const seen = [];
+  const env = { FEEDBACK: { fetch(req) { seen.push(req); return Response.json({ ok: true }); } } };
+  for (const path of ['/submit','/status','/analytics']) {
+    const request = new Request('https://twigdesk-feedback.pages.dev' + path, {
+      method: 'POST', body: '{}', headers: { Origin: 'chrome-extension://test', 'X-Feedback-Key': 'a'.repeat(32) },
+    });
+    assert.equal((await pages.fetch(request, env)).status, 200);
+    assert.equal(seen.at(-1), request);
+  }
+  for (const path of ['/submit?url=other', '/image/abc', '/', '/elsewhere']) {
+    assert.equal((await pages.fetch(new Request('https://example.test' + path, { method:'POST' }), env)).status, 404);
+  }
+  assert.equal((await pages.fetch(new Request('https://example.test/submit'), env)).status, 404);
+  assert.equal(seen.length, 3);
+});
+
+test('Pages rejection stops fallback, but transport failure replays the same report to Workers', async t => {
+  const key = 'c'.repeat(32);
+  const urls = [];
+  let limited = true;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    urls.push(url);
+    assert.equal(init.headers['X-Feedback-Key'], key);
+    assert.equal(init.body, JSON.stringify(data));
+    if (url.includes('netlify.app')) throw new TypeError('offline');
+    if (url.includes('pages.dev')) return new Response(null, {status: limited ? 429 : 504});
+    return Response.json({number: 123, status:'已收到'});
+  });
+  const gateways = ['https://twigdesk-feedback.netlify.app/submit', 'https://twigdesk-feedback.pages.dev/submit'];
+  await assert.rejects(requestFeedback(key, data));
+  assert.deepEqual(urls.splice(0), gateways);
+  limited = false;
+  assert.equal((await requestFeedback(key, data)).number, 123);
+  assert.deepEqual(urls, [...gateways, 'https://tabspace-feedback.knockkeykey.workers.dev/submit']);
 });

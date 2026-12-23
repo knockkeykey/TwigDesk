@@ -5,6 +5,7 @@ const page = (await task.pages())[0];
 const fs = await import('node:fs/promises');
 const root = process.cwd() + '/outputs';
 await page.reload();
+await page.waitForFunction(() => document.querySelector('.promo-language')?.value === 'zh-CN');
 for (const scale of [1, 2]) {
   await page.click(`loc=role:button[name="${scale}x"]`);
   for (const size of ['440×280', '1280×800', '1400×560']) {
@@ -30,10 +31,10 @@ for (const scale of [1, 2]) {
         window.__promoDownloads.push({ name: this.download, data: this.href });
       };
     });
-    await page.click('loc=role:button[name="一键导出 6 张"]');
+    await page.click('loc=role:button[name="一键导出 8 张"]');
     await page.waitForFunction(() => !document.querySelector('.promo-export-all-btn').disabled, undefined, { timeout: 120000 });
     const files = await page.evaluate(() => window.__promoDownloads);
-    if (files.length !== 6) throw new Error(`Expected 6 PNGs at ${size}, got ${files.length}`);
+    if (files.length !== 8) throw new Error(`Expected 8 PNGs at ${size}, got ${files.length}`);
     const [width, height] = size.split('×').map(Number);
     const directory = `${root}/promo-${width}x${height}${scale === 2 ? '@2x' : ''}`;
     await fs.mkdir(directory, { recursive: true });

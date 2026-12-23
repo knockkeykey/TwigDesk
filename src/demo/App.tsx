@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import React, { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { PromoStudio } from './PromoStudio';
@@ -25,9 +26,9 @@ export const App: React.FC = () => {
               <span className="demo-brand-dot">
                 <Sparkles size={13} />
               </span>
-              <span className="demo-brand-name">TwigDesk · 440×280 / 1280×800 / 1400×560 宣传图工坊</span>
+              <span className="demo-brand-name">{tr("TwigDesk · 440×280 / 1280×800 / 1400×560 宣传图工坊")}</span>
             </div>
-            <span className="demo-safe-pill">纯演示数据 · 零污染真实标签页 · 点击画布手写文字可直接修改</span>
+            <span className="demo-safe-pill">{tr("纯演示数据 · 零污染真实标签页 · 点击画布手写文字可直接修改")}</span>
           </div>
         </header>
       )}

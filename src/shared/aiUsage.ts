@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { AiUsageFeature, AiUsageSnapshot } from './types';
 
 export const AI_USAGE_STORAGE_KEY = 'aiGlobalUsageV1';
@@ -13,13 +14,13 @@ export const AI_USAGE_FEATURES: AiUsageFeature[] = [
 ];
 
 export const AI_USAGE_FEATURE_LABELS: Record<AiUsageFeature, string> = {
-  organize: 'AI 整理',
-  cleanup: 'AI 清扫',
-  combined: '清扫并整理',
-  titles: '标题精简',
-  tagRules: '标签规则',
-  virtualName: '虚拟页命名',
-  semanticSearch: '语义找回',
+  get organize() { return tr("AI 整理"); },
+  get cleanup() { return tr("AI 清扫"); },
+  get combined() { return tr("清扫并整理"); },
+  get titles() { return tr("标题精简"); },
+  get tagRules() { return tr("标签规则"); },
+  get virtualName() { return tr("虚拟页命名"); },
+  get semanticSearch() { return tr("语义找回"); },
 };
 
 function todayKey(): string {

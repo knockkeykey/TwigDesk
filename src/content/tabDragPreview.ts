@@ -18,7 +18,8 @@ export function showTabDragPreview(port: chrome.runtime.Port) {
   const bar = document.createElement('div');
   bar.style.cssText = 'height:18px;padding-left:9px;text-align:left;color:#799ace;font:16px/16px sans-serif;letter-spacing:2px';
   bar.textContent = '•••';
-  preview.append(bar, '↗  新窗口');
+  const label = document.createTextNode('');
+  preview.append(bar, label);
   shadow.append(preview);
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -37,6 +38,7 @@ export function showTabDragPreview(port: chrome.runtime.Port) {
       host.remove();
       return;
     }
+    label.data = point.label;
     // Distances are measured from the shared edge, so either panel alignment works.
     const zoom = window.devicePixelRatio / point.dpr;
     const x = (point.x < 0 ? innerWidth * zoom : 0) + point.x;

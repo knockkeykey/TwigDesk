@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { defaultWorkspace } from './defaultWorkspace';
 import { buildWorkspaceRootRows, type TreeTabItem } from './tree';
 import type { AiOrganizeSection, AiSuggestion, AppState, Settings, TabNode, Workspace, WorkspaceRootEntry } from './types';
@@ -63,7 +64,7 @@ export function parseSections(
   loose: boolean,
   allowVirtualFolder = false,
 ) {
-  if (!Array.isArray(data?.sections)) throw new Error('AI 未返回有效分组，请重新整理');
+  if (!Array.isArray(data?.sections)) throw new Error(tr("AI 未返回有效分组，请重新整理"));
   const allowed = new Set(ids), seen = new Set<number>();
   const result: AiOrganizeSection[] = [];
   for (const raw of data.sections) {
@@ -92,9 +93,9 @@ function aiCleanupReason(raw: string) {
   const reason = raw.trim().normalize('NFKC');
   const login = /登录|登陆|SSO|OAuth/i.test(reason) && /中转|跳转|重定向|回调/.test(reason);
   if (/重复|雷同|内容相同|相似|duplicate/i.test(reason)) {
-    return login ? '疑似重复 · 登录中转页' : '疑似重复';
+    return login ? tr("疑似重复 · 登录中转页") : tr("疑似重复");
   }
-  if (login && /已(?:完成)?(?:跳转|重定向)/.test(reason)) return '登录中转页 · 已完成跳转';
+  if (login && /已(?:完成)?(?:跳转|重定向)/.test(reason)) return tr("登录中转页 · 已完成跳转");
   // Discard opaque references instead of inventing a reason to close the page.
   const compact = reason.replace(/[\s\p{P}\p{Cf}=]/gu, '');
   if (/(?:标签页?|页面|tab|编号|序号|id)\d|第\d+个?(?:标签|页面)/i.test(compact) || /#\s*\d/.test(reason)) return '';
@@ -102,7 +103,7 @@ function aiCleanupReason(raw: string) {
 }
 
 export function parseCleanup(data: { suggestions?: unknown }, ids: number[]) {
-  if (!Array.isArray(data?.suggestions)) throw new Error('AI 未返回有效清扫建议，请重试');
+  if (!Array.isArray(data?.suggestions)) throw new Error(tr("AI 未返回有效清扫建议，请重试"));
   const allowed = new Set(ids);
   const suggestions: AiSuggestion[] = [];
   for (const item of data.suggestions) {
@@ -147,7 +148,7 @@ export function planWorkspaceLayout(
         tabIds,
         parents,
         ...(wrapVirtual ? { wrapVirtual: true } : {}),
-        anchor: anchor?.label || (anchor ? '手动分隔线' : undefined),
+        anchor: anchor?.label || (anchor ? tr("手动分隔线") : undefined),
       });
       Object.assign(parentsById, parents);
       if (wrapVirtual && createVirtualFolder) {

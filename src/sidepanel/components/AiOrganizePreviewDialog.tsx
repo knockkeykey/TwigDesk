@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { CombinedControls, useCombinedDraft, type CombinedOptions } from './CombinedControls';
 import { genericSection, sectionParents, planWorkspaceLayout, type AiLayout } from '../../shared/aiPlan';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -65,8 +66,8 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
     combined && tabs.length > 40 ? (sections ?? []).map((_,idx) => idx).slice(1) : []);
   const showGroups = !combined || (draft.organize && expanded);
   const busy = loading || applying;
-  const hint = moveToWorkspaces ? '整棵树一起移动'
-    : '保留手动分隔线和原有树，分段整理';
+  const hint = moveToWorkspaces ? tr("整棵树一起移动")
+    : tr("保留手动分隔线和原有树，分段整理");
   const invalid = draft.sections.some(section => !section.destination && (!section.title.trim() || genericSection.test(section.title.trim())));
   const grouped = new Set(draft.sections.flatMap(s => s.tabIds));
   const untouched = tabs.filter(t => t.parentTabId === null && !draft.hidden.has(t.tabId) && !grouped.has(t.tabId)).length;
@@ -102,7 +103,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
         if (idx === target) return { ...section, tabIds: [...section.tabIds, tabId] };
         return section;
       });
-      if (target === 'new') next.push({ title: `新分组 ${next.length + 1}`, tabIds: [tabId] });
+      if (target === 'new') next.push({ title: tr("新分组 {0}", next.length + 1), tabIds: [tabId] });
       return constrain(next.filter(section => section.tabIds.length > 0)
         .map(section => ({ ...section, parents: sectionParents(section) })));
     });
@@ -119,8 +120,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
   const scopeSwitch = (<button type="button" className="ai-scope-switch" role="switch"
           aria-checked={moveToWorkspaces} disabled={applying}
           onClick={() => onChangeScope(!moveToWorkspaces)}>
-          移入已有或新建工作区
-          <span className="ws-toggle-track" aria-hidden="true" />
+          {tr("移入已有或新建工作区")} <span className="ws-toggle-track" aria-hidden="true" />
       </button>);
   return (
     <dialog
@@ -138,10 +138,10 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
       <div className="smart-dialog-header">
         <h2 id="ai-organize-title" className="dialog-title-with-icon">
           <Sparkles size={14} className="dialog-title-icon" aria-hidden="true" />
-          {combined ? '清扫并整理' : 'AI 语义整理预览'}
+          {combined ? tr("清扫并整理") : tr("AI 语义整理预览")}
         </h2>
-        {combined?.plan && <span className="dialog-subtitle">{workspaceName} · {tabs.filter(t => !t.virtual).length} 页</span>}
-        <button className="icon-btn icon-btn-sm" aria-label="关闭" disabled={applying} onClick={onClose}>
+        {combined?.plan && <span className="dialog-subtitle">{workspaceName} · {tabs.filter(t => !t.virtual).length} {tr("页")}</span>}
+        <button className="icon-btn icon-btn-sm" aria-label={tr("关闭")} disabled={applying} onClick={onClose}>
           <X size={14} />
         </button>
       </div>
@@ -153,39 +153,39 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
             expanded={expanded} toggle={() => setExpanded(!expanded)} fallback={combined.fallback} />
           {showGroups && scopeSwitch}
         </>}
-        {combined?.batches ? <div className="combined-notice">页面内容较多，预计分 {combined.batches} 批分析，每批调用一次 AI。完成后会合并分类。</div> : loading ? (
+        {combined?.batches ? <div className="combined-notice">{tr("页面内容较多，预计分 {0} 批分析，每批调用一次 AI。完成后会合并分类。", combined.batches)}</div> : loading ? (
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="idle" size={112} />
-            <p className="ws-dialog-empty-title">{combined ? combined.progress || '正在读取当前工作区…' : '正在分析标签主题…'}</p>
+            <p className="ws-dialog-empty-title">{combined ? combined.progress || tr("正在读取当前工作区…") : tr("正在分析标签主题…")}</p>
           </div>
         ) : error ? (
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="failure" size={112} />
-            <p className="ws-dialog-empty-title is-error">{combined ? '清扫并整理' : 'AI 整理未能完成'}</p>
+            <p className="ws-dialog-empty-title is-error">{combined ? tr("清扫并整理") : tr("AI 整理未能完成")}</p>
             <p className="ws-dialog-empty-desc">{error}</p>
-            {combined?.undo && <button className="combined-link" onClick={combined.undo}>撤销本次操作</button>}
+            {combined?.undo && <button className="combined-link" onClick={combined.undo}>{tr("撤销本次操作")}</button>}
           </div>
         ) : !showGroups ? null : draft.sections.length > 0 ? (
           <div className="ai-sections-list">
-            <p className="ai-plan-hint">{workspaceName} · {hint}{untouched ? ` · ${untouched} 个根页保留原位` : ''}</p>
+            <p className="ai-plan-hint">{workspaceName} · {hint}{untouched ? tr(" · {0} 个根页保留原位", untouched) : ''}</p>
             {draft.visible.map((section, idx) => section.tabIds.length > 0 && (
               <div key={`sec-${idx}`} className="ai-section-card" data-ai-drop={idx}>
                 <div className="ai-section-head">
-                  {moveToWorkspaces && <select className="ai-target" aria-label={`分组 ${idx + 1} 去向`} value={section.destination || ''}
+                  {moveToWorkspaces && <select className="ai-target" aria-label={tr("分组 {0} 去向", idx + 1)} value={section.destination || ''}
                     disabled={busy} onChange={e => {
                       const dest = targets?.find(t => t.id === e.target.value);
                       setDraftSections(prev => prev.map((s,i) => i === idx ? { ...s, destination: dest?.id, title: dest?.name ?? s.title } : s));
                     }}>
-                    <option value="">新建工作区</option>
-                    {targets?.map(t => <option key={t.id} value={t.id}>移入 · {t.name}</option>)}
+                    <option value="">{tr("新建工作区")}</option>
+                    {targets?.map(t => <option key={t.id} value={t.id}>{tr("移入 · {0}", t.name)}</option>)}
                   </select>}
-                  {section.anchor && <span className="ai-section-tab-title" title="保留手动分隔线">{section.anchor} · 手动</span>}
+                  {section.anchor && <span className="ai-section-tab-title" title={tr("保留手动分隔线")}>{tr("{0} · 手动", section.anchor)}</span>}
                   {!section.destination && !section.anchor && <div className="ai-section-title-edit">
                     <Pencil size={11} className="ai-section-edit-icon" />
                     <input
                       type="text"
                       className="ai-section-title-input"
-                      aria-label={`分组 ${idx + 1} 名称`}
+                      aria-label={tr("分组 {0} 名称", idx + 1)}
                       maxLength={40}
                       value={section.title}
                       disabled={busy}
@@ -198,15 +198,15 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
                       className={`ai-virtual-toggle ${section.wrapVirtual ? 'is-on' : ''}`}
                       disabled={busy}
                       aria-pressed={!!section.wrapVirtual}
-                      title={section.wrapVirtual ? '已设为收进折叠虚拟父标签页，点击切换回分隔线' : '点击改为收进折叠的虚拟父标签页'}
+                      title={section.wrapVirtual ? tr("已设为收进折叠虚拟父标签页，点击切换回分隔线") : tr("点击改为收进折叠的虚拟父标签页")}
                       onClick={() => handleToggleWrapVirtual(idx)}
                     >
                       <FolderClosed size={11} aria-hidden="true" />
-                      <span>{section.wrapVirtual ? '虚拟父页' : '收纳'}</span>
+                      <span>{section.wrapVirtual ? tr("虚拟父页") : tr("收纳")}</span>
                     </button>
                   )}
                   <span className="ai-section-count">{section.tabIds.length}</span>
-                  {combined && <button className="icon-btn icon-btn-sm" aria-label={section.title + '分类'} aria-expanded={!folded.includes(idx)}
+                  {combined && <button className="icon-btn icon-btn-sm" aria-label={section.title + tr("分类")} aria-expanded={!folded.includes(idx)}
                     onClick={() => setFolded(prev => prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev,idx])}>
                     {folded.includes(idx) ? '›' : '⌄'}
                   </button>}
@@ -226,7 +226,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
                         data-ai-tab={tabId}
                         draggable={!busy}
                         tabIndex={busy ? -1 : 0}
-                        title="拖到其他分组，或按 Alt + ↑ / ↓ 移动到相邻组，在最后一组向下可新建分组"
+                        title={tr("拖到其他分组，或按 Alt + ↑ / ↓ 移动到相邻组，在最后一组向下可新建分组")}
                         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                         onPointerDown={(event) => {
                           const dialog = dialogRef.current;
@@ -255,15 +255,15 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
                           <span className="ai-section-tab-title" title={tab.title}>
                             {tab.title || tab.url}
                           </span>
-                          <span className="ai-section-tab-domain">{parent ? `↳ ${parent.title}` : domain}{children ? ` · 带 ${children} 个子页` : ''}</span>
+                          <span className="ai-section-tab-domain">{parent ? `↳ ${parent.title}` : domain}{children ? tr(" · 带 {0} 个子页", children) : ''}</span>
                         </div>
                         {parent && <button className="ai-unlink" disabled={busy} onClick={() => {
                           const parents = { ...draftSections[idx].parents };
                           delete parents[tabId];
                           setDraftSections(prev => prev.map((s,i) => i === idx ? { ...s, parents } : s));
-                        }}>独立</button>}
+                        }}>{tr("独立")}</button>}
                         <button type="button" className="icon-btn icon-btn-sm" disabled={busy}
-                          aria-label={`保留原位 · ${tab.title}`} title="保留原位"
+                          aria-label={tr("保留原位 · {0}", tab.title)} title={tr("保留原位")}
                           onClick={() => handleMoveTab(idx, tabId, 'skip')}><X size={12} /></button>
                       </li>
                     );
@@ -275,19 +275,17 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
         ) : (
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="noContent" size={112} />
-            <p className="ws-dialog-empty-title">暂无可用的分组方案</p>
+            <p className="ws-dialog-empty-title">{tr("暂无可用的分组方案")}</p>
           </div>
         )}
       </div>
 
       <div className="smart-dialog-footer ws-dialog-footer">
         <div className="ai-new-section" data-ai-drop="new">
-          <Plus size={14} /> 拖到此处新建分组
-        </div>
+          <Plus size={14} /> {tr("拖到此处新建分组")} </div>
         {combined?.plan && <div className="combined-summary" role="status">
-          关闭 {draft.hidden.size} 个 · 整理 {draft.count} 个 · {draft.sections.length} 组
-          {combined.plan.cachedAt && <span> · {Date.now() - combined.plan.cachedAt < 60000
-            ? '刚才的预览' : Math.floor((Date.now() - combined.plan.cachedAt) / 60000) + ' 分钟前的预览'}</span>}
+          {tr("关闭 {0} 个 · 整理 {1} 个 · {2} 组", draft.hidden.size, draft.count, draft.sections.length)} {combined.plan.cachedAt && <span> · {Date.now() - combined.plan.cachedAt < 60000
+            ? tr("刚才的预览") : Math.floor((Date.now() - combined.plan.cachedAt) / 60000) + tr(" 分钟前的预览")}</span>}
         </div>}
         <button
           type="button"
@@ -295,9 +293,9 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
           disabled={applying}
           onClick={onClose}
         >
-          {combined && loading ? '取消分析' : '取消'}
+          {combined && loading ? tr("取消分析") : tr("取消")}
         </button>
-        {combined?.batches ? <button className="smart-dialog-button" onClick={combined.proceed}>开始分析</button>
+        {combined?.batches ? <button className="smart-dialog-button" onClick={combined.proceed}>{tr("开始分析")}</button>
         : combined && loading ? null : <div className="ws-dialog-footer-right">
           <button
             type="button"
@@ -306,7 +304,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
             onClick={onRegenerate}
           >
             <RefreshCw size={13} className={loading ? 'spin' : undefined} />
-            {combined ? '重新分析' : '重新整理'}
+            {combined ? tr("重新分析") : tr("重新整理")}
           </button>
           {combined && error ? null : <button
             type="button"
@@ -314,7 +312,7 @@ export const AiOrganizePreviewDialog: React.FC<AiOrganizePreviewDialogProps> = (
             disabled={busy || invalid || (!draft.sections.length && !draft.hidden.size)}
             onClick={() => combined ? combined.apply(draft.sections,[...draft.hidden]) : onApply(draftSections, draftSections !== initialSections.current)}
           >
-            {applying ? '应用中…' : invalid ? '请修改组名' : combined ? draft.label : '应用方案'}
+            {applying ? tr("应用中…") : invalid ? tr("请修改组名") : combined ? draft.label : tr("应用方案")}
           </button>}
         </div>}
       </div>

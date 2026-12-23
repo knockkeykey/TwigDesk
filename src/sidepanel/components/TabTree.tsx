@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { trackUiEvent } from '../../shared/analytics';
 import { AiMenu } from './AiPlanning';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ import { isTrackableUrl } from '../../shared/url';
 import { pageIdentity } from '../../shared/tabTitles';
 import { sendMessage } from '../../shared/runtime';
 import { TabFavicon } from '../../shared/TabFavicon';
-import { getEffectiveTag } from '../../shared/tagEngine';
+import { getEffectiveTag, ruleDisplayName } from '../../shared/tagEngine';
 import { getTagEmojiLabel, isValidTagEmojiId } from '../../shared/tagEmojis';
 import { addVirtualTab, VirtualTabEditor } from './VirtualTabEditor';
 import { type TreeTabItem, type WorkspaceTreeRow } from '../../shared/tree';
@@ -129,10 +130,10 @@ interface TabTreeProps {
 }
 
 const TONES: Array<{ id: TagTone; label: string }> = [
-  { id: 'deep', label: '深' },
-  { id: 'medium', label: '中' },
-  { id: 'soft', label: '浅' },
-  { id: 'subtle', label: '极浅' },
+  { id: 'deep', get label() { return tr("深"); } },
+  { id: 'medium', get label() { return tr("中"); } },
+  { id: 'soft', get label() { return tr("浅"); } },
+  { id: 'subtle', get label() { return tr("极浅"); } },
 ];
 
 export const TabTree: React.FC<TabTreeProps> = ({
@@ -587,7 +588,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
   const dropLabel = formatDropLabel(dropCue, (id) => {
     const targetNode = visibleNodes.get(id);
     if (!targetNode) return undefined;
-    const rawTitle = targetNode.virtual ? targetNode.title : targetNode.title || targetNode.url || '新标签页';
+    const rawTitle = targetNode.virtual ? targetNode.title : targetNode.title || targetNode.url || tr("新标签页");
     return targetNode.virtual ? rawTitle : titles?.get(id) ?? rawTitle;
   });
 
@@ -678,14 +679,14 @@ export const TabTree: React.FC<TabTreeProps> = ({
           e.stopPropagation();
           startEditDivider(divider);
         }}
-        title={isEditing ? undefined : '双击编辑标题，拖动调整位置'}
+        title={isEditing ? undefined : tr("双击编辑标题，拖动调整位置")}
       >
         <span className="tree-divider-line" />
         {isEditing ? (
           <input
             className="tree-divider-input"
             autoFocus
-            placeholder="分组标题（留空纯线）"
+            placeholder={tr("分组标题（留空纯线）")}
             value={dividerDraft}
             onChange={(e) => setDividerDraft(e.target.value)}
             onBlur={() => commitDividerLabel(divider.id)}
@@ -704,14 +705,14 @@ export const TabTree: React.FC<TabTreeProps> = ({
           <div className="tree-divider-actions" onClick={(e) => e.stopPropagation()}>
             <button
               className="icon-btn icon-btn-xs"
-              title="编辑分隔线标题"
+              title={tr("编辑分隔线标题")}
               onClick={() => startEditDivider(divider)}
             >
               <Pencil size={11} />
             </button>
             <button
               className="icon-btn icon-btn-xs icon-btn-danger"
-              title="删除分隔线"
+              title={tr("删除分隔线")}
               onClick={() =>
                 sendMessage({
                   type: 'DELETE_DIVIDER',
@@ -783,7 +784,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const descendantCount = counts?.get(node.tabId) ?? 0;
     const closeTab = (includeSubtree: boolean) => {
       if (node.virtual && includeSubtree && hasChildren &&
-          !window.confirm('删除整棵虚拟标签树，并关闭其中的 ' + descendantCount + ' 个网页？')) return;
+          !window.confirm(tr("删除整棵虚拟标签树，并关闭其中的 {0} 个网页？", descendantCount))) return;
       void sendMessage({ type: 'CLOSE_TAB', tabId: node.tabId, includeSubtree });
     };
     const toggleBranchCollapse = (rowEl?: HTMLElement | null) => {
@@ -798,7 +799,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
       }
       else if (hasChildren && !forceExpanded) toggleBranchCollapse(rowEl);
     };
-    const tag = getEffectiveTag(node);
+    const savedTag = getEffectiveTag(node);
+    const tag = savedTag?.ruleId && !node.manualTag
+      ? { ...savedTag, label: ruleDisplayName({ id: savedTag.ruleId, name: savedTag.label }) }
+      : savedTag;
     const activeEmoji = node.tagEmoji && isValidTagEmojiId(node.tagEmoji) ? node.tagEmoji : null;
     const isLocated = locatedTabId === node.tabId;
     const isEditingTag = editingTagTabId === node.tabId;
@@ -827,9 +831,11 @@ export const TabTree: React.FC<TabTreeProps> = ({
     const sourceTitle = node.createdFrom
       ? visibleNodes.get(node.createdFrom.tabId)?.title || node.createdFrom.title
       : null;
-    const original = node.virtual ? node.title : node.title || node.url || '新标签页';
+    const original = node.virtual ? node.title
+      : /^(chrome|edge):\/\/newtab\/?$/.test(node.url) ? tr("新标签页")
+      : node.title || node.url || tr("新标签页");
     const displayTitle = node.virtual ? original : titles?.get(node.tabId) ?? original;
-    const accessibleTitle = node.virtual ? `虚拟标签页 ${node.title}（${descendantCount} 个网页）` : displayTitle;
+    const accessibleTitle = node.virtual ? tr("虚拟标签页 {0}（{1} 个网页）", node.title, descendantCount) : displayTitle;
     const showDetails = tabHoverDetailsEnabled && !node.virtual && detailAnchor?.id === `tab-row-${node.tabId}` &&
       !draggedTab && !draggedDivider && !isMenuOpen && !isEditingTag && !editing && !isPickingColor && !isPickingEmoji;
 
@@ -947,7 +953,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
           }}
           tabIndex={0}
           aria-expanded={node.virtual && hasChildren ? forceExpanded || !node.collapsed : undefined}
-          aria-label={`${accessibleTitle}${isSounding ? '（正在播放音频）' : ''}`}
+          aria-label={`${accessibleTitle}${isSounding ? tr("（正在播放音频）") : ''}`}
           onKeyDown={(e) => {
             if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
@@ -993,8 +999,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
           {hasChildren ? (
             <button
               className="tab-chevron"
-              title={node.collapsed ? '展开子标签' : '折叠子标签'}
-              aria-label={node.collapsed ? '展开子标签' : '折叠子标签'}
+              title={node.collapsed ? tr("展开子标签") : tr("折叠子标签")}
+              aria-label={node.collapsed ? tr("展开子标签") : tr("折叠子标签")}
               aria-expanded={forceExpanded || !node.collapsed}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1031,7 +1037,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
 
           {isRenaming ? <VirtualTabEditor tabId={node.tabId} title={node.title}
             onFinish={() => setRenaming(undefined)} onError={onShowToast} /> :
-            editing ? <input className="tab-title-editor" aria-label="自定义标题" autoFocus maxLength={150}
+            editing ? <input className="tab-title-editor" aria-label={tr("自定义标题")} autoFocus maxLength={150}
             defaultValue={titleRow.display || original} onFocus={e => e.currentTarget.select()}
             onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
             onBlur={() => setEditingTitle(undefined)}
@@ -1059,23 +1065,23 @@ export const TabTree: React.FC<TabTreeProps> = ({
               onClose={closeDetails}
               onCardMouseEnter={cancelCloseDetails}
               onCardMouseLeave={() => scheduleCloseDetails(120)}
-              path={parentAncestors.map(a => a.virtual ? a.title : titles?.get(a.tabId) || a.title || a.url || '新标签页').filter(Boolean).join(' › ')}
+              path={parentAncestors.map(a => a.virtual ? a.title : titles?.get(a.tabId) || a.title || a.url || tr("新标签页")).filter(Boolean).join(' › ')}
               notes={[
-                sourceTitle ? `来自：${sourceTitle}` : '',
-                rawDisplayedTag ? `标签：${rawDisplayedTag.label}` : '',
+                sourceTitle ? tr("来自：{0}", sourceTitle) : '',
+                rawDisplayedTag ? tr("标签：{0}", rawDisplayedTag.label) : '',
               ].filter(Boolean)}
             />
           )}
 
           {windowBadgeLabel && (
-            <span className="tab-window-badge" title={`位于 ${windowBadgeLabel}`}>
+            <span className="tab-window-badge" title={tr("位于 {0}", windowBadgeLabel)}>
               {windowBadgeLabel}
             </span>
           )}
 
           <div className="tab-hover-actions" onClick={(e) => e.stopPropagation()} onDragStart={(e) => e.preventDefault()}>
             <div className="tab-hover-actions-inner">
-              {node.virtual && <button type="button" className="icon-btn icon-btn-sm" title="在此虚拟标签下新建子标签页" aria-label="新建子标签页"
+              {node.virtual && <button type="button" className="icon-btn icon-btn-sm" title={tr("在此虚拟标签下新建子标签页")} aria-label={tr("新建子标签页")}
                 onClick={() => createChild('row')}>
                 <Plus size={13} />
               </button>}
@@ -1083,8 +1089,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 <button
                   type="button"
                   className="icon-btn icon-btn-sm"
-                  title="添加标签表情"
-                  aria-label="添加标签表情"
+                  title={tr("添加标签表情")}
+                  aria-label={tr("添加标签表情")}
                   aria-haspopup="dialog"
                   aria-expanded={isPickingEmoji}
                   onClick={e => openEmojiPicker(node.tabId, e.currentTarget)}
@@ -1093,15 +1099,15 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 </button>
               )}
               {!node.virtual && inlineActionsTabId === node.tabId ? <>
-                <button className="icon-btn icon-btn-sm" title="新建同级标签页" aria-label="新建同级标签页"
+                <button className="icon-btn icon-btn-sm" title={tr("新建同级标签页")} aria-label={tr("新建同级标签页")}
                   onClick={() => sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId })}>
                   <Plus size={13} />
                 </button>
-                <button className="icon-btn icon-btn-sm" title="复制副本" aria-label="复制副本"
+                <button className="icon-btn icon-btn-sm" title={tr("复制副本")} aria-label={tr("复制副本")}
                   onClick={() => sendMessage({ type: 'DUPLICATE_TAB', tabId: node.tabId })}>
                   <Copy size={12} />
                 </button>
-                <button className="icon-btn icon-btn-sm" title="手动打标签" aria-label="手动打标签"
+                <button className="icon-btn icon-btn-sm" title={tr("手动打标签")} aria-label={tr("手动打标签")}
                   onClick={(e) => {
                     closeMenu();
                     setPopoverAnchor(e.currentTarget);
@@ -1111,8 +1117,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 </button>
               </> : <button
                 className="icon-btn icon-btn-sm"
-                title="更多操作"
-                aria-label="更多操作"
+                title={tr("更多操作")}
+                aria-label={tr("更多操作")}
                 aria-haspopup="menu"
                 aria-expanded={isMenuOpen}
                 onClick={(e) => {
@@ -1127,8 +1133,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
               </button>}
               <button
                 className="icon-btn icon-btn-sm tab-quick-close icon-btn-danger"
-                title={node.virtual ? "删除虚拟标签页，保留子标签" : "关闭标签（按住 Shift / Alt 点击关闭整棵子树）"}
-                aria-label={node.virtual ? "删除虚拟标签页" : "关闭标签"}
+                title={node.virtual ? tr("删除虚拟标签页，保留子标签") : tr("关闭标签（按住 Shift / Alt 点击关闭整棵子树）")}
+                aria-label={node.virtual ? tr("删除虚拟标签页") : tr("关闭标签")}
                 onClick={e => closeTab(e.altKey || e.shiftKey)}
               >
                 <X size={13} />
@@ -1140,8 +1146,8 @@ export const TabTree: React.FC<TabTreeProps> = ({
             <button
               type="button"
               className="tab-emoji"
-              title={`表情：${getTagEmojiLabel(displayedEmoji)}（点击更换或清除）`}
-              aria-label={`更换标签表情 ${getTagEmojiLabel(displayedEmoji)}`}
+              title={tr("表情：{0}（点击更换或清除）", getTagEmojiLabel(displayedEmoji))}
+              aria-label={tr("更换标签表情 {0}", getTagEmojiLabel(displayedEmoji))}
               aria-haspopup="dialog"
               aria-expanded={isPickingEmoji}
               onClick={(e) => {
@@ -1163,8 +1169,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               ? popoverAnchor.querySelector<HTMLElement>('[aria-haspopup="menu"]') : popoverAnchor;
             const insertParent = dividerTarget && !forceExpanded && (
               <button key="insert-virtual-parent" className="popover-item" role="menuitem" onClick={beginVirtual}>
-                <RectangleHorizontal size={13} />在上方插入虚拟父标签页
-              </button>
+                <RectangleHorizontal size={13} />{tr("在上方插入虚拟父标签页")} </button>
             );
             if (multi) {
               const urls = selectedRows.flatMap(row => !row.virtual && row.url ? [row.url] : []);
@@ -1176,31 +1181,31 @@ export const TabTree: React.FC<TabTreeProps> = ({
                   const result = await sendMessage<{ ok: boolean; error?: string }>({
                     type: 'CLOSE_TABS', tabIds, workspaceId: node.workspaceId, windowId: node.windowId,
                   });
-                  if (!result?.ok) return onShowToast(result?.error || '删除失败，请检查标签页状态');
+                  if (!result?.ok) return onShowToast(result?.error || tr("删除失败，请检查标签页状态"));
                   setSelected(current => current.filter(id => !selectedIds.has(id)));
-                  onShowToast(`已删除 ${tabIds.length} 项，可撤回`);
-                } catch { onShowToast('未收到删除结果，请检查标签页状态'); }
+                  onShowToast(tr("已删除 {0} 项，可撤回", tabIds.length));
+                } catch { onShowToast(tr("未收到删除结果，请检查标签页状态")); }
               };
               return (
-                <TabPopover anchor={popoverAnchor} className="tab-action-menu" role="menu" label="多选操作"
+                <TabPopover anchor={popoverAnchor} className="tab-action-menu" role="menu" label={tr("多选操作")}
                   trigger={trigger}
                   actionMenu onClose={closeMenu}>
-                  <div className="popover-section-label">已选 {selectedRows.length} 项</div>
+                  <div className="popover-section-label">{tr("已选 {0} 项", selectedRows.length)}</div>
                   {insertParent}
                   {urls.length > 0 && (
                     <button className="popover-item" role="menuitem" aria-keyshortcuts="L" onClick={async () => {
                       closeMenu();
                       popoverAnchor.focus();
                       const copied = await copyUrlToClipboard(urls.join('\n'));
-                      onShowToast(copied ? `已复制 ${urls.length} 个链接` : '复制失败，请重试');
+                      onShowToast(copied ? tr("已复制 {0} 个链接", urls.length) : tr("复制失败，请重试"));
                     }}>
-                      <Link2 size={13} />复制所选链接<kbd className="tab-menu-shortcut" aria-hidden="true">L</kbd>
+                      <Link2 size={13} />{tr("复制所选链接")}<kbd className="tab-menu-shortcut" aria-hidden="true">L</kbd>
                     </button>
                   )}
                   {(insertParent || urls.length > 0) && <div className="popover-divider" role="separator" />}
                   <button className="popover-item danger" role="menuitem" aria-keyshortcuts="X"
-                    title="只删除所选项，保留未选中的子标签页" onClick={closeSelected}>
-                    <X size={13} />一起删除（{selectedRows.length} 项）<kbd className="tab-menu-shortcut" aria-hidden="true">X</kbd>
+                    title={tr("只删除所选项，保留未选中的子标签页")} onClick={closeSelected}>
+                    <X size={13} />{tr("一起删除（{0} 项）", selectedRows.length)}<kbd className="tab-menu-shortcut" aria-hidden="true">X</kbd>
                   </button>
                 </TabPopover>
               );
@@ -1217,7 +1222,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                     else void sendMessage({ type: 'CREATE_SIBLING_TAB', sourceTabId: node.tabId });
                   }}>
                     <Icon size={13} />
-                    {child ? '新建子标签页' : '新建同级标签页'}
+                    {child ? tr("新建子标签页") : tr("新建同级标签页")}
                     <kbd className="tab-menu-shortcut" aria-hidden="true">{key}</kbd>
                   </button>
                 );
@@ -1225,7 +1230,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               insertParent,
               <button key="replace-node" className="popover-item" role="menuitem"
                 title={node.virtual
-                  ? '在原位置打开新标签页，保留子标签页' : '关闭当前网页，保留标题、位置和子标签页'}
+                  ? tr("在原位置打开新标签页，保留子标签页") : tr("关闭当前网页，保留标题、位置和子标签页")}
                 onClick={async () => {
                   closeMenu();
                   closeDetails();
@@ -1234,10 +1239,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
                     const result = await sendMessage<{ ok: boolean; error?: string }>(node.virtual
                       ? { type: 'REPLACE_WITH_NEW_TAB', tabId: node.tabId }
                       : { type: 'REPLACE_WITH_VIRTUAL_TAB', tabId: node.tabId, title: displayTitle });
-                    if (!result?.ok) onShowToast(result?.error || '替换失败，请检查标签页是否仍然存在');
-                  } catch { onShowToast('未收到替换结果，请检查标签页状态'); }
+                    if (!result?.ok) onShowToast(result?.error || tr("替换失败，请检查标签页是否仍然存在"));
+                  } catch { onShowToast(tr("未收到替换结果，请检查标签页状态")); }
                 }}>
-                <Replace size={13} />{node.virtual ? '替换为新标签页' : '替换为虚拟标签页'}
+                <Replace size={13} />{node.virtual ? tr("替换为新标签页") : tr("替换为虚拟标签页")}
               </button>,
             ].filter(Boolean);
 
@@ -1248,7 +1253,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                   popoverAnchor.focus();
                   sendMessage({ type: 'DUPLICATE_TAB', tabId: node.tabId });
                 }}>
-                  <Copy size={13} />复制副本<kbd className="tab-menu-shortcut" aria-hidden="true">D</kbd>
+                  <Copy size={13} />{tr("复制副本")}<kbd className="tab-menu-shortcut" aria-hidden="true">D</kbd>
                 </button>
               ),
               node.url && (
@@ -1257,7 +1262,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                   popoverAnchor.focus();
                   void copyUrlToClipboard(node.url);
                 }}>
-                  <Link2 size={13} />复制链接<kbd className="tab-menu-shortcut" aria-hidden="true">L</kbd>
+                  <Link2 size={13} />{tr("复制链接")}<kbd className="tab-menu-shortcut" aria-hidden="true">L</kbd>
                 </button>
               ),
             ].filter(Boolean);
@@ -1265,7 +1270,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
             const titleItems: React.ReactNode[] = node.virtual ? [
               <button key="rename-virtual" className="popover-item" role="menuitem" onClick={() => {
                 closeMenu(); setRenaming(node.tabId);
-              }}><Pencil size={13} />重命名虚拟标签页</button>,
+              }}><Pencil size={13} />{tr("重命名虚拟标签页")}</button>,
               (counts?.get(node.tabId) ?? 0) > 0 && (
                 <button
                   key="ai-name-virtual"
@@ -1280,10 +1285,10 @@ export const TabTree: React.FC<TabTreeProps> = ({
                           type: 'AI_NAME_VIRTUAL_TAB',
                           tabId: node.tabId,
                         });
-                        if (res?.ok && res.title) onShowToast(`已命名为「${res.title}」`);
-                        else onShowToast(res?.error || 'AI 命名失败，请重试');
+                        if (res?.ok && res.title) onShowToast(tr("已命名为「{0}」", res.title));
+                        else onShowToast(res?.error || tr("AI 命名失败，请重试"));
                       } catch {
-                        onShowToast('AI 命名失败，请重试');
+                        onShowToast(tr("AI 命名失败，请重试"));
                       } finally {
                         setNamingVirtualId(null);
                       }
@@ -1297,13 +1302,13 @@ export const TabTree: React.FC<TabTreeProps> = ({
                   }}
                 >
                   <Sparkles size={13} />
-                  {namingVirtualId === node.tabId ? '正在生成名称…' : node.title.trim() ? 'AI 重新命名' : 'AI 自动命名'}
+                  {namingVirtualId === node.tabId ? tr("正在生成名称…") : node.title.trim() ? tr("AI 重新命名") : tr("AI 自动命名")}
                 </button>
               ),
             ].filter(Boolean) : (titleRow && runTitle ? [
               <button key="ai-title" className="popover-item" role="menuitem" onClick={() => {
                 const generate = () => void runTitle({ kind: 'generate', tabId: node.tabId, identity: titleRow.identity });
-                const question = titleRow.custom ? '解除自定义标题锁定，并重新生成？' : '继续精简这个网页的标题？';
+                const question = titleRow.custom ? tr("解除自定义标题锁定，并重新生成？") : tr("继续精简这个网页的标题？");
                 if (!requireTitleKey({
                   target: node.workspaceId === null ? { workspaceId: null, windowId: node.windowId } : { workspaceId: node.workspaceId },
                   tabId: node.tabId, identity: titleRow.identity,
@@ -1312,29 +1317,29 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 if (titleRow.custom && !window.confirm(question)) return;
                 closeMenu();
                 generate();
-              }}><Sparkles size={13} />{titleRow.original ? '重新启用 AI 精简' : titleRow.ai || titleRow.custom ? '重新生成标题' : 'AI 精简标题'}</button>,
+              }}><Sparkles size={13} />{titleRow.original ? tr("重新启用 AI 精简") : titleRow.ai || titleRow.custom ? tr("重新生成标题") : tr("AI 精简标题")}</button>,
               <button key="custom-title" className="popover-item" role="menuitem" onClick={() => {
                 closeMenu(); setEditingTitle({ id: node.tabId, identity: titleRow.identity });
-              }}><Pencil size={13} />自定义标题</button>,
+              }}><Pencil size={13} />{tr("自定义标题")}</button>,
               !titleRow.original && <button key="restore-title" className="popover-item" role="menuitem" onClick={() => {
                 closeMenu(); void runTitle({ kind: 'original', tabId: node.tabId, identity: titleRow.identity });
-              }}><RotateCcw size={13} />恢复原标题</button>,
+              }}><RotateCcw size={13} />{tr("恢复原标题")}</button>,
             ].filter(Boolean) : []);
 
             const appearanceItems: React.ReactNode[] = [
               <button key="manual-tag" className="popover-item" role="menuitem" aria-keyshortcuts="T" onClick={() =>
                 openTagEditor(node.tabId, tag?.label ?? '', tag?.tone ?? 'medium', activeEmoji)
-              }><Tag size={13} />手动设置标签<kbd className="tab-menu-shortcut" aria-hidden="true">T</kbd></button>,
+              }><Tag size={13} />{tr("手动设置标签")}<kbd className="tab-menu-shortcut" aria-hidden="true">T</kbd></button>,
               menu.source === 'context' && (
                 <button key="emoji" className="popover-item" role="menuitem" aria-keyshortcuts="E"
                   onClick={() => openEmojiPicker(node.tabId, popoverAnchor)}>
-                  <SmilePlus size={13} />{activeEmoji ? '更换标签表情' : '添加标签表情'}<kbd className="tab-menu-shortcut" aria-hidden="true">E</kbd>
+                  <SmilePlus size={13} />{activeEmoji ? tr("更换标签表情") : tr("添加标签表情")}<kbd className="tab-menu-shortcut" aria-hidden="true">E</kbd>
                 </button>
               ),
               canSetTreeColor && (
                 <button key="tree-color" className="popover-item" role="menuitem" aria-keyshortcuts="G"
                   onClick={() => { closeMenu(); setColorPickerTabId(node.tabId); }}>
-                  <Palette size={13} />树颜色<kbd className="tab-menu-shortcut" aria-hidden="true">G</kbd>
+                  <Palette size={13} />{tr("树颜色")}<kbd className="tab-menu-shortcut" aria-hidden="true">G</kbd>
                 </button>
               ),
             ].filter(Boolean);
@@ -1343,23 +1348,23 @@ export const TabTree: React.FC<TabTreeProps> = ({
               <button key="close" className="popover-item danger" role="menuitem" aria-keyshortcuts="X" onClick={(e) => {
                 closeMenu();
                 closeTab(e.altKey || e.shiftKey);
-              }}><X size={13} />{node.virtual ? '删除并保留子标签' : '关闭标签'}<kbd className="tab-menu-shortcut" aria-hidden="true">X</kbd></button>,
+              }}><X size={13} />{node.virtual ? tr("删除并保留子标签") : tr("关闭标签")}<kbd className="tab-menu-shortcut" aria-hidden="true">X</kbd></button>,
               hasChildren && <button key="close-subtree" className="popover-item danger" role="menuitem" aria-keyshortcuts="Shift+X" onClick={() => {
                 closeMenu();
                 closeTab(true);
-              }}><X size={13} />关闭整棵子树<kbd className="tab-menu-shortcut" aria-hidden="true">Shift+X</kbd></button>,
+              }}><X size={13} />{tr("关闭整棵子树")}<kbd className="tab-menu-shortcut" aria-hidden="true">Shift+X</kbd></button>,
             ].filter(Boolean);
 
             const sections = [
-              { id: 'create', label: '新建与层级', items: createItems },
-              { id: 'copy', label: '复制', items: copyItems },
-              { id: 'title', label: '标题', items: titleItems },
-              { id: 'appearance', label: '标记与外观', items: appearanceItems },
+              { id: 'create', label: tr("新建与层级"), items: createItems },
+              { id: 'copy', label: tr("复制"), items: copyItems },
+              { id: 'title', label: tr("标题"), items: titleItems },
+              { id: 'appearance', label: tr("标记与外观"), items: appearanceItems },
               { id: 'danger', items: dangerItems },
             ].filter(section => section.items.length > 0);
 
             return (
-              <TabPopover anchor={popoverAnchor} className="tab-action-menu" role="menu" label="标签页操作"
+              <TabPopover anchor={popoverAnchor} className="tab-action-menu" role="menu" label={tr("标签页操作")}
                 trigger={trigger}
                 actionMenu onClose={closeMenu}
                 extraShortcuts={menu.source === 'more' ? { E: () => openEmojiPicker(node.tabId, popoverAnchor) } : undefined}>
@@ -1381,7 +1386,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
               anchor={popoverAnchor}
               className="emoji-picker-popover"
               role="dialog"
-              label="选择标签表情"
+              label={tr("选择标签表情")}
               onClose={() => setEmojiPickerTabId(null)}
             >
               <TagEmojiPickerPanel
@@ -1397,19 +1402,19 @@ export const TabTree: React.FC<TabTreeProps> = ({
               anchor={popoverAnchor}
               className="tag-editor"
               role="dialog"
-              label="设置标签"
+              label={tr("设置标签")}
               onClose={() => {
                 setEditingTagTabId(null);
                 setTagEditorEmojiOpen(false);
               }}
             >
-              {node.autoTag && <p className="tag-rule-hint">这里仅修改当前页。清空名称后将按标签规则重新匹配。</p>}
+              {node.autoTag && <p className="tag-rule-hint">{tr("这里仅修改当前页。清空名称后将按标签规则重新匹配。")}</p>}
               <div className="tag-input-row">
                 <button
                   type="button"
                   className={`tag-editor-emoji-btn ${tagEmojiDraft ? 'has-emoji' : ''} ${tagEditorEmojiOpen ? 'open' : ''}`}
-                  title={tagEmojiDraft ? `已选表情：${getTagEmojiLabel(tagEmojiDraft)}（点击更换）` : '添加标签表情'}
-                  aria-label="选择标签表情"
+                  title={tagEmojiDraft ? tr("已选表情：{0}（点击更换）", getTagEmojiLabel(tagEmojiDraft)) : tr("添加标签表情")}
+                  aria-label={tr("选择标签表情")}
                   aria-expanded={tagEditorEmojiOpen}
                   onClick={() => setTagEditorEmojiOpen((open) => !open)}
                 >
@@ -1417,9 +1422,9 @@ export const TabTree: React.FC<TabTreeProps> = ({
                 </button>
                 <input
                   className="tag-input"
-                  aria-label="标签名称"
+                  aria-label={tr("标签名称")}
                   autoFocus
-                  placeholder="输入标签名（留空恢复自动）"
+                  placeholder={tr("输入标签名（留空恢复自动）")}
                   value={tagInput}
                   onChange={(e) => setTagInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -1442,7 +1447,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                   }}
                 />
               )}
-              <div className="tone-row" role="group" aria-label="标签色阶">
+              <div className="tone-row" role="group" aria-label={tr("标签色阶")}>
                 {TONES.map((t) => (
                   <button
                     key={t.id}
@@ -1464,8 +1469,7 @@ export const TabTree: React.FC<TabTreeProps> = ({
                     setTagEditorEmojiOpen(false);
                   }}
                 >
-                  清除手动
-                </button>
+                  {tr("清除手动")} </button>
                 <div className="tag-editor-actions">
                   <button
                     className="btn-ghost-xs"
@@ -1474,14 +1478,12 @@ export const TabTree: React.FC<TabTreeProps> = ({
                       setTagEditorEmojiOpen(false);
                     }}
                   >
-                    取消
-                  </button>
+                    {tr("取消")} </button>
                   <button
                     className="btn-primary-xs"
                     onClick={() => saveTag(node.tabId, activeEmoji)}
                   >
-                    确定
-                  </button>
+                    {tr("确定")} </button>
                 </div>
               </div>
             </TabPopover>

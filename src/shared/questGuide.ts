@@ -1,22 +1,23 @@
+import { tr } from './i18n';
 import type { Quest } from './quests';
 
 export type PanelQuest = Exclude<Quest, 'snapshot' | 'deepseek' | 'panel'>;
 
 export const guideSteps: Record<PanelQuest, string[]> = {
-  workspace: ['点顶部的「＋」', '选「新建工作区」'],
-  widget: ['点顶部的「＋」', '选「常用链接」或「久坐提醒」'],
-  tree: ['右键点击一个网页', '选「新建子标签页」'],
-  tag: ['右键点击一个网页', '选「手动设置标签」', '输入标签，按回车'],
-  todo: ['点工作区的「…」', '打开「待办」开关', '输入一件事，按回车'],
-  search: ['在搜索框里输入关键词'],
-  undo: ['点「撤回」'],
-  redo: ['点「重做」'],
-  collapse: ['点双箭头折叠或展开'],
-  playing: ['点喇叭切换声音'],
-  locate: ['点定位图标'],
-  recent: ['点返回箭头'],
-  add: ['点顶部的「＋」'],
-  settings: ['点右下角的齿轮打开设置'],
+  get workspace() { return [tr("点顶部的「＋」"), tr("选「新建工作区」")]; },
+  get widget() { return [tr("点顶部的「＋」"), tr("选「常用链接」或「久坐提醒」")]; },
+  get tree() { return [tr("右键点击一个网页"), tr("选「新建子标签页」")]; },
+  get tag() { return [tr("右键点击一个网页"), tr("选「手动设置标签」"), tr("输入标签，按回车")]; },
+  get todo() { return [tr("点工作区的「…」"), tr("打开「待办」开关"), tr("输入一件事，按回车")]; },
+  get search() { return [tr("在搜索框里输入关键词")]; },
+  get undo() { return [tr("点「撤回」")]; },
+  get redo() { return [tr("点「重做」")]; },
+  get collapse() { return [tr("点双箭头折叠或展开")]; },
+  get playing() { return [tr("点喇叭切换声音")]; },
+  get locate() { return [tr("点定位图标")]; },
+  get recent() { return [tr("点返回箭头")]; },
+  get add() { return [tr("点顶部的「＋」")]; },
+  get settings() { return [tr("点右下角的齿轮打开设置")]; },
 };
 
 export type GuideProgress = { steps: string[]; index: number; hint?: string };

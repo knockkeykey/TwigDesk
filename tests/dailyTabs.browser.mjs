@@ -27,7 +27,6 @@ let browser;
 let panel;
 let lastSnapshot;
 let runningCase;
-let viewedWindow;
 const send = (type, data = {}) => panel.run(message => chrome.runtime.sendMessage(message), { type, ...data });
 async function ok(type, data) {
   const result = await send(type, data);
@@ -99,7 +98,7 @@ async function check(description, expectation = () => {}) {
         assert.deepEqual(data.stored?.settings, model.settings, 'durable settings');
         for (const node of nodes) {
           const ws = workspace(model, node.workspaceId);
-          const hidden = ws?.collapsed || ws?.activeTab === 'todos' || node.windowId !== (viewedWindow ?? data.panelWindow);
+          const hidden = ws?.collapsed || ws?.activeTab === 'todos' || node.windowId !== data.panelWindow;
           let collapsedAncestor = false;
           for (let parent = model.tabs[node.parentTabId]; parent; parent = model.tabs[parent.parentTabId]) {
             collapsedAncestor ||= parent.collapsed;
@@ -161,16 +160,6 @@ async function menu(id, key) {
   await panel.cdp('Page.bringToFront');
   await click(panel, `#tab-row-${id} [aria-label="更多操作"]`);
   await click(panel, `[role="menuitem"][aria-keyshortcuts="${key}"]`);
-}
-async function viewWindow(windowId) {
-  const current = await snapshot();
-  const ordered = [...current.model.windows].sort((a, b) => a.order - b.order);
-  const windows = [ordered.find(win => win.windowId === current.panelWindow),
-    ...ordered.filter(win => win.windowId !== current.panelWindow)].filter(Boolean);
-  const index = windows.findIndex(win => win.windowId === windowId);
-  assert.ok(index >= 0);
-  await click(panel, `.sp-window-pill:nth-child(${index + 1})`);
-  viewedWindow = windowId;
 }
 
 try {
@@ -409,10 +398,18 @@ try {
       assert.equal(data.model.tabs[background].parentTabId, null);
       assert.deepEqual(data.model.tabs[background].manualTag, marker);
     });
-    await viewWindow(destination.id);
-    await check('destination sidebar shows the moved tab', data =>
-      assert.ok(data.rows.some(row => row.id === background)));
-    await viewWindow((await snapshot()).panelWindow);
+    // Each sidebar now shows its own window. Inspect the destination in place.
+    const destinationPanel = await native(windowId => chrome.tabs.create({
+      windowId, url: chrome.runtime.getURL('sidepanel.html?destination'), active: false,
+    }), destination.id);
+    const sourcePanel = panel;
+    panel = await browser.page('sidepanel.html?destination');
+    await check('destination sidebar shows the moved tab', data => {
+      assert.equal(data.panelWindow, destination.id);
+      assert.ok(data.rows.some(row => row.id === background));
+    });
+    panel = sourcePanel;
+    await native(id => chrome.tabs.remove(id), destinationPanel.id);
     await native(id => chrome.tabs.move(id, { index: 0 }), background);
     await check('native reorder', data => assert.equal(data.model.tabs[background].order, 0));
     const detached = await native(id => chrome.windows.create({ tabId: id, focused: false }), background);
@@ -484,14 +481,21 @@ try {
       assert.deepEqual(workspace(data.model, source.id).rootOrder, workspace(before, source.id).rootOrder);
     });
 
+    const url = fixture.url('external-wake');
+    const other = await native(url => chrome.windows.create({ url, focused: false }), url);
+    await check('same URL open in another window', data =>
+      assert.ok(data.native.some(tab => tab.windowId === other.id && tab.url === url)));
+    await native(id => chrome.windows.remove(id), other.id);
+    const hasManualRecord = model => model.ungroupedRecoveryTabs?.some(t => t.url === url && t.restoreOnStartup === false);
+    await check('closed window kept for manual recovery', data => assert.ok(hasManualRecord(data.stored)));
     await native(id => chrome.tabs.update(id, { active: true }), root);
     await check('source active before sleep', data => assert.ok(data.model.tabs[root].active));
     await stopWorker();
-    const url = fixture.url('external-wake');
     await browser.cdp('Target.createTarget', { url });
     await check('foreground URL wakes worker under the previous active tab', data => {
       const link = data.native.find(tab => tab.url === url);
       assert.ok(link?.active);
+      assert.ok(hasManualRecord(data.stored));
       assert.equal(data.model.tabs[link.id].parentTabId, root);
       assert.equal(data.model.tabs[link.id].workspaceId, source.id);
       assert.equal(link.groupId, workspace(data.model, source.id).chromeGroupId);

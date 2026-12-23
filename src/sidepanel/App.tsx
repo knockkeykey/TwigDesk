@@ -1,3 +1,4 @@
+import { language, tr } from '../shared/i18n';
 import { defaultWindow, defaultWorkspace } from '../shared/defaultWorkspace';
 import { trackUiEvent } from '../shared/analytics';
 import { usePanelSetup } from '../shared/aiSetup';
@@ -76,6 +77,7 @@ import { VisitTrail } from './components/VisitTrail';
 import './sidepanel.css';
 
 function toChineseNumeral(n: number): string {
+  if (!language.startsWith('zh')) return String(n);
   const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
   if (n < 10) return digits[n] ?? String(n);
   if (n === 10) return '十';
@@ -204,7 +206,7 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const recordToolbar = (id: ToolbarQuest) => {
     if (demoMode || staticState || isMockRuntimeActive()) return;
-    void completeQuest(id).catch(() => showToast('新手任务进度未能保存，请重试'));
+    void completeQuest(id).catch(() => showToast(tr("新手任务进度未能保存，请重试")));
   };
 
   const opened = useRef(false);
@@ -222,14 +224,14 @@ export const App: React.FC<SidePanelAppProps> = ({
     setHistoryPending(true);
     try {
       const result = await sendMessage<{ ok: boolean; label?: string; error?: string; reopened?: number; skipped?: number; changed?: boolean }>({ type });
-      if (!result?.ok) showToast(result?.error || '恢复未完成，请重试');
-      else if (!result.changed) showToast('相关标签已变化，已跳过失效的记录');
+      if (!result?.ok) showToast(result?.error || tr("恢复未完成，请重试"));
+      else if (!result.changed) showToast(tr("相关标签已变化，已跳过失效的记录"));
       else {
         if (fromToolbar) recordToolbar(type === 'UNDO' ? 'undo' : 'redo');
-        showToast(`${type === 'UNDO' ? '已撤回' : '已重做'}：${result.label}${result.reopened ? '（部分页面已重新打开）' : ''}${result.skipped ? '（已保留浏览器中的后续修改）' : ''}`);
+        showToast(`${type === 'UNDO' ? tr("已撤回") : tr("已重做")}：${tr(result.label ?? '')}${result.reopened ? tr("（部分页面已重新打开）") : ''}${result.skipped ? tr("（已保留浏览器中的后续修改）") : ''}`);
       }
     } catch {
-      showToast('恢复未完成，请重试');
+      showToast(tr("恢复未完成，请重试"));
     } finally {
       historyLock.current = false;
       setHistoryPending(false);
@@ -508,8 +510,8 @@ export const App: React.FC<SidePanelAppProps> = ({
         if (evt.soundEnabled) playSedentaryChime();
         showToast(
           evt.overdueMinutes > 0
-            ? `${evt.widgetName}：已超时 ${evt.overdueMinutes} 分钟，该起身活动了`
-            : `${evt.widgetName}：时间到了，起来活动一下吧`
+            ? tr("{0}：已超时 {1} 分钟，该起身活动了", evt.widgetName, evt.overdueMinutes)
+            : tr("{0}：时间到了，起来活动一下吧", evt.widgetName)
         );
       }
     });
@@ -632,9 +634,9 @@ export const App: React.FC<SidePanelAppProps> = ({
           type: 'MOVE_TAB_TO_NEW_WINDOW', tabId, bounds: tabWindowBounds(point),
         })
           .then(result => {
-            if (!result?.ok) showToast(result?.error || '无法将标签页移到新窗口，请重试');
+            if (!result?.ok) showToast(result?.error || tr("无法将标签页移到新窗口，请重试"));
           })
-          .catch(() => showToast('无法将标签页移到新窗口，请重试'));
+          .catch(() => showToast(tr("无法将标签页移到新窗口，请重试")));
       },
       state?.settings.dragTabToNewWindow !== false,
     );
@@ -735,17 +737,17 @@ export const App: React.FC<SidePanelAppProps> = ({
     const others = sorted.filter((w) => w.windowId !== currentWindowId);
 
     if (currentWin) {
-      list.push({ ...currentWin, label: '当前窗口', isCurrent: true });
-      labelMap.set(currentWin.windowId, '当前窗口');
+      list.push({ ...currentWin, label: tr("当前窗口"), isCurrent: true });
+      labelMap.set(currentWin.windowId, tr("当前窗口"));
     }
     others.forEach((w, idx) => {
-      const label = `窗口${toChineseNumeral(idx + 2)}`;
+      const label = tr("窗口{0}", toChineseNumeral(idx + 2));
       list.push({ ...w, label, isCurrent: false });
       labelMap.set(w.windowId, label);
     });
 
     return { orderedWindows: list, windowLabelMap: labelMap };
-  }, [state?.windows, currentWindowId]);
+  }, [state?.windows, currentWindowId, language]);
 
   const isMultiWindow = orderedWindows.length >= 2;
 
@@ -821,8 +823,9 @@ export const App: React.FC<SidePanelAppProps> = ({
     return () => { clearTimeout(timer); el.removeEventListener('scroll', report); };
   }, [titleView?.config.enabled, titleView?.progress.total, titleView?.progress.done, viewedWindowId, normalizedQuery]);
 
+  const ungroupedTitle = (name: string) => name === '未分组' ? tr(name) : name;
   const ungroupedName = state && effectiveActionWindowId !== undefined
-    ? defaultWorkspace(state, effectiveActionWindowId).name : '未分组';
+    ? ungroupedTitle(defaultWorkspace(state, effectiveActionWindowId).name) : tr("未分组");
 
   type RenderPanelItem =
     | {
@@ -871,7 +874,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         if (!windows.length) windows.push(...new Set(ungroupedTabs.map(t => t.windowId)));
         for (const id of windows) {
           const card = defaultWorkspace(state, id);
-          addCard({ ...card, collapsed: !state.expandedWorkspaceIds?.includes(card.id) },
+          addCard({ ...card, name: ungroupedTitle(card.name), collapsed: !state.expandedWorkspaceIds?.includes(card.id) },
             ungroupedTabs.filter(tab => tab.windowId === id));
         }
       } else {
@@ -900,7 +903,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     }
 
     return result;
-  }, [titleView, state, tabsByWorkspace, ungroupedTabs, effectiveActionWindowId, isSearching, normalizedQuery, viewedWindowId]);
+  }, [language, titleView, state, tabsByWorkspace, ungroupedTabs, effectiveActionWindowId, isSearching, normalizedQuery, viewedWindowId]);
 
   const visibleWorkspaces = useMemo(() => {
     const allWs = state?.workspaces ?? [];
@@ -927,7 +930,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     !state?.expandedWorkspaceIds?.includes(ungroupedKey(ungroupedWindowId));
   const recentVisits = useMemo(
     () => recentVisitsForWindow(state, viewedWindowId, isSearching, ungroupedCollapsed),
-    [state, viewedWindowId, isSearching, ungroupedCollapsed]
+    [state, viewedWindowId, isSearching, ungroupedCollapsed, language]
   );
 
   const revealVisit = async ({ tab, collapsedParents }: RecentVisit) => {
@@ -979,7 +982,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const hasExpandedSections = visibleWorkspaces.some(ws => !ws.collapsed) || (hasUngrouped && !ungroupedCollapsed);
   const maxExpanded = state ? expansionLimit(state.settings) : Infinity;
   const expandTitle = visibleWorkspaces.length + Number(hasUngrouped) > maxExpanded
-    ? `展开最后 ${maxExpanded} 个工作区` : '全部展开工作区';
+    ? tr("展开最后 {0} 个工作区", maxExpanded) : tr("全部展开工作区");
 
   const handleToggleCollapseAll = async () => {
     const result = await sendMessage({
@@ -1010,14 +1013,14 @@ export const App: React.FC<SidePanelAppProps> = ({
         type: 'CREATE_WORKSPACE_TAB', workspaceId, windowId: targetWindowId,
       });
       if (!result?.ok || result.tabId === undefined) {
-        showToast(result?.error || '新建标签页失败，请重试');
+        showToast(result?.error || tr("新建标签页失败，请重试"));
         return;
       }
       setSearchQuery('');
       // State broadcasts can arrive after the message response; wait for the row.
       setPendingCreatedTabId(result.tabId);
     } catch {
-      showToast('新建标签页失败，请重试');
+      showToast(tr("新建标签页失败，请重试"));
     }
   };
 
@@ -1041,21 +1044,21 @@ export const App: React.FC<SidePanelAppProps> = ({
     });
     if (res?.ok) {
       setSearchQuery('');
-      showToast(`已将「${ws.name}」移至当前窗口`);
+      showToast(tr("已将「{0}」移至当前窗口", ws.name));
     } else {
-      showToast(res?.error || '移动未完成，请重试');
+      showToast(res?.error || tr("移动未完成，请重试"));
     }
   };
 
   const openExtensionPage = (path: string) => {
     if (onOpenPage) return onOpenPage(path);
     if (demoMode) {
-      showToast('演示模式：设置页入口');
+      showToast(tr("演示模式：设置页入口"));
       return;
     }
     void openExtensionPageTab(chrome.runtime.getURL(path)).then(() => {
       if (path === 'options.html') recordToolbar('settings');
-    }).catch(() => showToast('无法打开设置页，请重试'));
+    }).catch(() => showToast(tr("无法打开设置页，请重试")));
   };
 
   const triggerWorkspaceAbsorb = (ids: string[]) => {
@@ -1098,7 +1101,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     });
     if (res?.ok) {
       triggerWorkspaceAbsorb([workspace.id]);
-      showToast(`已移入「${workspace.name}」`);
+      showToast(tr("已移入「{0}」", workspace.name));
     }
   };
 
@@ -1111,7 +1114,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       targetWindowId: effectiveActionWindowId,
     });
     if (res?.ok) {
-      showToast(`已移出到「${ungroupedName}」`);
+      showToast(tr("已移出到「{0}」", ungroupedName));
     }
   };
 
@@ -1123,7 +1126,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     });
     if (!created?.ok || !created.workspace) return;
     triggerWorkspaceAbsorb([created.workspace.id]);
-    showToast(`已新建「${created.workspace.name}」并移入`);
+    showToast(tr("已新建「{0}」并移入", created.workspace.name));
   };
 
   const handleDropPanelItem = async (source: number, slot: number | null) => {
@@ -1142,9 +1145,9 @@ export const App: React.FC<SidePanelAppProps> = ({
       const result = await sendMessage({
         type: 'REORDER_PANEL_ITEM', item, target, position: slot === refs.length ? 'after' : 'before',
       });
-      if (!result?.ok) showToast('排序失败，请重试');
+      if (!result?.ok) showToast(tr("排序失败，请重试"));
     } catch {
-      showToast('排序失败，请重试');
+      showToast(tr("排序失败，请重试"));
     } finally {
       setPanelDrag(null);
     }
@@ -1157,13 +1160,13 @@ export const App: React.FC<SidePanelAppProps> = ({
         type: 'CREATE_WORKSPACE', withNewTab: true, windowId: effectiveActionWindowId,
       });
       if (!result?.ok || result.tabId === undefined) {
-        showToast(result?.error || '新建工作区失败，请重试');
+        showToast(result?.error || tr("新建工作区失败，请重试"));
         return;
       }
       setSearchQuery('');
       setPendingCreatedTabId(result.tabId);
     } catch {
-      showToast('新建工作区失败，请重试');
+      showToast(tr("新建工作区失败，请重试"));
     }
   };
 
@@ -1260,10 +1263,9 @@ export const App: React.FC<SidePanelAppProps> = ({
       <div className="sp-shell">
         <div className="sp-incognito-notice">
           <ShieldAlert size={28} />
-          <div className="sp-incognito-title">无痕窗口已隔离</div>
+          <div className="sp-incognito-title">{tr("无痕窗口已隔离")}</div>
           <div className="sp-incognito-desc">
-            为保护隐私，TwigDesk 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入本地记录。
-          </div>
+            {tr("为保护隐私，TwigDesk 不会在无痕窗口中展示普通窗口的工作区，也不会将无痕浏览标签写入本地记录。")} </div>
         </div>
       </div>
     );
@@ -1309,7 +1311,7 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   const toolbarButtons: Record<ToolbarItem, React.ReactNode> = {
     search: (
-      <div className="sp-search-bar" data-toolbar-key="search" title="搜索标签页、链接、标签或工作区 (⌘K)">
+      <div className="sp-search-bar" data-toolbar-key="search" title={tr("搜索标签页、链接、标签或工作区 (⌘K)")}>
         <Search size={13} className="sp-search-icon" />
         <input
           ref={searchInputRef}
@@ -1318,7 +1320,7 @@ export const App: React.FC<SidePanelAppProps> = ({
             if (temporarySearch && !searchQuery.trim()) setTemporarySearch(false);
           }}
           className="sp-search-input"
-          placeholder="搜索…"
+          placeholder={tr("搜索…")}
           value={searchQuery}
           onChange={e => {
             if (!isSearching && e.target.value.trim() && !demoMode && !staticState) trackUiEvent('search_started');
@@ -1340,7 +1342,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         {searchQuery && (
           <button
             className="sp-search-clear"
-            title="清空搜索"
+            title={tr("清空搜索")}
             onClick={() => {
               setSearchQuery('');
               searchInputRef.current?.focus();
@@ -1355,8 +1357,8 @@ export const App: React.FC<SidePanelAppProps> = ({
       <button
         data-toolbar-key="undo"
         className="icon-btn"
-        aria-label={state?.history?.undoLabel ? `撤回：${state.history.undoLabel}` : '撤回'}
-        title={state?.history?.undoLabel ? `撤回：${state.history.undoLabel} (⌘Z / Ctrl+Z)` : '暂无可撤回的操作'}
+        aria-label={state?.history?.undoLabel ? tr("撤回：{0}", tr(state.history.undoLabel)) : tr("撤回")}
+        title={state?.history?.undoLabel ? tr("撤回：{0} (⌘Z / Ctrl+Z)", tr(state.history.undoLabel)) : tr("暂无可撤回的操作")}
         disabled={!state?.history?.undoLabel || state.history.busy || historyPending}
         onClick={() => void handleHistory('UNDO', true)}
       ><Undo2 size={15} /></button>
@@ -1365,8 +1367,8 @@ export const App: React.FC<SidePanelAppProps> = ({
       <button
         data-toolbar-key="redo"
         className="icon-btn"
-        aria-label={state?.history?.redoLabel ? `重做：${state.history.redoLabel}` : '重做'}
-        title={state?.history?.redoLabel ? `重做：${state.history.redoLabel} (⌘⇧Z / Ctrl+Shift+Z)` : '暂无可重做的操作'}
+        aria-label={state?.history?.redoLabel ? tr("重做：{0}", tr(state.history.redoLabel)) : tr("重做")}
+        title={state?.history?.redoLabel ? tr("重做：{0} (⌘⇧Z / Ctrl+Shift+Z)", tr(state.history.redoLabel)) : tr("暂无可重做的操作")}
         disabled={!state?.history?.redoLabel || state.history.busy || historyPending}
         onClick={() => void handleHistory('REDO', true)}
       ><Redo2 size={15} /></button>
@@ -1375,7 +1377,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       <button
         data-toolbar-key="collapse"
         className="icon-btn"
-        title={hasExpandedSections ? '全部折叠工作区' : expandTitle}
+        title={hasExpandedSections ? tr("全部折叠工作区") : expandTitle}
         onClick={handleToggleCollapseAll}
       >
         {hasExpandedSections ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
@@ -1394,7 +1396,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       <button
         data-toolbar-key="locate"
         className="icon-btn"
-        title="定位当前标签所在工作区"
+        title={tr("定位当前标签所在工作区")}
         onClick={handleLocate}
       >
         <LocateFixed size={15} />
@@ -1403,7 +1405,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     recent: (
       <RecentTabsButton
         onSuccess={() => recordToolbar('recent')}
-        ungroupedName={state && currentWindowId !== null ? defaultWorkspace(state, currentWindowId).name : ungroupedName}
+        ungroupedName={state && currentWindowId !== null ? ungroupedTitle(defaultWorkspace(state, currentWindowId).name) : ungroupedName}
         recentTabIds={currentWindowId === null ? undefined : state?.recentReturnTabs?.[currentWindowId]}
         tabs={state?.tabs}
         workspaces={state?.workspaces}
@@ -1415,7 +1417,7 @@ export const App: React.FC<SidePanelAppProps> = ({
       <div className="sp-add-wrap" ref={addMenuRef} data-toolbar-key="add">
         <button
           className={`icon-btn ${showAddMenu ? 'is-active' : ''}`}
-          title="新建标签页、工作区或小组件"
+          title={tr("新建标签页、工作区或小组件")}
           onClick={() => {
             if (!showAddMenu) recordToolbar('add');
             setAddMenuOpen(v => !v);
@@ -1427,14 +1429,14 @@ export const App: React.FC<SidePanelAppProps> = ({
           <div className="popover-menu sp-add-menu" data-presence={addMenuPresence.state}>
             <button className="popover-item" onClick={() => void handleCreateTab(null)}>
               <Plus size={13} />
-              <span>新建标签页</span>
+              <span>{tr("新建标签页")}</span>
             </button>
             <button className="popover-item" data-create="workspace" onClick={handleCreateWorkspace}>
               <FolderPlus size={13} />
-              <span>新建工作区</span>
+              <span>{tr("新建工作区")}</span>
             </button>
             <div className="popover-divider" />
-            <div className="popover-section-label">小组件</div>
+            <div className="popover-section-label">{tr("小组件")}</div>
             {WIDGET_CATALOG.map((item) => (
               <button
                 key={item.type}
@@ -1490,22 +1492,22 @@ export const App: React.FC<SidePanelAppProps> = ({
           {loadFailed ? (
             <div className="ws-empty ws-empty-illustrated" role="alert">
               <EmptyIllustration variant="failure" size={108} />
-              <p className="ws-empty-title">工作区加载失败</p>
-              <button type="button" className="btn-secondary" onClick={() => retryLoad(n => n + 1)}>重新加载</button>
+              <p className="ws-empty-title">{tr("工作区加载失败")}</p>
+              <button type="button" className="btn-secondary" onClick={() => retryLoad(n => n + 1)}>{tr("重新加载")}</button>
             </div>
-          ) : !state && <div className="ws-empty" role="status">正在加载工作区…</div>}
+          ) : !state && <div className="ws-empty" role="status">{tr("正在加载工作区…")}</div>}
         {!isSearching && state && panelItems.length === 0 && (
           <div className="ws-empty ws-empty-illustrated">
             <EmptyIllustration variant="noContent" size={112} />
-            <p className="ws-empty-title">暂无工作区</p>
-            <p className="ws-empty-hint">点右上角「+」新建，或拖入标签页</p>
+            <p className="ws-empty-title">{tr("暂无工作区")}</p>
+            <p className="ws-empty-hint">{tr("点右上角「+」新建，或拖入标签页")}</p>
           </div>
         )}
 
         {state && isSearching && panelItems.length === 0 && (
           <div className="ws-empty ws-empty-illustrated">
             <EmptyIllustration variant="noResult" size={112} />
-            <p className="ws-empty-title">未找到「{searchQuery.trim()}」</p>
+            <p className="ws-empty-title">{tr("未找到「{0}」", searchQuery.trim())}</p>
           </div>
         )}
 
@@ -1540,10 +1542,10 @@ export const App: React.FC<SidePanelAppProps> = ({
                 windowId: currentWindowId ?? undefined,
               }).then((res) => {
                 if (res?.ok) {
-                  showToast('已从快照重新打开网页');
+                  showToast(tr("已从快照重新打开网页"));
                   setSearchQuery('');
                 } else {
-                  showToast(res?.error || '打开网页失败');
+                  showToast(res?.error || tr("打开网页失败"));
                 }
               });
             }}
@@ -1576,22 +1578,22 @@ export const App: React.FC<SidePanelAppProps> = ({
 
       <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={hasAiKey}
         settings={() => {
-          if (!hasAiKey && setup) void setup('返回原网页', () => showToast('AI 已连接'));
+          if (!hasAiKey && setup) void setup(tr("返回原网页"), () => showToast(tr("AI 已连接")));
           else openExtensionPage(hasAiKey ? 'options.html#ai-titles' : 'options.html#ai-organize');
         }} />
       <footer className="sp-footer">
         {!demoMode && state && !staticState && !isMockRuntimeActive() && <QuestShortcut state={state} />}
         {!demoMode && (
-          <button type="button" className="sp-footer-btn sp-feedback" title="反馈问题"
+          <button type="button" className="sp-footer-btn sp-feedback" aria-label={tr("反馈问题")} title={tr("反馈问题")}
             onClick={() => openExtensionPage('options.html#feedback')}>
             <MessageSquarePlus size={14} aria-hidden="true" />
-            <span>反馈问题</span>
+            <span>{tr("反馈问题")}</span>
           </button>
         )}
-        <button type="button" className="sp-footer-btn sp-settings" title="设置" aria-label="设置"
+        <button type="button" className="sp-footer-btn sp-settings" title={tr("设置")} aria-label={tr("设置")}
           data-toolbar-key="settings" onClick={() => openExtensionPage('options.html')}>
           <Settings size={14} aria-hidden="true" />
-          <span>设置</span>
+          <span>{tr("设置")}</span>
         </button>
       </footer>
       {toastPresence.mounted && (

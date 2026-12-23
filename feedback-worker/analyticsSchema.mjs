@@ -1,6 +1,9 @@
 export const STORE_EXTENSION_ID = 'pcbpobadajhbekkjhmbblaeeoceigjke';
 export const isStoreVersion = value => typeof value === 'string' && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(value);
 
+const eventUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export const isEventUuid = value => typeof value === 'string' && eventUuid.test(value);
+
 // Shared by the extension and the proxy. Never accept free-form labels or error strings.
 const oneOf = list => {
   const options = new Set(list.split(' '));

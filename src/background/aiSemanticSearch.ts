@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
 import { allowedPage } from '../shared/aiPlan';
 import { sanitizeUrlForAi } from '../shared/deepseekOrganize';
@@ -31,7 +32,7 @@ export function buildSemanticCandidates(
 ): SemanticCandidate[] {
   const candidates: SemanticCandidate[] = [];
   const wsNameById = new Map(state.workspaces.map((w) => [w.id, w.name]));
-  const ungroupedName = state.settings.ungroupedAppearance?.name || '未分组';
+  const ungroupedName = state.settings.ungroupedAppearance?.name || tr("未分组");
   const now = Date.now();
   const openUrlKeys = new Set<string>();
 
@@ -52,7 +53,7 @@ export function buildSemanticCandidates(
 
     const payload: Record<string, unknown> = {
       id: alias,
-      title: redact((tab.title || '').trim().slice(0, 100) || '未命名标签'),
+      title: redact((tab.title || '').trim().slice(0, 100) || tr("未命名标签")),
       site: sanitizeUrlForAi(tab.url),
       ws: redact(wsName.slice(0, 32)),
     };
@@ -132,14 +133,14 @@ export function buildSemanticCandidates(
         seenSnapUrls.add(urlKey);
 
         const alias = `S${++snapIndex}`;
-        const wsName = tab.workspaceId ? (snapWsNames.get(tab.workspaceId) ?? '历史工作区') : '未分组';
+        const wsName = tab.workspaceId ? (snapWsNames.get(tab.workspaceId) ?? tr("历史工作区")) : tr("未分组");
         const tag = getEffectiveTag(tab)?.label?.trim();
         const payload: Record<string, unknown> = {
           id: alias,
-          title: redact((tab.title || '').trim().slice(0, 100) || '未命名标签'),
+          title: redact((tab.title || '').trim().slice(0, 100) || tr("未命名标签")),
           site: sanitizeUrlForAi(tab.url),
           ws: redact(wsName.slice(0, 32)),
-          snap: redact((snap.label || '历史快照').slice(0, 24)),
+          snap: redact((snap.label || tr("历史快照")).slice(0, 24)),
         };
         if (tag) payload.tag = redact(tag.slice(0, 24));
 
@@ -174,11 +175,11 @@ export function parseSemanticSearchReply(
   try {
     parsed = parseJsonObject(raw);
   } catch {
-    throw new Error('AI 搜索返回格式无效，请重试');
+    throw new Error(tr("AI 搜索返回格式无效，请重试"));
   }
   const obj = parsed as { matches?: unknown };
   if (!obj || !Array.isArray(obj.matches)) {
-    throw new Error('AI 搜索未返回有效结果，请重试');
+    throw new Error(tr("AI 搜索未返回有效结果，请重试"));
   }
   const byAlias = new Map(candidates.map((c) => [c.alias, c.match]));
   const seen = new Set<string>();
@@ -196,7 +197,7 @@ export function parseSemanticSearchReply(
         ? row.reason.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
         : '';
     seen.add(id);
-    matches.push({ ...base, reason: reason || '语义与你的搜索描述相关' });
+    matches.push({ ...base, reason: reason || tr("语义与你的搜索描述相关") });
     if (matches.length >= 8) break;
   }
   return matches;
@@ -214,11 +215,11 @@ export async function runAiSemanticSearch(
 > {
   const trimmed = query.trim();
   if (trimmed.length < 1) {
-    return { ok: false, error: '请先输入想找回的内容描述' };
+    return { ok: false, error: tr("请先输入想找回的内容描述") };
   }
   const ai = resolveAiConfig(state.settings);
   if (!ai.ready) {
-    return { ok: false, needsApiKey: true, error: '请先配置 AI 服务' };
+    return { ok: false, needsApiKey: true, error: tr("请先配置 AI 服务") };
   }
   if (!await authorize(state.settings, options.consent)) {
     return { ok: false, needsConsent: aiMode(state.settings) };

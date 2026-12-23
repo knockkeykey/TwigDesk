@@ -4,11 +4,19 @@ const entry = (await listTaskSpaces()).find((space) => space.name === spaceName)
 const task = !entry ? await taskSpace(spaceName) : entry.ownership === 'user' ? await claimTaskSpace(entry.id) : await taskSpace(entry.id);
 const page = (await task.pages())[0] ?? await task.adopt((await task.tabs())[0].page);
 await page.goto('http://127.0.0.1:5186/demo.html');
+// Pin the original Chinese copy regardless of the browser language.
+await page.waitForFunction(() => !!document.querySelector('.promo-language'));
+await page.evaluate(() => {
+  const select = document.querySelector('.promo-language');
+  select.value = 'zh-CN';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
 const failures = [];
 if (await page.evaluate(() => document.querySelectorAll('[aria-label="导出清晰度"] button').length !== 2)) throw new Error('Expected 1x and 2x export controls');
 for (const size of ['440×280', '1280×800', '1400×560']) {
   await page.click(`loc=role:button[name="${size}"]`);
-  for (const name of ['01 树形与标签', '02 分组与工作区', '03 工作区快捷操作', '04 效率小组件', '05 工作区待办与双主题', '06 快速拖入工作区']) {
+  for (const name of ['01 树形与标签', '02 分组与工作区', '03 工作区快捷操作', '04 效率小组件', '05 工作区待办与双主题', '06 快速拖入工作区', '07 AI 语义整理', '08 AI 找回清扫']) {
     await page.click(`loc=role:button[name="${name}"]`);
     await page.evaluate(async () => { await document.fonts.ready; });
     // Anchor measurement runs after the scene's real components have committed.
@@ -48,7 +56,7 @@ for (const size of ['440×280', '1280×800', '1400×560']) {
           const r = note.getBoundingClientRect();
           if (r.left < subjectRect.right && r.right > subjectRect.left && r.top < subjectRect.bottom && r.bottom > subjectRect.top) errors.push(`Title overlaps subject: ${note.textContent}`);
         }
-        const expectedWidth = canvas.classList.contains('scene-todos-themes') ? 783.2
+        const expectedWidth = canvas.querySelector('.center-dual-todos') ? 783.2
           : canvas.classList.contains('scene-browser-groups') ? 825.6
           : canvas.classList.contains('scene-quick-drop') ? 655.2 : 491.52;
         if (Math.abs(width - expectedWidth) > 2) errors.push(`Unexpected subject width: ${width.toFixed(1)}`);

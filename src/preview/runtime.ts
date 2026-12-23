@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { evaluateTagRules } from '../shared/tagEngine';
 import { aiRoots, applyWorkspacePlan, destinations } from '../shared/aiPlan';
 import { snapshotData, snapshotSummary, type Snapshot } from '../shared/snapshots';
@@ -16,7 +17,7 @@ export function previewCommands() {
   let intervalMinutes = 0;
   return (state: AppState, msg: RuntimeMessage, publish: () => void) => {
     const scoped = (workspaceId: string | null) => Object.values(state.tabs).filter(t => t.workspaceId === workspaceId);
-    const unsupported = { ok: false, error: '此操作需要在桌面扩展中完成' };
+    const unsupported = { ok: false, error: tr("此操作需要在桌面扩展中完成") };
     switch (msg.type) {
       case 'UPDATE_SETTINGS':
         if (JSON.stringify(state.settings.tagRules) !== JSON.stringify(msg.settings.tagRules)) {
@@ -24,7 +25,7 @@ export function previewCommands() {
             if (!tab.virtual) tab.autoTag = evaluateTagRules(tab.url, tab.title, msg.settings.tagRules);
           }
         }
-        state.settings = { ...msg.settings, deepseekApiKey: '仅限演示' };
+        state.settings = { ...msg.settings, deepseekApiKey: tr("仅限演示") };
         break;
       case 'CREATE_VIRTUAL_TAB': {
         const tab = createVirtualTab(state, msg);
@@ -51,8 +52,8 @@ export function previewCommands() {
         const layout = move ? undefined : state.workspaces.find(w => w.id === msg.workspaceId) ?? ungroupedLayout(tabs);
         const groups = new Map<string, number[]>();
         for (const { node } of aiRoots(state, tabs, layout)) {
-          const name = /github|vercel|figma|notion/.test(node.url) ? '产品与开发'
-            : /huggingface|chatgpt|claude/.test(node.url) ? '模型调研' : '参考资料';
+          const name = /github|vercel|figma|notion/.test(node.url) ? tr("产品与开发")
+            : /huggingface|chatgpt|claude/.test(node.url) ? tr("模型调研") : tr("参考资料");
           groups.set(name, [...(groups.get(name) ?? []), node.tabId]);
         }
         const sections = Array.from(groups, ([title, tabIds]) => ({ title, tabIds }));
@@ -105,12 +106,12 @@ export function previewCommands() {
       }
       case 'LIST_SNAPSHOTS':
         return { ok: true, snapshots: snapshots.map(snapshotSummary), intervalMinutes,
-          usedBytes: new Blob([JSON.stringify(snapshots)]).size, budgetBytes: 3145728, notice: '仅供预览，刷新后清空' };
+          usedBytes: new Blob([JSON.stringify(snapshots)]).size, budgetBytes: 3145728, notice: tr("仅供预览，刷新后清空") };
       case 'CONFIGURE_SNAPSHOTS':
         intervalMinutes = msg.intervalMinutes;
         return { ok: true };
       case 'CREATE_SNAPSHOT':
-        snapshots.unshift({ id: id(), createdAt: Date.now(), label: '演示快照', reason: 'manual', data: snapshotData(state) });
+        snapshots.unshift({ id: id(), createdAt: Date.now(), label: tr("演示快照"), reason: 'manual', data: snapshotData(state) });
         snapshots = snapshots.slice(0, 50);
         return { ok: true };
       case 'GET_SNAPSHOT': {

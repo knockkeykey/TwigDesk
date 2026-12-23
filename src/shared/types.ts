@@ -340,7 +340,8 @@ export interface Settings {
   todoReminderEnabled: boolean;
   todoReminderLeadMinutes: number; // default 15
   cleanupStaleDays: number; // default 7 (3 | 7 | 14 | 30)
-  aiProvider?: AiProviderPreset; // default 'deepseek'
+  aiProvider?: AiProviderPreset;
+  aiProviderAuto?: boolean; // Follow the interface language until configured.
   aiBaseUrl?: string; // optional override / custom OpenAI-compatible base URL
   aiModel?: string; // optional override model name
   deepseekApiKey?: string; // optional BYOK API key (shared across AI providers; never exported)

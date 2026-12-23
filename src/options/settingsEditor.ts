@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { clone } from '../shared/history';
 import type { Settings } from '../shared/types';
 
@@ -36,12 +37,12 @@ export class SettingsEditor {
     this.pending = this.pending.then(async () => {
       await this.write(snapshot, snapshot.analyticsEnabled === this.confirmed.analyticsEnabled);
       this.confirmed = snapshot;
-      if (revision === this.revision) this.notify('设置已保存');
+      if (revision === this.revision) this.notify(tr("设置已保存"));
     }).catch(() => {
       // A newer full snapshot may still succeed; only roll back the latest failure.
       if (revision !== this.revision) return;
       this.replace(this.confirmed);
-      this.notify('设置未能生效，已恢复上次成功的状态');
+      this.notify(tr("设置未能生效，已恢复上次成功的状态"));
     });
   }
 }

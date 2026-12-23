@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { TabFavicon } from '../../shared/TabFavicon';
 import type { TabNode } from '../../shared/types';
@@ -259,7 +260,7 @@ export const TabJumpButton: React.FC<Props> = ({
           anchor={anchor}
           role="menu"
           actionMenu
-          label={menuLabel + '的标签页'}
+          label={menuLabel + tr("的标签页")}
           autoFocus={!holdSelecting}
           className={`sp-recent-menu ${holdSelecting ? 'is-hold-selecting' : ''} ${holdSelecting && holdZone === 'outside' ? 'is-hold-outside' : ''}`}
           onClose={closeMenu}
@@ -267,11 +268,11 @@ export const TabJumpButton: React.FC<Props> = ({
           <div className="popover-section-label sp-recent-header">
             <span>{menuLabel}</span>
             {holdSelecting && holdZone === 'outside' && (
-              <span className="sp-recent-hold-hint is-cancel">松手取消</span>
+              <span className="sp-recent-hold-hint is-cancel">{tr("松手取消")}</span>
             )}
           </div>
           {targets.map((tab, index) => {
-            const label = tab.title || tab.url || '新标签页';
+            const label = tab.title || tab.url || tr("新标签页");
             const subtitle = caption(tab);
             const isHoldHovered = holdSelecting && holdHoverTabId === tab.tabId;
             return (
@@ -289,7 +290,7 @@ export const TabJumpButton: React.FC<Props> = ({
                   <span className="sp-recent-caption">{subtitle}</span>
                 </span>
                 {isHoldHovered ? (
-                  <span className="sp-recent-release-cue">松手跳转</span>
+                  <span className="sp-recent-release-cue">{tr("松手跳转")}</span>
                 ) : (
                   index === 0 && firstBadge && <span className="sp-recent-badge">{firstBadge}</span>
                 )}

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type {
   PanelItemRef,
   PanelWidget,
@@ -33,16 +34,16 @@ export interface WidgetCatalogEntry {
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   {
     type: 'sedentary',
-    label: '久坐提醒',
-    description: '定时起身倒计时提醒，记录每日起身与连续久坐统计',
-    defaultName: '久坐提醒',
+    get label() { return tr("久坐提醒"); },
+    get description() { return tr("定时起身倒计时提醒，记录每日起身与连续久坐统计"); },
+    get defaultName() { return tr("久坐提醒"); },
     defaultColor: 'green',
   },
   {
     type: 'quickLinks',
-    label: '常用链接',
-    description: '图标网格展示常用网址，支持自定义显示行数',
-    defaultName: '常用链接',
+    get label() { return tr("常用链接"); },
+    get description() { return tr("图标网格展示常用网址，支持自定义显示行数"); },
+    get defaultName() { return tr("常用链接"); },
     defaultColor: 'blue',
   },
 ];
@@ -187,11 +188,11 @@ export function isSedentarySessionStale(runtime: SedentaryRuntime, now = Date.no
 export function formatDurationShort(ms: number): string {
   const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
   if (totalMinutes < 60) {
-    return `${totalMinutes} 分钟`;
+    return tr("{0} 分钟", totalMinutes);
   }
   const hours = Math.floor(totalMinutes / 60);
   const mins = totalMinutes % 60;
-  return mins > 0 ? `${hours} 小时 ${mins} 分` : `${hours} 小时`;
+  return mins > 0 ? tr("{0} 小时 {1} 分", hours, mins) : tr("{0} 小时", hours);
 }
 
 export function createDefaultQuickLinksConfig(): QuickLinksConfig {
@@ -286,7 +287,7 @@ export function sanitizeWidget(
     const widget: QuickLinksWidget = {
       id: raw.id,
       type: 'quickLinks',
-      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : '常用链接',
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : tr("常用链接"),
       color: raw.color ?? 'blue',
       config,
       links,
@@ -300,7 +301,7 @@ export function sanitizeWidget(
   if (rawType === 'pomodoro') {
     const rawName = typeof raw.name === 'string' ? raw.name.trim() : '';
     const migratedName =
-      !rawName || rawName === '番茄时钟' || rawName === '番茄钟' ? '久坐提醒' : rawName;
+      !rawName || rawName === '番茄时钟' || rawName === '番茄钟' ? tr("久坐提醒") : rawName;
     const migratedColor: WorkspaceColorId =
       raw.color && raw.color !== 'red' ? raw.color : 'green';
     const widget: SedentaryWidget = {
@@ -369,7 +370,7 @@ export function sanitizeWidget(
   const widget: SedentaryWidget = {
     id: raw.id,
     type: 'sedentary',
-    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : '久坐提醒',
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : tr("久坐提醒"),
     color: raw.color ?? 'green',
     config,
     runtime,

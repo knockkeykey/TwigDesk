@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { RuntimeMessage, Workspace } from './types';
 
 export function hasTodoData(ws: Workspace): boolean {
@@ -14,10 +15,10 @@ type WorkspaceUpdate = Extract<RuntimeMessage, { type: 'UPDATE_WORKSPACE' }>;
 
 export function updateWorkspace(ws: Workspace, { patch, confirmHideTodos }: WorkspaceUpdate): string | undefined {
   if (patch.todosEnabled === false && hasTodoData(ws) && confirmHideTodos !== true) {
-    return '工作区内有待办或暂存图片，请确认后再关闭';
+    return tr("工作区内有待办或暂存图片，请确认后再关闭");
   }
   if (patch.activeTab === 'todos' && !(patch.todosEnabled ?? workspaceTodoView(ws).todosEnabled)) {
-    return '请先在「更多」中开启待办';
+    return tr("请先在「更多」中开启待办");
   }
   Object.assign(ws, patch, { updatedAt: Date.now() });
   if (patch.todosEnabled === false) ws.activeTab = 'tree';

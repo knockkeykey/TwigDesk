@@ -1,3 +1,4 @@
+import { tr, weekdays } from '../../shared/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -58,13 +59,12 @@ interface SedentaryWidgetProps {
   onShowToast?: (text: string) => void;
 }
 
-const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 
 function getShortDayLabel(dateKey: string, todayKey: string): string {
-  if (dateKey === todayKey) return '今';
+  if (dateKey === todayKey) return tr("今");
   const [y, m, d] = dateKey.split('-').map(Number);
   const dt = new Date(y, (m || 1) - 1, d || 1);
-  return WEEKDAY_LABELS[dt.getDay()] ?? '';
+  return weekdays()[dt.getDay()] ?? '';
 }
 
 export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
@@ -162,8 +162,8 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
       if (res?.ok) {
         onShowToast?.(
           res.counted
-            ? '已记录起身，重新开始倒计时'
-            : '不足 1 分钟不计次，已重新开始倒计时'
+            ? tr("已记录起身，重新开始倒计时")
+            : tr("不足 1 分钟不计次，已重新开始倒计时")
         );
       }
     } catch {
@@ -198,23 +198,21 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
       headerBadge={
         <span
           className="sedentary-today-badge"
-          title={`今日已起身 ${todayStat.standUps} 次 · 最长连续久坐 ${formatDurationShort(todayLongestMs)}`}
-        >
-          起身 ×{todayStat.standUps}
-        </span>
+          title={tr("今日已起身 {0} 次 · 最长连续久坐 {1}", todayStat.standUps, formatDurationShort(todayLongestMs))}
+        >{tr("起身 ×{0}", todayStat.standUps)}</span>
       }
       headerExtraActions={
         <>
           <button
             className={`icon-btn icon-btn-sm ${openPanel === 'stats' ? 'is-active' : ''}`}
-            title="久坐统计"
+            title={tr("久坐统计")}
             onClick={() => togglePanel('stats')}
           >
             <BarChart3 size={13} />
           </button>
           <button
             className={`icon-btn icon-btn-sm ${openPanel === 'settings' ? 'is-active' : ''}`}
-            title="提醒设置"
+            title={tr("提醒设置")}
             onClick={() => togglePanel('settings')}
           >
             <SlidersHorizontal size={13} />
@@ -236,12 +234,12 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
             </div>
             <div className={`sedentary-status-sub ${isOverdue ? 'is-overdue' : ''}`}>
               {isOverdue
-                ? '该起身活动了'
+                ? tr("该起身活动了")
                 : isActive
                   ? currentSitMinutes > 0
-                    ? `已连续坐 ${currentSitMinutes} 分钟`
-                    : `倒计时中 · ${config.intervalMinutes} 分钟`
-                  : `未开始 · 每 ${config.intervalMinutes} 分钟提醒`}
+                    ? tr("已连续坐 {0} 分钟", currentSitMinutes)
+                    : tr("倒计时中 · {0} 分钟", config.intervalMinutes)
+                  : tr("未开始 · 每 {0} 分钟提醒", config.intervalMinutes)}
             </div>
           </div>
 
@@ -251,15 +249,15 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
                 <button
                   className={`sedentary-primary-btn ${isOverdue ? 'is-overdue' : ''}`}
                   onClick={handleStandUp}
-                  title="记录本次起身并重新开始倒计时"
+                  title={tr("记录本次起身并重新开始倒计时")}
                 >
                   <PersonStanding size={13} />
-                  <span>我站起来过了</span>
+                  <span>{tr("我站起来过了")}</span>
                 </button>
                 <button
                   className="icon-btn icon-btn-sm sedentary-stop-btn"
                   onClick={handleStop}
-                  title="停止提醒"
+                  title={tr("停止提醒")}
                 >
                   <Square size={11} />
                 </button>
@@ -268,10 +266,10 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
               <button
                 className="sedentary-primary-btn"
                 onClick={handleStart}
-                title="开始久坐倒计时提醒"
+                title={tr("开始久坐倒计时提醒")}
               >
                 <Play size={13} />
-                <span>开始提醒</span>
+                <span>{tr("开始提醒")}</span>
               </button>
             )}
           </div>
@@ -295,14 +293,14 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
           <div className="sedentary-panel">
             <div className="sedentary-stat-cards">
               <div className="sedentary-stat-card">
-                <span className="sedentary-stat-label">今日起身</span>
+                <span className="sedentary-stat-label">{tr("今日起身")}</span>
                 <span className="sedentary-stat-value">
                   {todayStat.standUps}
-                  <small> 次</small>
+                  <small> {tr("次")}</small>
                 </span>
               </div>
               <div className="sedentary-stat-card">
-                <span className="sedentary-stat-label">今日最长连续</span>
+                <span className="sedentary-stat-label">{tr("今日最长连续")}</span>
                 <span className="sedentary-stat-value">
                   {formatDurationShort(todayLongestMs)}
                 </span>
@@ -310,8 +308,8 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
             </div>
 
             <div className="sedentary-chart-section">
-              <div className="sedentary-chart-title">近 7 天起身次数</div>
-              <div className="sedentary-bar-chart" role="list" aria-label="近 7 天起身次数">
+              <div className="sedentary-chart-title">{tr("近 7 天起身次数")}</div>
+              <div className="sedentary-bar-chart" role="list" aria-label={tr("近 7 天起身次数")}>
                 {recent7Data.map((day) => {
                   const barHeight =
                     day.standUps > 0 ? Math.max(18, Math.round((day.standUps / maxStandUps) * 100)) : 8;
@@ -320,11 +318,9 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
                       key={day.date}
                       className={`sedentary-bar-col ${day.isToday ? 'is-today' : ''}`}
                       role="listitem"
-                      title={`${day.date}：起身 ${day.standUps} 次${
-                        day.longestSitMs > 0
-                          ? `，最长连续 ${formatDurationShort(day.longestSitMs)}`
-                          : ''
-                      }`}
+                      title={tr("{0}：起身 {1} 次{2}", day.date, day.standUps, day.longestSitMs > 0
+                          ? tr("，最长连续 {0}", formatDurationShort(day.longestSitMs))
+                          : '')}
                     >
                       <span className="sedentary-bar-count">
                         {day.standUps > 0 ? day.standUps : ''}
@@ -347,7 +343,7 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
         {openPanel === 'settings' && (
           <div className="sedentary-panel">
             <div className="sedentary-preset-row">
-              <div className="sedentary-preset-pills" role="group" aria-label="提醒间隔快捷档位">
+              <div className="sedentary-preset-pills" role="group" aria-label={tr("提醒间隔快捷档位")}>
                 {SEDENTARY_PRESET_MINUTES.map((mins) => (
                   <button
                     key={mins}
@@ -355,13 +351,11 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
                       config.intervalMinutes === mins ? 'is-active' : ''
                     }`}
                     onClick={() => updateConfigField({ intervalMinutes: mins })}
-                  >
-                    {mins} 分
-                  </button>
+                  >{tr("{0} 分", mins)}</button>
                 ))}
               </div>
               <label className="sedentary-custom-input">
-                <span>自定义</span>
+                <span>{tr("自定义")}</span>
                 <input
                   type="number"
                   min={1}
@@ -374,7 +368,7 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
                     }
                   }}
                 />
-                <span>分</span>
+                <span>{tr("分")}</span>
               </label>
             </div>
             <label className="sedentary-toggle-label">
@@ -383,7 +377,7 @@ export const SedentaryWidget: React.FC<SedentaryWidgetProps> = ({
                 checked={config.soundEnabled}
                 onChange={(e) => updateConfigField({ soundEnabled: e.target.checked })}
               />
-              <span>到点播放轻提示音</span>
+              <span>{tr("到点播放轻提示音")}</span>
             </label>
           </div>
         )}

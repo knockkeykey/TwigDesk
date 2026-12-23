@@ -1,5 +1,8 @@
+import { LanguageSetting } from './LanguageSetting';
+import { language, tr } from '../shared/i18n';
 import { isOfficialStoreInstall, trackUiEvent } from '../shared/analytics';
 import { AiSetup, useAiSetup } from '../shared/aiSetup';
+import { aiProviderFor } from '../shared/aiProvider';
 import { isAiConfigured } from '../shared/aiClient';
 import { completeQuest, quests } from '../shared/quests';
 import { useQuests } from '../shared/useQuests';
@@ -190,7 +193,8 @@ export const App: React.FC = () => {
   const aiTitlesEnabled = Boolean(aiTitles.view?.config.enabled);
   const { done: questDone } = useQuests();
   const setup = useAiSetup(locationHash);
-  const apiKey = setup.pending ? setup.draft : settings?.deepseekApiKey ?? '';
+  const provider = setup.draft?.provider ?? aiProviderFor(settings);
+  const apiKey = setup.pending ? setup.draft?.key ?? '' : settings?.deepseekApiKey ?? '';
   const [backupNotice, setBackupNotice] = useState('');
   const [status, setStatus] = useState('');
   const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
@@ -261,7 +265,7 @@ export const App: React.FC = () => {
           s.settings,
           async (next, preserveAnalytics) => {
             const result = await sendMessage<{ ok: boolean }>({ type: 'UPDATE_SETTINGS', settings: next, preserveAnalytics });
-            if (!result?.ok) throw new Error('设置更新失败');
+            if (!result?.ok) throw new Error(tr("设置更新失败"));
           },
           (next) => {
             setSettings(next);
@@ -275,7 +279,7 @@ export const App: React.FC = () => {
       })
       .catch(() => {
         if (!cancelled) {
-          setStatus('未能加载设置，请刷新重试');
+          setStatus(tr("未能加载设置，请刷新重试"));
           setInitialSettled(true);
         }
       });
@@ -319,7 +323,7 @@ export const App: React.FC = () => {
       await editor.current.flush();
       if (!valid()) return;
       const isDefaultDeepSeek =
-        (settings.aiProvider ?? 'deepseek') === 'deepseek' &&
+        provider === 'deepseek' &&
         !settings.aiBaseUrl?.trim() &&
         !settings.aiModel?.trim();
       const res = isDefaultDeepSeek
@@ -329,7 +333,7 @@ export const App: React.FC = () => {
           })
         : await sendMessage<{ ok: boolean; error?: string; models?: string[] }>({
             type: 'TEST_AI_CONNECTION',
-            provider: settings.aiProvider,
+            provider,
             baseUrl: settings.aiBaseUrl,
             model: settings.aiModel,
             apiKey,
@@ -341,12 +345,13 @@ export const App: React.FC = () => {
           const latest = (await fetchAppState()).settings;
           if (!valid()) return;
           if (latest.deepseekApiKey?.trim() && latest.deepseekApiKey !== settings.deepseekApiKey) {
-            setDeepseekTestResult({ ok: false, text: '其他页面已修改密钥，请刷新后重试' });
+            setDeepseekTestResult({ ok: false, text: tr("其他页面已修改密钥，请刷新后重试") });
             return;
           }
           editor.current.update({
             ...latest,
-            aiProvider: settings.aiProvider,
+            aiProvider: provider,
+            aiProviderAuto: false,
             aiBaseUrl: settings.aiBaseUrl,
             aiModel: settings.aiModel,
             deepseekApiKey: apiKey.trim(),
@@ -354,27 +359,27 @@ export const App: React.FC = () => {
           await editor.current.flush();
           if (!valid()) return;
           if (editor.current.current.deepseekApiKey !== apiKey.trim()) {
-            setDeepseekTestResult({ ok: false, text: '连接成功，但密钥未保存，请重试' });
+            setDeepseekTestResult({ ok: false, text: tr("连接成功，但密钥未保存，请重试") });
             return;
           }
           void completeQuest('deepseek').catch(() => {});
           setShowDeepSeekKey(false);
-          trackUiEvent('ai_setup_saved', { provider: settings.aiProvider ?? 'deepseek' });
+          trackUiEvent('ai_setup_saved', { provider });
           setup.end(true);
         } else {
           void completeQuest('deepseek').catch(() => {});
         }
-        const modelCount = res.models?.length ? `（检测到 ${res.models.length} 个模型）` : '';
+        const modelCount = res.models?.length ? tr("（检测到 {0} 个模型）", res.models.length) : '';
         setDeepseekTestResult({
           ok: true,
-          text: `连接成功，AI 服务可用${modelCount}`,
+          text: tr("连接成功，AI 服务可用{0}", modelCount),
           models: res.models,
         });
       } else {
-        setDeepseekTestResult({ ok: false, text: res?.error || '连接失败，请检查配置与网络' });
+        setDeepseekTestResult({ ok: false, text: res?.error || tr("连接失败，请检查配置与网络") });
       }
     } catch {
-      if (valid()) setDeepseekTestResult({ ok: false, text: '测试请求失败，请检查网络' });
+      if (valid()) setDeepseekTestResult({ ok: false, text: tr("测试请求失败，请检查网络") });
     } finally {
       setDeepseekTesting(false);
     }
@@ -402,7 +407,7 @@ export const App: React.FC = () => {
     try {
       await editor.current?.flush();
       const res = await sendMessage<{ ok: boolean; titlesUnavailable?: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
-      if (!res?.ok) throw new Error('无法读取工作区数据');
+      if (!res?.ok) throw new Error(tr("无法读取工作区数据"));
       const backup = await exportImageBackup(res.data, true);
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -412,10 +417,10 @@ export const App: React.FC = () => {
       a.click();
       trackUiEvent('backup_exported', { full: true, partial: !!(res.titlesUnavailable || backup.missingImages.length) });
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      showBackupStatus(res.titlesUnavailable ? '已导出工作区，但 AI 标题缓存读取失败，未包含标题记录' : backup.missingImages.length ? `完整备份已导出，但有 ${backup.missingImages.length} 张原图缺失；文件已记录缺失项` : '已导出完整备份（含历史快照与原图，不含 API Key）', backup.missingImages.length ? 0 : 6000);
+      showBackupStatus(res.titlesUnavailable ? tr("已导出工作区，但 AI 标题缓存读取失败，未包含标题记录") : backup.missingImages.length ? tr("完整备份已导出，但有 {0} 张原图缺失；文件已记录缺失项", backup.missingImages.length) : tr("已导出完整备份（含历史快照与原图，不含 API Key）"), backup.missingImages.length ? 0 : 6000);
     } catch (error) {
       trackUiEvent('operation_failed', { operation: 'export', stage: 'execution' });
-      showBackupStatus(`备份导出失败：${error instanceof Error ? error.message : '请重试'}`);
+      showBackupStatus(tr("备份导出失败：{0}", error instanceof Error ? error.message : tr("请重试")));
     }
   };
 
@@ -430,11 +435,11 @@ export const App: React.FC = () => {
       const res = await sendMessage<{ ok: boolean; error?: string; added?: number; titlesUnavailable?: boolean; missingImages?: string[] }>({
         type: 'IMPORT_SNAPSHOT_BACKUP', aiTitles: prepared.payload.aiTitles, snapshots: prepared.payload.snapshots, invalid: prepared.payload.invalid,
       });
-      if (!res?.ok) throw new Error(res?.error || '备份导入失败');
+      if (!res?.ok) throw new Error(res?.error || tr("备份导入失败"));
       setPendingImport(null);
-      showBackupStatus(res.titlesUnavailable ? '工作区备份导入成功，但 AI 标题未能导入' : `备份导入成功，新增 ${res.added ?? 0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页${res.missingImages?.length ? `；有 ${res.missingImages.length} 张原图缺失` : ''}`, res.missingImages?.length ? 0 : 8000);
+      showBackupStatus(res.titlesUnavailable ? tr("工作区备份导入成功，但 AI 标题未能导入") : tr("备份导入成功，新增 {0} 份恢复点；可在「快照与恢复」预览，不会立即打开网页{1}", res.added ?? 0, res.missingImages?.length ? tr("；有 {0} 张原图缺失", res.missingImages.length) : ''), res.missingImages?.length ? 0 : 8000);
     } catch (error) {
-      showBackupStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`);
+      showBackupStatus(tr("备份导入失败：{0}", error instanceof Error ? error.message : tr("请重试")));
     } finally {
       if (stagedIds.length) try {
         const res = await sendMessage<{ ok: boolean; titlesUnavailable?: boolean; data: FullSnapshotBackup }>({ type: 'EXPORT_SNAPSHOT_BACKUP' });
@@ -454,7 +459,7 @@ export const App: React.FC = () => {
     try {
       const normalized = await normalizeSnapshotBackup(JSON.parse(await file.text()));
       const list = await sendMessage<SnapshotList & { ok: boolean; error?: string }>({ type: 'LIST_SNAPSHOTS' });
-      if (!list.ok) throw new Error(list.error || '无法读取本地快照');
+      if (!list.ok) throw new Error(list.error || tr("无法读取本地快照"));
       const keys = new Set(list.snapshots.map(point => point.importKey ?? point.id));
       const incoming = normalized.snapshots.filter(point => !keys.has(point.importKey ?? point.id));
       const capacity = Math.max(0, SNAPSHOT_LIMIT - list.snapshots.length);
@@ -463,7 +468,7 @@ export const App: React.FC = () => {
         setPendingImport({ data: { ...normalized, snapshots: incoming }, capacity });
       } else await importPoints(normalized);
     } catch (error) {
-      showBackupStatus(`备份导入失败：${error instanceof Error ? error.message : '请重试'}`);
+      showBackupStatus(tr("备份导入失败：{0}", error instanceof Error ? error.message : tr("请重试")));
     } finally { input.value = ''; }
   };
 
@@ -558,12 +563,12 @@ export const App: React.FC = () => {
     Icon: typeof SlidersHorizontal;
     badge?: string;
   }> = [
-    { id: 'general', domId: 'opt-tab-general', label: '常规', Icon: SlidersHorizontal },
-    { id: 'appearance', domId: 'opt-tab-appearance', label: '外观与侧边栏', Icon: Palette },
-    { id: 'tags', domId: 'opt-tab-tags', label: '自动标签规则', Icon: Tag, badge: enabledTagCount > 0 ? String(enabledTagCount) : undefined },
-    { id: 'organize', domId: 'opt-tab-organize', label: '分组与清扫规则', Icon: FolderKanban, badge: enabledGroupCount > 0 ? String(enabledGroupCount) : undefined },
-    { id: 'ai', domId: 'opt-tab-ai', label: 'AI 管理', Icon: Sparkles, badge: enabledAiCount > 0 ? String(enabledAiCount) : undefined },
-    { id: 'backup', domId: 'opt-tab-backup', label: '快照与本地备份', Icon: HardDrive },
+    { id: 'general', domId: 'opt-tab-general', label: tr("常规"), Icon: SlidersHorizontal },
+    { id: 'appearance', domId: 'opt-tab-appearance', label: tr("外观与侧边栏"), Icon: Palette },
+    { id: 'tags', domId: 'opt-tab-tags', label: tr("自动标签规则"), Icon: Tag, badge: enabledTagCount > 0 ? String(enabledTagCount) : undefined },
+    { id: 'organize', domId: 'opt-tab-organize', label: tr("分组与清扫规则"), Icon: FolderKanban, badge: enabledGroupCount > 0 ? String(enabledGroupCount) : undefined },
+    { id: 'ai', domId: 'opt-tab-ai', label: tr("AI 管理"), Icon: Sparkles, badge: enabledAiCount > 0 ? String(enabledAiCount) : undefined },
+    { id: 'backup', domId: 'opt-tab-backup', label: tr("快照与本地备份"), Icon: HardDrive },
   ];
 
   const feedbackNavItems: Array<{
@@ -577,7 +582,7 @@ export const App: React.FC = () => {
     {
       id: '提交反馈',
       domId: 'opt-tab-feedback-submit',
-      label: '意见反馈',
+      label: tr("意见反馈"),
       Icon: MessageSquarePlus,
       badge: receiptCount > 0 ? String(receiptCount) : undefined,
       matches: (tab) => tab !== '诊断日志',
@@ -585,7 +590,7 @@ export const App: React.FC = () => {
     {
       id: '诊断日志',
       domId: 'opt-tab-feedback-logs',
-      label: '本地诊断日志',
+      label: tr("本地诊断日志"),
       Icon: FileText,
       matches: (tab) => tab === '诊断日志',
     },
@@ -629,10 +634,10 @@ export const App: React.FC = () => {
     feedbackNavItems.find((item) => item.matches(feedbackTab))?.domId ?? 'opt-tab-feedback-submit';
   const currentPageTitle =
     activeTab === 'quests'
-      ? '新手任务'
+      ? tr("新手任务")
       : activeTab === 'feedback'
         ? feedbackNavItems.find((item) => item.matches(feedbackTab))?.label ?? feedbackTab
-        : categories.find((cat) => cat.id === activeCategory)?.label ?? '常规';
+        : categories.find((cat) => cat.id === activeCategory)?.label ?? tr("常规");
 
   return (
     <div className={`opt-shell ${drawerOpen ? 'is-drawer-open' : ''}`}>
@@ -640,7 +645,7 @@ export const App: React.FC = () => {
         <button
           type="button"
           className="opt-menu-btn"
-          aria-label="打开导航菜单"
+          aria-label={tr("打开导航菜单")}
           aria-expanded={drawerOpen}
           aria-controls="opt-sidebar-nav"
           onClick={() => setDrawerOpen((v) => !v)}
@@ -666,7 +671,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      <aside id="opt-sidebar-nav" className="opt-sidebar" aria-label="设置与帮助导航">
+      <aside id="opt-sidebar-nav" className="opt-sidebar" aria-label={tr("设置与帮助导航")}>
         <div className="opt-sidebar-brand">
           <img
             className="opt-brand-icon"
@@ -681,7 +686,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="opt-drawer-close"
-            aria-label="关闭导航菜单"
+            aria-label={tr("关闭导航菜单")}
             onClick={() => setDrawerOpen(false)}
           >
             <X size={16} aria-hidden="true" />
@@ -692,11 +697,11 @@ export const App: React.FC = () => {
           className="opt-sidebar-nav"
           role="tablist"
           aria-orientation="vertical"
-          aria-label="设置、新手任务与反馈"
+          aria-label={tr("设置、新手任务与反馈")}
           onKeyDown={handleSidebarKeyDown}
         >
           <div className="opt-nav-group">
-            <div className="opt-nav-group-title">设置</div>
+            <div className="opt-nav-group-title">{tr("设置")}</div>
             <div className="opt-nav-list">
               {categories.map(({ id, domId, label, Icon, badge }) => {
                 const selected = activeTab === 'settings' && activeCategory === id;
@@ -723,7 +728,7 @@ export const App: React.FC = () => {
           </div>
 
           <div className="opt-nav-group">
-            <div className="opt-nav-group-title">帮助与反馈</div>
+            <div className="opt-nav-group-title">{tr("帮助与反馈")}</div>
             <div className="opt-nav-list">
               <button
                 type="button"
@@ -737,7 +742,7 @@ export const App: React.FC = () => {
                 onClick={selectQuests}
               >
                 <Sprout size={15} className="opt-nav-icon" aria-hidden="true" />
-                <span className="opt-nav-label">新手任务</span>
+                <span className="opt-nav-label">{tr("新手任务")}</span>
                 {questBadge && <span className="opt-nav-badge">{questBadge}</span>}
               </button>
 
@@ -771,7 +776,7 @@ export const App: React.FC = () => {
         <footer className="opt-sidebar-footer">
           <button type="button" className="opt-demo-link" onClick={openDemoPage}>
             <Play size={13} aria-hidden="true" />
-            <span>打开演示示例</span>
+            <span>{tr("打开演示示例")}</span>
           </button>
         </footer>
       </aside>
@@ -783,6 +788,7 @@ export const App: React.FC = () => {
 
           <div className="opt-tab-panel" role="tabpanel" id="opt-panel-quests" aria-labelledby="opt-tab-quests"
             hidden={activeTab !== 'quests'} tabIndex={0}>
+            {activeTab === 'quests' && <LanguageSetting />}
             {activeTab === 'quests' && <QuestPanel toolbar={settings?.toolbarOrder} searchHidden={settings?.toolbarSearchHidden} />}
           </div>
 
@@ -799,7 +805,7 @@ export const App: React.FC = () => {
           </div>
 
           {!settings ? (
-            <div className="opt-loading-status" role="status" hidden={activeTab !== 'settings'}>{status || '正在加载设置…'}</div>
+            <div className="opt-loading-status" role="status" hidden={activeTab !== 'settings'}>{status || tr("正在加载设置…")}</div>
           ) : (
             <div
               className="opt-settings-panel opt-tab-panel"
@@ -816,28 +822,28 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="general"
                     tint="blue"
-                    title="常规设置"
-                    description="配置工作区和树的展开数量、标签页打开与关闭行为、重复网页自动去重，以及待办到期提醒。"
+                    title={tr("常规设置")}
+                    description={tr("配置工作区和树的展开数量、标签页打开与关闭行为、重复网页自动去重，以及待办到期提醒。")}
                   >
-                    <nav className="opt-jump-links" aria-label="常规设置快捷导航">
-                      <a href="#general">工作区与标签页<ArrowDown size={13} /></a>
-                      <a href="#dedup">打开网页自动去重<ArrowDown size={13} /></a>
-                      <a href="#todo-reminders">待办提醒<ArrowDown size={13} /></a>
-                      <a href="#privacy">隐私与匿名统计<ArrowDown size={13} /></a>
+                    <nav className="opt-jump-links" aria-label={tr("常规设置快捷导航")}>
+                      <a href="#general">{tr("工作区与标签页")}<ArrowDown size={13} /></a>
+                      <a href="#dedup">{tr("打开网页自动去重")}<ArrowDown size={13} /></a>
+                      <a href="#todo-reminders">{tr("待办提醒")}<ArrowDown size={13} /></a>
+                      <a href="#privacy">{tr("隐私与匿名统计")}<ArrowDown size={13} /></a>
                     </nav>
                   </CategoryHero>
+                  {activeTab !== 'quests' && <LanguageSetting />}
                   <section className="opt-section" id="general">
                     <h2 className="opt-section-title-lg">
                       <SlidersHorizontal size={16} aria-hidden="true" />
-                      工作区与标签页
-                    </h2>
+                      {tr("工作区与标签页")} </h2>
                     <div className="opt-card">
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<Layers size={17} />}
                           tint="blue"
-                          title="限制同时展开的工作区数量"
-                          description="超过上限会收起最早展开的工作区，网页仍保留。每个窗口单独计数，含「未分组」。"
+                          title={tr("限制同时展开的工作区数量")}
+                          description={tr("超过上限会收起最早展开的工作区，网页仍保留。每个窗口单独计数，含「未分组」。")}
                           descId="workspace-limit-desc"
                         />
                         <div className="opt-inline-control">
@@ -845,7 +851,7 @@ export const App: React.FC = () => {
                             type="number"
                             min={1}
                             className="num-input"
-                            aria-label="同时展开的工作区上限"
+                            aria-label={tr("同时展开的工作区上限")}
                             aria-describedby="workspace-limit-desc"
                             key={expandedLimit}
                             defaultValue={expandedLimit}
@@ -862,21 +868,20 @@ export const App: React.FC = () => {
                               changeSettings({ ...settings, maxExpandedWorkspaces: value });
                             }}
                           />
-                          <span className="opt-unit-label">个</span>
+                          <span className="opt-unit-label">{tr("个")}</span>
                           <button
                             type="button"
                             className="btn-secondary opt-reset-btn"
                             disabled={settings.limitExpandedWorkspaces === false || expandedLimit === DEFAULT_EXPANDED_WORKSPACES}
-                            aria-label="恢复同时展开的工作区上限默认值"
-                            title={`恢复默认（${DEFAULT_EXPANDED_WORKSPACES} 个）`}
+                            aria-label={tr("恢复同时展开的工作区上限默认值")}
+                            title={tr("恢复默认（{0} 个）", DEFAULT_EXPANDED_WORKSPACES)}
                             onClick={() => changeSettings({ ...settings, maxExpandedWorkspaces: DEFAULT_EXPANDED_WORKSPACES })}
                           >
-                            恢复默认
-                          </button>
+                            {tr("恢复默认")} </button>
                           <button
                             type="button"
                             role="switch"
-                            aria-label="限制同时展开的工作区数量"
+                            aria-label={tr("限制同时展开的工作区数量")}
                             aria-checked={settings.limitExpandedWorkspaces !== false}
                             className={`apple-switch ${settings.limitExpandedWorkspaces !== false ? 'on' : ''}`}
                             onClick={() => changeSettings({ ...settings, limitExpandedWorkspaces: settings.limitExpandedWorkspaces === false })}
@@ -888,8 +893,8 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<GitBranch size={17} />}
                           tint="blue"
-                          title="限制同时展开的树数量"
-                          description="每个工作区分别计数。超过上限会自动收起较早展开的树，网页和树结构都会保留。"
+                          title={tr("限制同时展开的树数量")}
+                          description={tr("每个工作区分别计数。超过上限会自动收起较早展开的树，网页和树结构都会保留。")}
                           descId="tree-limit-desc"
                         />
                         <div className="opt-inline-control">
@@ -897,7 +902,7 @@ export const App: React.FC = () => {
                             type="number"
                             min={1}
                             className="num-input"
-                            aria-label="同时展开的树上限"
+                            aria-label={tr("同时展开的树上限")}
                             aria-describedby="tree-limit-desc"
                             key={expandedTreeLimit}
                             defaultValue={expandedTreeLimit}
@@ -914,21 +919,20 @@ export const App: React.FC = () => {
                               changeSettings({ ...settings, maxExpandedTrees: value });
                             }}
                           />
-                          <span className="opt-unit-label">棵</span>
+                          <span className="opt-unit-label">{tr("棵")}</span>
                           <button
                             type="button"
                             className="btn-secondary opt-reset-btn"
                             disabled={settings.limitExpandedTrees === false || expandedTreeLimit === DEFAULT_EXPANDED_TREES}
-                            aria-label="恢复同时展开的树上限默认值"
-                            title={`恢复默认（${DEFAULT_EXPANDED_TREES} 棵）`}
+                            aria-label={tr("恢复同时展开的树上限默认值")}
+                            title={tr("恢复默认（{0} 棵）", DEFAULT_EXPANDED_TREES)}
                             onClick={() => changeSettings({ ...settings, maxExpandedTrees: DEFAULT_EXPANDED_TREES })}
                           >
-                            恢复默认
-                          </button>
+                            {tr("恢复默认")} </button>
                           <button
                             type="button"
                             role="switch"
-                            aria-label="限制同时展开的树数量"
+                            aria-label={tr("限制同时展开的树数量")}
                             aria-checked={settings.limitExpandedTrees !== false}
                             className={`apple-switch ${settings.limitExpandedTrees !== false ? 'on' : ''}`}
                             onClick={() => changeSettings({ ...settings, limitExpandedTrees: settings.limitExpandedTrees === false })}
@@ -940,14 +944,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<ArrowUpToLine size={17} />}
                           tint="blue"
-                          title="新标签页排在工作区首位"
-                          description="点击工作区（含「未分组」）的「＋」或从顶部工具栏新建标签页时，新页排在最前面。关闭后排在末尾。"
+                          title={tr("新标签页排在工作区首位")}
+                          description={tr("点击工作区（含「未分组」）的「＋」或从顶部工具栏新建标签页时，新页排在最前面。关闭后排在末尾。")}
                           descId="new-workspace-tab-first-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="新标签页排在工作区首位"
+                          aria-label={tr("新标签页排在工作区首位")}
                           aria-describedby="new-workspace-tab-first-desc"
                           aria-checked={settings.newWorkspaceTabFirst !== false}
                           className={`apple-switch ${settings.newWorkspaceTabFirst !== false ? 'on' : ''}`}
@@ -959,14 +963,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<GitBranch size={17} />}
                           tint="teal"
-                          title="新子标签页排在首位"
-                          description="新子页紧跟父页。关掉此选项，新子页排在其他子页之后。"
+                          title={tr("新子标签页排在首位")}
+                          description={tr("新子页紧跟父页。关掉此选项，新子页排在其他子页之后。")}
                           descId="new-child-first-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="新子标签页排在首位"
+                          aria-label={tr("新子标签页排在首位")}
                           aria-describedby="new-child-first-desc"
                           aria-checked={settings.newChildFirst !== false}
                           className={`apple-switch ${settings.newChildFirst !== false ? 'on' : ''}`}
@@ -978,14 +982,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<LocateFixed size={17} />}
                           tint="blue"
-                          title="后台开子标签页时自动定位当前页"
-                          description="中键、⌘/Ctrl+点击或右键在后台打开子标签时，若当前页不在视野中则自动展开并滚到眼前。"
+                          title={tr("后台开子标签页时自动定位当前页")}
+                          description={tr("中键、⌘/Ctrl+点击或右键在后台打开子标签时，若当前页不在视野中则自动展开并滚到眼前。")}
                           descId="auto-locate-bg-child-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="后台开子标签页时自动定位当前页"
+                          aria-label={tr("后台开子标签页时自动定位当前页")}
                           aria-describedby="auto-locate-bg-child-desc"
                           aria-checked={settings.autoLocateOnBackgroundChild !== false}
                           className={`apple-switch ${settings.autoLocateOnBackgroundChild !== false ? 'on' : ''}`}
@@ -1002,14 +1006,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<GitPullRequest size={17} />}
                           tint="blue"
-                          title="新同级标签页紧跟当前分支"
-                          description="新页和副本排在当前页及其子页之后。关掉此选项则排在同级末尾。"
+                          title={tr("新同级标签页紧跟当前分支")}
+                          description={tr("新页和副本排在当前页及其子页之后。关掉此选项则排在同级末尾。")}
                           descId="new-sibling-after-current-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="新同级标签页紧跟当前分支"
+                          aria-label={tr("新同级标签页紧跟当前分支")}
                           aria-describedby="new-sibling-after-current-desc"
                           aria-checked={settings.newSiblingAfterCurrent !== false}
                           className={`apple-switch ${settings.newSiblingAfterCurrent !== false ? 'on' : ''}`}
@@ -1021,14 +1025,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<FilePlus2 size={17} />}
                           tint="green"
-                          title="新建空白标签页自动归入当前工作区"
-                          description="按 ⌘T / Ctrl+T 新建空白页时留在当前工作区；关掉此选项则放进「未分组」，适合随手临时搜索。"
+                          title={tr("新建空白标签页自动归入当前工作区")}
+                          description={tr("按 ⌘T / Ctrl+T 新建空白页时留在当前工作区；关掉此选项则放进「未分组」，适合随手临时搜索。")}
                           descId="new-blank-tab-follow-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="新建空白标签页自动归入当前工作区"
+                          aria-label={tr("新建空白标签页自动归入当前工作区")}
                           aria-describedby="new-blank-tab-follow-desc"
                           aria-checked={settings.newBlankTabFollowWorkspace !== false}
                           className={`apple-switch ${settings.newBlankTabFollowWorkspace !== false ? 'on' : ''}`}
@@ -1045,14 +1049,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<CornerUpLeft size={17} />}
                           tint="indigo"
-                          title="关闭标签页后切回上次浏览的页面"
-                          description="关闭当前页时自动回到刚才看过的标签页；关掉此选项则跟随浏览器默认切换到相邻页。"
+                          title={tr("关闭标签页后切回上次浏览的页面")}
+                          description={tr("关闭当前页时自动回到刚才看过的标签页；关掉此选项则跟随浏览器默认切换到相邻页。")}
                           descId="close-tab-return-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="关闭标签页后切回上次浏览的页面"
+                          aria-label={tr("关闭标签页后切回上次浏览的页面")}
                           aria-describedby="close-tab-return-desc"
                           aria-checked={settings.closeTabReturnToPrevious !== false}
                           className={`apple-switch ${settings.closeTabReturnToPrevious !== false ? 'on' : ''}`}
@@ -1069,14 +1073,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<PanelTopOpen size={17} />}
                           tint="orange"
-                          title="拖出侧边栏拆分为新窗口"
-                          description="把标签页拖出侧边栏边界时弹出预览并拆成独立窗口；担心误触可关掉此选项。"
+                          title={tr("拖出侧边栏拆分为新窗口")}
+                          description={tr("把标签页拖出侧边栏边界时弹出预览并拆成独立窗口；担心误触可关掉此选项。")}
                           descId="drag-tab-new-window-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="拖出侧边栏拆分为新窗口"
+                          aria-label={tr("拖出侧边栏拆分为新窗口")}
                           aria-describedby="drag-tab-new-window-desc"
                           aria-checked={settings.dragTabToNewWindow !== false}
                           className={`apple-switch ${settings.dragTabToNewWindow !== false ? 'on' : ''}`}
@@ -1103,15 +1107,14 @@ export const App: React.FC = () => {
                   <section className="opt-section" id="todo-reminders">
                     <h2 className="opt-section-title-lg">
                       <Bell size={16} aria-hidden="true" />
-                      待办提醒
-                    </h2>
+                      {tr("待办提醒")} </h2>
                     <div className="opt-card">
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<Bell size={17} />}
                           tint="orange"
-                          title="待办到期前发送桌面通知"
-                          description="为设了截止时间的工作区待办选择提前提醒的时间。"
+                          title={tr("待办到期前发送桌面通知")}
+                          description={tr("为设了截止时间的工作区待办选择提前提醒的时间。")}
                         />
                         <div className="opt-inline-control">
                           <input
@@ -1119,8 +1122,8 @@ export const App: React.FC = () => {
                             min={1}
                             max={120}
                             className="num-input"
-                            aria-label="提前提醒分钟数"
-                            title="提前提醒分钟数"
+                            aria-label={tr("提前提醒分钟数")}
+                            title={tr("提前提醒分钟数")}
                             value={settings.todoReminderLeadMinutes}
                             onChange={(e) =>
                               changeSettings({
@@ -1129,11 +1132,11 @@ export const App: React.FC = () => {
                               })
                             }
                           />
-                          <span className="opt-unit-label">分钟前</span>
+                          <span className="opt-unit-label">{tr("分钟前")}</span>
                           <button
                             type="button"
                             role="switch"
-                            aria-label="待办到期前系统通知"
+                            aria-label={tr("待办到期前系统通知")}
                             aria-checked={settings.todoReminderEnabled}
                             className={`apple-switch ${settings.todoReminderEnabled ? 'on' : ''}`}
                             onClick={() =>
@@ -1148,21 +1151,20 @@ export const App: React.FC = () => {
                   <section className="opt-section" id="privacy">
                     <h2 className="opt-section-title-lg">
                       <ShieldCheck size={16} aria-hidden="true" />
-                      隐私与匿名统计
-                    </h2>
+                      {tr("隐私与匿名统计")} </h2>
                     <div className="opt-card">
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<ShieldCheck size={17} />}
                           tint="teal"
-                          title="发送匿名使用统计"
-                          description={storeInstall ? "使用随机安装编号，记录功能使用时间、操作结果、部分开关、数量和设备环境，经 Cloudflare Workers 转发至 PostHog。统计不含网址、标题、工作区名称、待办正文、搜索词或密钥。关闭后清空待发记录。"
-                            : "仅 Chrome 应用商店的 TwigDesk 正式版支持使用统计。当前安装不会记录或发送统计数据。"}
+                          title={tr("发送匿名使用统计")}
+                          description={storeInstall ? tr("使用随机安装编号，记录功能使用时间、操作结果、部分开关、数量和设备环境，由 Cloudflare Workers 转发至 PostHog。优先通过 Netlify 发送，连接失败时依次尝试 Cloudflare Pages 和 Workers 直连。统计不含网址、标题、工作区名称、待办正文、搜索词或密钥。关闭后清空待发记录。")
+                            : tr("仅 Chrome 应用商店的 TwigDesk 正式版支持使用统计。当前安装不会记录或发送统计数据。")}
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="发送匿名使用统计"
+                          aria-label={tr("发送匿名使用统计")}
                           disabled={!storeInstall}
                           aria-checked={storeInstall && settings.analyticsEnabled !== false}
                           className={`apple-switch ${storeInstall && settings.analyticsEnabled !== false ? 'on' : ''}`}
@@ -1183,34 +1185,33 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="appearance"
                     tint="purple"
-                    title="外观与侧边栏"
-                    description="切换明暗主题、调整侧边栏位置与显示行为、自定义顶部工具栏按钮和标签树配色间距。"
+                    title={tr("外观与侧边栏")}
+                    description={tr("切换明暗主题、调整侧边栏位置与显示行为、自定义顶部工具栏按钮和标签树配色间距。")}
                   >
-                    <nav className="opt-jump-links" aria-label="外观与侧边栏快捷导航">
-                      <a href="#appearance">主题与侧边栏<ArrowDown size={13} /></a>
-                      <a href="#toolbar">顶部工具栏<ArrowDown size={13} /></a>
-                      <a href="#tree-colors">标签树配色与间距<ArrowDown size={13} /></a>
+                    <nav className="opt-jump-links" aria-label={tr("外观与侧边栏快捷导航")}>
+                      <a href="#appearance">{tr("主题与侧边栏")}<ArrowDown size={13} /></a>
+                      <a href="#toolbar">{tr("顶部工具栏")}<ArrowDown size={13} /></a>
+                      <a href="#tree-colors">{tr("标签树配色与间距")}<ArrowDown size={13} /></a>
                     </nav>
                   </CategoryHero>
                   <section className="opt-section" id="appearance">
                     <h2 className="opt-section-title-lg">
                       <Palette size={16} aria-hidden="true" />
-                      主题与侧边栏
-                    </h2>
+                      {tr("主题与侧边栏")} </h2>
                     <div className="opt-card">
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<Sun size={17} />}
                           tint="orange"
-                          title="主题模式"
-                          description="选浅色、深色，或者跟着电脑系统自动切换。"
+                          title={tr("主题模式")}
+                          description={tr("选浅色、深色，或者跟着电脑系统自动切换。")}
                         />
                         <div className="theme-segmented">
                           {(
                             [
-                              { id: 'system', label: '跟随系统', Icon: Monitor },
-                              { id: 'light', label: '浅色', Icon: Sun },
-                              { id: 'dark', label: '深色', Icon: Moon },
+                              { id: 'system', label: tr("跟随系统"), Icon: Monitor },
+                              { id: 'light', label: tr("浅色"), Icon: Sun },
+                              { id: 'dark', label: tr("深色"), Icon: Moon },
                             ] as Array<{ id: ThemeMode; label: string; Icon: typeof Monitor }>
                           ).map(({ id, label, Icon }) => (
                             <button
@@ -1232,13 +1233,13 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<Maximize2 size={17} />}
                           tint="purple"
-                          title="全屏时自动隐藏侧边栏"
-                          description="看视频或全屏演示时自动收起侧边栏，不挡画面。"
+                          title={tr("全屏时自动隐藏侧边栏")}
+                          description={tr("看视频或全屏演示时自动收起侧边栏，不挡画面。")}
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="全屏时自动隐藏侧边栏"
+                          aria-label={tr("全屏时自动隐藏侧边栏")}
                           aria-checked={Boolean(settings.autoHideSidePanelOnFullscreen)}
                           className={`apple-switch ${settings.autoHideSidePanelOnFullscreen ? 'on' : ''}`}
                           onClick={() =>
@@ -1254,14 +1255,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<Columns2 size={17} />}
                           tint="blue"
-                          title="宽屏侧边栏自动多列排布"
-                          description="侧边栏拉宽时自动并排显示多列工作区卡片；关掉后始终单列，方便看清更长的网页标题。"
+                          title={tr("宽屏侧边栏自动多列排布")}
+                          description={tr("侧边栏拉宽时自动并排显示多列工作区卡片；关掉后始终单列，方便看清更长的网页标题。")}
                           descId="panel-auto-multicolumn-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="宽屏侧边栏自动多列排布"
+                          aria-label={tr("宽屏侧边栏自动多列排布")}
                           aria-describedby="panel-auto-multicolumn-desc"
                           aria-checked={settings.panelAutoMultiColumn !== false}
                           className={`apple-switch ${settings.panelAutoMultiColumn !== false ? 'on' : ''}`}
@@ -1278,14 +1279,14 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<MousePointerClick size={17} />}
                           tint="teal"
-                          title="悬停显示网页详情浮卡"
-                          description="鼠标停在标签页上时弹出完整标题、网址和来源路径；觉得遮挡视线可关掉。"
+                          title={tr("悬停显示网页详情浮卡")}
+                          description={tr("鼠标停在标签页上时弹出完整标题、网址和来源路径；觉得遮挡视线可关掉。")}
                           descId="tab-hover-details-desc"
                         />
                         <button
                           type="button"
                           role="switch"
-                          aria-label="悬停显示网页详情浮卡"
+                          aria-label={tr("悬停显示网页详情浮卡")}
                           aria-describedby="tab-hover-details-desc"
                           aria-checked={settings.tabHoverDetails !== false}
                           className={`apple-switch ${settings.tabHoverDetails !== false ? 'on' : ''}`}
@@ -1301,8 +1302,8 @@ export const App: React.FC = () => {
                       <PercentSliderRow
                         icon={<UnfoldVertical size={17} />}
                         tint="blue"
-                        label="树展开动画速度"
-                        description="拖动预览子标签展开的速度。100% 为原速。"
+                        label={tr("树展开动画速度")}
+                        description={tr("拖动预览子标签展开的速度。100% 为原速。")}
                         {...ANIMATION_SPEED}
                         saveOnRelease
                         preview={(speed, dragging) => <TreePreview opening speed={speed} dragging={dragging} />}
@@ -1313,8 +1314,8 @@ export const App: React.FC = () => {
                       <PercentSliderRow
                         icon={<FoldVertical size={17} />}
                         tint="teal"
-                        label="树收起动画速度"
-                        description="手动收起和自动收起都使用这个速度。"
+                        label={tr("树收起动画速度")}
+                        description={tr("手动收起和自动收起都使用这个速度。")}
                         {...ANIMATION_SPEED}
                         saveOnRelease
                         preview={(speed, dragging) => <TreePreview opening={false} speed={speed} dragging={dragging} />}
@@ -1325,8 +1326,8 @@ export const App: React.FC = () => {
                       <PercentSliderRow
                         icon={<Gauge size={17} />}
                         tint="purple"
-                        label="关闭标签页动画速度"
-                        description="拖动预览，向左减速，向右加速。100% 为原速。"
+                        label={tr("关闭标签页动画速度")}
+                        description={tr("拖动预览，向左减速，向右加速。100% 为原速。")}
                         {...ANIMATION_SPEED}
                         saveOnRelease
                         preview={(speed, dragging) => <TabRemovalPreview speed={speed} dragging={dragging} />}
@@ -1337,8 +1338,8 @@ export const App: React.FC = () => {
                       <PercentSliderRow
                         icon={<Route size={17} />}
                         tint="blue"
-                        label="右侧访问轨迹"
-                        description="在右侧用蓝色虚线标出刚看过的两页，鼠标放上去会高亮。"
+                        label={tr("右侧访问轨迹")}
+                        description={tr("在右侧用蓝色虚线标出刚看过的两页，鼠标放上去会高亮。")}
                         toggle={{
                           enabled: settings.recentVisitRipples !== false,
                           onChange: recentVisitRipples => changeSettings({ ...settings, recentVisitRipples }),
@@ -1351,8 +1352,8 @@ export const App: React.FC = () => {
                       <PercentSliderRow
                         icon={<GitFork size={17} />}
                         tint="teal"
-                        label="左侧来源轨道"
-                        description="在左侧用细线连出「谁打开了谁」，悬停时一眼看清来龙去脉。"
+                        label={tr("左侧来源轨道")}
+                        description={tr("在左侧用细线连出「谁打开了谁」，悬停时一眼看清来龙去脉。")}
                         toggle={{
                           enabled: settings.originRailEnabled !== false,
                           onChange: originRailEnabled => changeSettings({ ...settings, originRailEnabled }),
@@ -1384,12 +1385,12 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="organize"
                     tint="green"
-                    title="分组与清扫规则"
-                    description="配置点「整理」时的自定义分组规则、点「清扫」时的重复页与久未访问阈值，以及 AI 增强入口。"
+                    title={tr("分组与清扫规则")}
+                    description={tr("配置点「整理」时的自定义分组规则、点「清扫」时的重复页与久未访问阈值，以及 AI 增强入口。")}
                   >
-                    <nav className="opt-jump-links" aria-label="分组与清扫快捷导航">
-                      <a href="#smart-groups">自定义分组规则<ArrowDown size={13} /></a>
-                      <a href="#organize-rules">清扫规则与保护<ArrowDown size={13} /></a>
+                    <nav className="opt-jump-links" aria-label={tr("分组与清扫快捷导航")}>
+                      <a href="#smart-groups">{tr("自定义分组规则")}<ArrowDown size={13} /></a>
+                      <a href="#organize-rules">{tr("清扫规则与保护")}<ArrowDown size={13} /></a>
                     </nav>
                   </CategoryHero>
                   <SmartGroupRulesSection
@@ -1401,8 +1402,7 @@ export const App: React.FC = () => {
                   <section className="opt-section" id="organize-rules">
                     <h2 className="opt-section-title-lg">
                       <ListFilter size={16} aria-hidden="true" />
-                      清扫规则与保护范围
-                    </h2>
+                      {tr("清扫规则与保护范围")} </h2>
                     <div className="opt-card">
                       <CleanupDedupRows
                         cleanupNormalizeUrl={settings.cleanupNormalizeUrl}
@@ -1413,12 +1413,12 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<Clock size={17} />}
                           tint="orange"
-                          title="多久没看算「长期未访问」"
-                          description="清扫时会列出超过这个天数没看过的网页，默认不勾选。"
+                          title={tr("多久没看算「长期未访问」")}
+                          description={tr("清扫时会列出超过这个天数没看过的网页，默认不勾选。")}
                         />
                         <select
                           className="opt-select"
-                          aria-label="长期未访问天数阈值"
+                          aria-label={tr("长期未访问天数阈值")}
                           value={settings.cleanupStaleDays}
                           onChange={(e) =>
                             changeSettings({
@@ -1427,10 +1427,10 @@ export const App: React.FC = () => {
                             })
                           }
                         >
-                          <option value={3}>3 天</option>
-                          <option value={7}>7 天</option>
-                          <option value={14}>14 天</option>
-                          <option value={30}>30 天</option>
+                          <option value={3}>{tr("3 天")}</option>
+                          <option value={7}>{tr("7 天")}</option>
+                          <option value={14}>{tr("14 天")}</option>
+                          <option value={30}>{tr("30 天")}</option>
                         </select>
                       </div>
 
@@ -1438,11 +1438,11 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<Sparkles size={17} />}
                           tint="indigo"
-                          title="AI 语义整理与清扫"
+                          title={tr("AI 语义整理与清扫")}
                           description={
                             settings.organizeUseAi || settings.cleanupUseAi
-                              ? `当前已开启：${[settings.organizeUseAi && 'AI 语义整理', settings.cleanupUseAi && 'AI 语义清扫'].filter(Boolean).join('、')}。可在 AI 管理中调整开关或模型。`
-                              : '默认使用本地规则。如需按任务语义跨站归类或由 AI 识别临时中转页，可在 AI 管理中开启。'
+                              ? tr("当前已开启：{0}。可在 AI 管理中调整开关或模型。", [settings.organizeUseAi && tr("AI 语义整理"), settings.cleanupUseAi && tr("AI 语义清扫")].filter(Boolean).join('、'))
+                              : tr("默认使用本地规则。如需按任务语义跨站归类或由 AI 识别临时中转页，可在 AI 管理中开启。")
                           }
                         />
                         <button
@@ -1450,36 +1450,35 @@ export const App: React.FC = () => {
                           className="btn-secondary"
                           onClick={() => navigateToAnchor('#ai-features')}
                         >
-                          去 AI 管理配置
-                          <ArrowRight size={13} aria-hidden="true" />
+                          {tr("去 AI 管理配置")} <ArrowRight size={13} aria-hidden="true" />
                         </button>
                       </div>
 
                       <details className="opt-info-disclosure">
                         <summary>
                           <ChevronDown size={14} className="opt-info-chevron" />
-                          <span>整理时如何分组？清扫时会保留哪些网页？</span>
+                          <span>{tr("整理时如何分组？清扫时会保留哪些网页？")}</span>
                         </summary>
                         <div className="opt-info-body">
                           <div className="opt-info-item">
                             <FolderKanban size={14} className="opt-info-item-icon" aria-hidden="true" />
                             <div>
-                              <strong>整理顺序</strong>
-                              <span>先按自定义分组，再按标签，最后按网站归类。手动命名的分隔线和父子标签树不会被拆散。</span>
+                              <strong>{tr("整理顺序")}</strong>
+                              <span>{tr("先按自定义分组，再按标签，最后按网站归类。手动命名的分隔线和父子标签树不会被拆散。")}</span>
                             </div>
                           </div>
                           <div className="opt-info-item">
                             <ListFilter size={14} className="opt-info-item-icon" aria-hidden="true" />
                             <div>
-                              <strong>清扫建议</strong>
-                              <span>本地清扫默认勾选重复页、空白页、报错页和登录跳转页。搜索页和久未访问页默认不勾选。AI 清扫需要手动勾选。</span>
+                              <strong>{tr("清扫建议")}</strong>
+                              <span>{tr("本地清扫默认勾选重复页、空白页、报错页和登录跳转页。搜索页和久未访问页默认不勾选。AI 清扫需要手动勾选。")}</span>
                             </div>
                           </div>
                           <div className="opt-info-item">
                             <ShieldCheck size={14} className="opt-info-item-icon" aria-hidden="true" />
                             <div>
-                              <strong>自动保护</strong>
-                              <span>本地清扫会保留当前页、固定页、正在播放声音的页面、带手动标签、表情或命中<a href="#auto-tags">自动标签清扫保护规则</a>的页面，以及有子页的父标签页。</span>
+                              <strong>{tr("自动保护")}</strong>
+                              <span>{tr("本地清扫会保留当前页、固定页、正在播放声音的页面、带手动标签、表情或命中")}<a href="#auto-tags">{tr("自动标签清扫保护规则")}</a>{tr("的页面，以及有子页的父标签页。")}</span>
                             </div>
                           </div>
                         </div>
@@ -1496,10 +1495,10 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="ai"
                     tint="indigo"
-                    title="AI 管理"
-                    description="统一配置 AI 模型服务、集中开关全部 AI 能力（含标题精简）、管理全局隐私边界与用量统计。"
+                    title={tr("AI 管理")}
+                    description={tr("统一配置 AI 模型服务、集中开关全部 AI 能力（含标题精简）、管理全局隐私边界与用量统计。")}
                   />
-                  <div className="opt-subtabs ai-subtabs" role="tablist" aria-label="AI 管理分类">
+                  <div className="opt-subtabs ai-subtabs" role="tablist" aria-label={tr("AI 管理分类")}>
                     <button
                       type="button"
                       role="tab"
@@ -1509,7 +1508,7 @@ export const App: React.FC = () => {
                       onClick={() => selectAiSubTab('core')}
                     >
                       <Bot size={14} aria-hidden="true" />
-                      <span>模型与开关</span>
+                      <span>{tr("模型与开关")}</span>
                     </button>
                     <button
                       type="button"
@@ -1520,7 +1519,7 @@ export const App: React.FC = () => {
                       onClick={() => selectAiSubTab('privacy')}
                     >
                       <ShieldCheck size={14} aria-hidden="true" />
-                      <span>隐私与用量</span>
+                      <span>{tr("隐私与用量")}</span>
                     </button>
                     <button
                       type="button"
@@ -1531,11 +1530,12 @@ export const App: React.FC = () => {
                       onClick={() => selectAiSubTab('titles')}
                     >
                       <Wand2 size={14} aria-hidden="true" />
-                      <span>AI 标题精简</span>
-                      {aiTitlesEnabled && <span className="opt-subtab-badge">已开</span>}
+                      <span>{tr("AI 标题精简")}</span>
+                      {aiTitlesEnabled && <span className="opt-subtab-badge">{tr("已开")}</span>}
                     </button>
                   </div>
                   <AiSettingsPanel
+                    provider={provider}
                     settings={settings}
                     apiKey={apiKey}
                     setup={setup}
@@ -1555,6 +1555,7 @@ export const App: React.FC = () => {
                   />
                   <div className="opt-subtab-panel" hidden={activeAiSubTab !== 'titles'}>
                     <AiTitleSettings
+                      provider={provider}
                       hasKey={isAiConfigured(settings)}
                       globalExcludedSites={settings.aiExcludedSites ?? ''}
                       flush={async () => { await editor.current?.flush(); }}
@@ -1571,8 +1572,8 @@ export const App: React.FC = () => {
                   <CategoryHero
                     art="backup"
                     tint="teal"
-                    title="快照与本地备份"
-                    description="从快照找回之前的工作区，或导出备份文件，在另一台电脑上恢复。"
+                    title={tr("快照与本地备份")}
+                    description={tr("从快照找回之前的工作区，或导出备份文件，在另一台电脑上恢复。")}
                   />
                   <SnapshotSettings
                     beforeRestore={async () => { await editor.current?.flush(); }}
@@ -1586,21 +1587,19 @@ export const App: React.FC = () => {
                   <section className="opt-section" id="backup">
                     <h2 className="opt-section-title-lg">
                       <FileJson2 size={16} aria-hidden="true" />
-                      本地文件备份
-                    </h2>
+                      {tr("本地文件备份")} </h2>
                     <div className="opt-card">
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<HardDrive size={17} />}
                           tint="teal"
-                          title="导出 / 导入备份文件"
-                          description="备份不含 API Key。导入后会先生成恢复点，预览确认后再恢复。"
+                          title={tr("导出 / 导入备份文件")}
+                          description={tr("备份不含 API Key。导入后会先生成恢复点，预览确认后再恢复。")}
                         />
                         <div className="opt-inline-control">
                           <button type="button" className="btn-secondary" onClick={handleExport}>
                             <Download size={14} />
-                            导出 JSON
-                          </button>
+                            {tr("导出 JSON")} </button>
                           <button
                             type="button"
                             className="btn-secondary"
@@ -1608,8 +1607,7 @@ export const App: React.FC = () => {
                             onClick={() => fileInputRef.current?.click()}
                           >
                             <Upload size={14} />
-                            导入 JSON
-                          </button>
+                            {tr("导入 JSON")} </button>
                           <input
                             ref={fileInputRef}
                             type="file"
@@ -1623,16 +1621,15 @@ export const App: React.FC = () => {
                         <SettingRowLead
                           icon={<Wand2 size={17} />}
                           tint="indigo"
-                          title="AI 标题独立快照"
-                          description="导出 JSON 已包含 AI 标题缓存；如需单独恢复某次 AI 标题快照而不动工作区，请前往「AI 管理 → AI 标题精简」。"
+                          title={tr("AI 标题独立快照")}
+                          description={tr("导出 JSON 已包含 AI 标题缓存；如需单独恢复某次 AI 标题快照而不动工作区，请前往「AI 管理 → AI 标题精简」。")}
                         />
                         <button
                           type="button"
                           className="btn-secondary"
                           onClick={() => navigateToAnchor('#ai-titles')}
                         >
-                          查看标题快照
-                          <ArrowRight size={13} aria-hidden="true" />
+                          {tr("查看标题快照")} <ArrowRight size={13} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -1653,11 +1650,9 @@ export const App: React.FC = () => {
                 }}
               >
                 <header className="snapshot-dialog-head">
-                  <h2 id="import-points-title">选择要导入的恢复点</h2>
+                  <h2 id="import-points-title">{tr("选择要导入的恢复点")}</h2>
                 </header>
-                <p className="snapshot-help">
-                  备份超出当前 50 份上限，还能新增 {pendingImport.capacity} 份。请取消部分选择，或先取消导入并删除不需要的本地快照。未选记录仍保留在原备份文件中。
-                </p>
+                <p className="snapshot-help">{tr("备份超出当前 50 份上限，还能新增 {0} 份。请取消部分选择，或先取消导入并删除不需要的本地快照。未选记录仍保留在原备份文件中。", pendingImport.capacity)}</p>
                 <div className="snapshot-preview-body">
                   {pendingImport.data.snapshots.map((point) => (
                     <label className="snapshot-choice" key={point.id}>
@@ -1674,25 +1669,22 @@ export const App: React.FC = () => {
                           });
                         }}
                       />
-                      {point.label} · {new Date(point.createdAt).toLocaleString('zh-CN')}
+                      {point.label} · {new Date(point.createdAt).toLocaleString(language)}
                     </label>
                   ))}
                 </div>
-                {backupNotice.startsWith('备份导入失败') && (
+                {backupNotice.startsWith(tr("备份导入失败")) && (
                   <p className="snapshot-error" role="alert">{backupNotice}</p>
                 )}
                 <footer className="snapshot-dialog-foot">
-                  <span>
-                    已选 {importSelection.size} 份 / 可新增 {pendingImport.capacity} 份
-                  </span>
+                  <span>{tr("已选 {0} 份 / 可新增 {1} 份", importSelection.size, pendingImport.capacity)}</span>
                   <button
                     type="button"
                     className="btn-secondary"
                     disabled={importBusy}
                     onClick={() => setPendingImport(null)}
                   >
-                    取消
-                  </button>
+                    {tr("取消")} </button>
                   <button
                     type="button"
                     className="btn-secondary"
@@ -1710,7 +1702,7 @@ export const App: React.FC = () => {
                       })
                     }
                   >
-                    {importBusy ? '导入中…' : '导入所选恢复点'}
+                    {importBusy ? tr("导入中…") : tr("导入所选恢复点")}
                   </button>
                 </footer>
               </dialog>

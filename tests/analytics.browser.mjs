@@ -58,9 +58,20 @@ try {
   await worker.run(() => {
     globalThis.requests = [];
     globalThis.fetch = async (url, init) => {
-      if (!url.endsWith('/analytics')) throw new Error('unexpected network');
-      requests.push(JSON.parse(init.body));
-      return Response.json({ ok: true });
+      if (url === 'https://twigdesk-feedback.netlify.app/analytics') {
+        if (!requests.length) {
+          globalThis.firstBatch = init.body;
+          return new Response(null, { status: 503 });
+        }
+      } else if (url !== 'https://twigdesk-feedback.pages.dev/analytics' ||
+                 requests.length || init.body !== globalThis.firstBatch) {
+        throw new Error('unexpected route or changed payload');
+      } else {
+        globalThis.usedFallback = true;
+      }
+      const body = JSON.parse(init.body);
+      requests.push(body);
+      return Response.json({ ok: true, accepted: body.batch.length });
     };
   });
   await until(async () => (await browser.targets()).some(t => t.url.endsWith('options.html#quests')), 'install tab');
@@ -77,6 +88,8 @@ try {
   await state();
   await state();
   await flush();
+  assert.equal(await worker.run(() => globalThis.usedFallback), true);
+  console.log('PASS simulated Netlify outage, identical batch delivered to mocked Pages');
   assert.equal((await state()).settings.analyticsEnabled, true);
   assert.equal(await worker.run(async () => (await chrome.storage.local.get('twigdesk_analytics_meta_v1')).twigdesk_analytics_meta_v1.lastActiveDay), undefined);
   await clickElement(page, '[data-quest="snapshot"] .quest-action');

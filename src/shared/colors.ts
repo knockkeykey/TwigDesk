@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { WorkspaceColorId } from './types';
 
 export interface WorkspaceColorSpec {
@@ -8,14 +9,14 @@ export interface WorkspaceColorSpec {
 }
 
 export const WORKSPACE_COLORS: WorkspaceColorSpec[] = [
-  { id: 'blue', label: '海蓝', chromeColor: 'blue', hex: '#007AFF' },
-  { id: 'indigo', label: '靛青', chromeColor: 'purple', hex: '#5856D6' },
-  { id: 'purple', label: '薰衣草', chromeColor: 'purple', hex: '#AF52DE' },
-  { id: 'pink', label: '樱粉', chromeColor: 'pink', hex: '#FF2D55' },
-  { id: 'red', label: '珊瑚红', chromeColor: 'red', hex: '#FF3B30' },
-  { id: 'orange', label: '琥珀橙', chromeColor: 'orange', hex: '#FF9500' },
-  { id: 'teal', label: '青碧', chromeColor: 'cyan', hex: '#30B0C7' },
-  { id: 'green', label: '松绿', chromeColor: 'green', hex: '#34C759' },
+  { id: 'blue', get label() { return tr("海蓝"); }, chromeColor: 'blue', hex: '#007AFF' },
+  { id: 'indigo', get label() { return tr("靛青"); }, chromeColor: 'purple', hex: '#5856D6' },
+  { id: 'purple', get label() { return tr("薰衣草"); }, chromeColor: 'purple', hex: '#AF52DE' },
+  { id: 'pink', get label() { return tr("樱粉"); }, chromeColor: 'pink', hex: '#FF2D55' },
+  { id: 'red', get label() { return tr("珊瑚红"); }, chromeColor: 'red', hex: '#FF3B30' },
+  { id: 'orange', get label() { return tr("琥珀橙"); }, chromeColor: 'orange', hex: '#FF9500' },
+  { id: 'teal', get label() { return tr("青碧"); }, chromeColor: 'cyan', hex: '#30B0C7' },
+  { id: 'green', get label() { return tr("松绿"); }, chromeColor: 'green', hex: '#34C759' },
 ];
 
 export const COLOR_ORDER: WorkspaceColorId[] = WORKSPACE_COLORS.map((c) => c.id);

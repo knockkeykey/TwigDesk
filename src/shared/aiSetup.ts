@@ -1,5 +1,6 @@
+import { tr } from './i18n';
 import { createContext, useEffect, useRef, useState } from 'react';
-import type { AppState } from './types';
+import type { AiProviderPreset, AppState } from './types';
 import { fetchAppState } from './runtime';
 import { configureAiKey } from './AiKeyDialog';
 import { isAiConfigured } from './aiClient';
@@ -54,7 +55,7 @@ export function usePanelSetup(toast: (text: string) => void) {
             if (!active) return;
             if (!setup.active || setup.pendingUrl || setup.windowId !== source.windowId ||
               setup.url !== chrome.runtime.getURL(path) || source.windowId !== origin.windowId) {
-              toast('原页面已变化，请重新操作');
+              toast(tr("原页面已变化，请重新操作"));
               return;
             }
             await chrome.tabs.update(source.id!, { active: true });
@@ -64,7 +65,7 @@ export function usePanelSetup(toast: (text: string) => void) {
             const current = await afterClose(tab.id!, () => active);
             if (active && current && isAiConfigured(current.settings)) await resume(current);
           } catch {
-            if (active) toast('无法返回原页面，请重新操作');
+            if (active) toast(tr("无法返回原页面，请重新操作"));
           } finally {
             if (active) cancel();
           }
@@ -84,7 +85,7 @@ export function usePanelSetup(toast: (text: string) => void) {
       opening = openExtensionPageTab(chrome.runtime.getURL(path), { windowId: origin.windowId });
       await opening;
     } catch {
-      if (active) { cancel(); toast('无法打开设置页，请重试'); }
+      if (active) { cancel(); toast(tr("无法打开设置页，请重试")); }
     }
   };
 }
@@ -92,12 +93,12 @@ export function usePanelSetup(toast: (text: string) => void) {
 export function useAiSetup(hash: string) {
   const [pending, setPending] = useState<AiReturn>();
   const current = useRef<AiReturn>();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState<{ provider: AiProviderPreset; key: string }>();
   const end = (success = false) => {
     const entry = current.current;
     current.current = undefined;
     setPending(undefined);
-    setDraft('');
+    setDraft(undefined);
     if (success) entry?.resume();
     else entry?.cancel?.();
   };

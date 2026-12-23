@@ -102,6 +102,10 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
+:root:not(:lang(zh)) .toolbar-tool {
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
 .toolbar-stash .toolbar-tool { background: var(--bg-canvas); }
 .toolbar-tool:hover { color: var(--accent-system); }
 .toolbar-tool:active { cursor: grabbing; }

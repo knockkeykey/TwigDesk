@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { TabJumpButton } from './TabJumpButton';
@@ -28,9 +29,9 @@ export const PlayingTabsButton: React.FC<{
   // an empty restore button for the last frame of playback.
   const display = visible ? { restoring, count: targets.length } : lastVisible.current;
 
-  const action = restoring ? '恢复声音' : '静音';
-  const title = display.restoring ? `恢复 ${display.count} 个标签页的声音`
-    : `静音 ${display.count} 个正在出声的标签页`;
+  const action = restoring ? tr("恢复声音") : tr("静音");
+  const title = display.restoring ? tr("恢复 {0} 个标签页的声音", display.count)
+    : tr("静音 {0} 个正在出声的标签页", display.count);
 
   const toggleMute = async () => {
     if (pending || !visible) return;
@@ -42,11 +43,11 @@ export const PlayingTabsButton: React.FC<{
       if (result?.updatedCount) onSuccess();
       if (!result?.ok) {
         onShowToast(result?.updatedCount
-          ? `已${action} ${result.updatedCount} 个标签页，另有 ${result.failedCount ?? 1} 个未成功，请重试`
-          : `${action}失败，标签页可能已关闭，请重试`);
+          ? tr("已{0} {1} 个标签页，另有 {2} 个未成功，请重试", action, result.updatedCount, result.failedCount ?? 1)
+          : tr("{0}失败，标签页可能已关闭，请重试", action));
       }
     } catch {
-      onShowToast(`无法${action}，请重试`);
+      onShowToast(tr("无法{0}，请重试", action));
     } finally {
       setPending(false);
     }
@@ -58,27 +59,27 @@ export const PlayingTabsButton: React.FC<{
         type: 'ACTIVATE_TAB', tabId, reveal: true,
       });
       if (!result?.ok) {
-        onShowToast('无法跳转，标签页可能已关闭或已切换');
+        onShowToast(tr("无法跳转，标签页可能已关闭或已切换"));
       } else if (result.windowId !== currentWindowId) {
         // The destination receives the locate event, but its side panel may be closed.
-        onShowToast(result.toast || '已回到声音所在的标签页');
+        onShowToast(result.toast || tr("已回到声音所在的标签页"));
       }
     } catch {
-      onShowToast('无法跳转，请重试');
+      onShowToast(tr("无法跳转，请重试"));
     }
   };
 
-  const hint = display.count === 1 ? '长按跳转到该标签页' : '长按选择要跳转的标签页';
+  const hint = display.count === 1 ? tr("长按跳转到该标签页") : tr("长按选择要跳转的标签页");
   return <TabJumpButton
     targets={targets}
     caption={caption}
-    menuLabel={display.restoring ? '已静音' : '正在播放'}
+    menuLabel={display.restoring ? tr("已静音") : tr("正在播放")}
     jumpSingle
     onJump={jumpToTab}
     className={`sp-playing-button ${display.restoring ? 'is-active' : ''}`}
     data-presence={presence.state}
     title={`${title} · ${hint}`}
-    aria-description="右键或按上下方向键选择标签页"
+    aria-description={tr("右键或按上下方向键选择标签页")}
     aria-label={title}
     aria-pressed={display.restoring}
     aria-hidden={!visible || undefined}

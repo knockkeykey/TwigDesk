@@ -1,0 +1,8 @@
+{
+  "description": {
+    "message": "用工作区和树形标签页整理网页，支持智能分组、待办清单与久坐提醒。"
+  },
+  "actionTitle": {
+    "message": "打开 TwigDesk 工作区"
+  }
+}

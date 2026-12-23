@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import React, { useMemo, useRef, useState } from 'react';
 import { GlobeLock, Plus, Search, Trash2, X } from 'lucide-react';
 import {
@@ -32,7 +33,7 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
     if (invalid.length > 0 && added.length === 0) {
       setFeedback({
         tone: 'err',
-        text: `无法识别「${invalid.slice(0, 2).join('、')}${invalid.length > 2 ? ' 等' : ''}」，请输入有效域名（如 mail.example.com）。`,
+        text: tr("无法识别「{0}{1}」，请输入有效域名（如 mail.example.com）。", invalid.slice(0, 2).join('、'), invalid.length > 2 ? tr(" 等") : ''),
       });
       return;
     }
@@ -40,13 +41,13 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
     setDraft('');
     if (added.length > 0 && (duplicates.length > 0 || invalid.length > 0)) {
       const notes = [];
-      if (duplicates.length > 0) notes.push(`跳过 ${duplicates.length} 个重复`);
-      if (invalid.length > 0) notes.push(`忽略 ${invalid.length} 个无效项`);
-      setFeedback({ tone: 'info', text: `已添加 ${added.length} 个网站（${notes.join('，')}）。` });
+      if (duplicates.length > 0) notes.push(tr("跳过 {0} 个重复", duplicates.length));
+      if (invalid.length > 0) notes.push(tr("忽略 {0} 个无效项", invalid.length));
+      setFeedback({ tone: 'info', text: tr("已添加 {0} 个网站（{1}）。", added.length, notes.join('，')) });
     } else if (added.length > 1) {
-      setFeedback({ tone: 'info', text: `已批量添加 ${added.length} 个网站。` });
+      setFeedback({ tone: 'info', text: tr("已批量添加 {0} 个网站。", added.length) });
     } else if (added.length === 0 && duplicates.length > 0) {
-      setFeedback({ tone: 'info', text: `${duplicates[0]} 已在排除名单中。` });
+      setFeedback({ tone: 'info', text: tr("{0} 已在排除名单中。", duplicates[0]) });
     } else {
       setFeedback(null);
     }
@@ -60,7 +61,7 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
   };
 
   const clearAll = () => {
-    if (sites.length >= 2 && !window.confirm(`清空全部 ${sites.length} 个排除网站？清空后这些网站将允许全部 AI 功能读取。`)) {
+    if (sites.length >= 2 && !window.confirm(tr("清空全部 {0} 个排除网站？清空后这些网站将允许全部 AI 功能读取。", sites.length))) {
       return;
     }
     onChange('');
@@ -79,16 +80,15 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
         <SettingRowLead
           icon={<GlobeLock size={17} />}
           tint="orange"
-          title="不让 AI 看的网站（全局生效）"
-          description="填域名即可（自动含子域名），统一对全部 AI 功能（整理、清扫、标题精简、标签规则、虚拟页命名与语义找回）生效，支持一次粘贴多个。"
+          title={tr("不让 AI 看的网站（全局生效）")}
+          description={tr("填域名即可（自动含子域名），统一对全部 AI 功能（整理、清扫、标题精简、标签规则、虚拟页命名与语义找回）生效，支持一次粘贴多个。")}
         />
         {sites.length > 0 && (
           <div className="ai-exclusions-meta">
-            <span className="ai-exclusions-count">已排除 {sites.length} 个</span>
+            <span className="ai-exclusions-count">{tr("已排除 {0} 个", sites.length)}</span>
             <button type="button" className="btn-danger-text ai-exclusions-clear" onClick={clearAll}>
               <Trash2 size={12} aria-hidden="true" />
-              清空
-            </button>
+              {tr("清空")} </button>
           </div>
         )}
       </div>
@@ -104,8 +104,8 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
           <input
             type="text"
             className="ai-exclusions-input"
-            aria-label="排除网站"
-            placeholder="输入域名如 mail.example.com 按回车添加，或一次粘贴多个网址"
+            aria-label={tr("排除网站")}
+            placeholder={tr("输入域名如 mail.example.com 按回车添加，或一次粘贴多个网址")}
             autoComplete="off"
             spellCheck={false}
             value={draft}
@@ -133,8 +133,7 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
             disabled={!draft.trim()}
           >
             <Plus size={14} aria-hidden="true" />
-            添加
-          </button>
+            {tr("添加")} </button>
         </form>
 
         {feedback && (
@@ -148,8 +147,7 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
 
         {sites.length === 0 ? (
           <div className="ai-exclusions-empty">
-            暂未添加排除网站。建议将邮箱、网银、公司内网等隐私域名加入此处。
-          </div>
+            {tr("暂未添加排除网站。建议将邮箱、网银、公司内网等隐私域名加入此处。")} </div>
         ) : (
           <div className="ai-exclusions-panel">
             {sites.length >= 6 && (
@@ -159,8 +157,8 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
                   <input
                     type="search"
                     className="ai-exclusions-filter-input"
-                    aria-label="筛选已排除的网站"
-                    placeholder={`在 ${sites.length} 个已排除网站中筛选…`}
+                    aria-label={tr("筛选已排除的网站")}
+                    placeholder={tr("在 {0} 个已排除网站中筛选…", sites.length)}
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                   />
@@ -168,7 +166,7 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
                     <button
                       type="button"
                       className="rule-search-clear"
-                      aria-label="清空筛选"
+                      aria-label={tr("清空筛选")}
                       onClick={() => setFilter('')}
                     >
                       <X size={12} />
@@ -176,16 +174,14 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
                   )}
                 </div>
                 {query && (
-                  <span className="ai-exclusions-filter-stat">
-                    匹配 {visibleSites.length} / {sites.length}
-                  </span>
+                  <span className="ai-exclusions-filter-stat">{tr("匹配 {0} / {1}", visibleSites.length, sites.length)}</span>
                 )}
               </div>
             )}
 
-            <div className="ai-exclusions-chips" ref={listRef} role="list" aria-label="已排除的网站列表">
+            <div className="ai-exclusions-chips" ref={listRef} role="list" aria-label={tr("已排除的网站列表")}>
               {visibleSites.length === 0 ? (
-                <span className="ai-exclusions-no-match">没有匹配「{filter}」的已排除网站</span>
+                <span className="ai-exclusions-no-match">{tr("没有匹配「{0}」的已排除网站", filter)}</span>
               ) : (
                 visibleSites.map((site) => (
                   <span className="ai-exclusion-chip" key={site} role="listitem">
@@ -193,8 +189,8 @@ export const ExcludedSitesEditor: React.FC<ExcludedSitesEditorProps> = ({ value,
                     <button
                       type="button"
                       className="ai-exclusion-chip-remove"
-                      aria-label={`移除 ${site}`}
-                      title={`移除 ${site}`}
+                      aria-label={tr("移除 {0}", site)}
+                      title={tr("移除 {0}", site)}
                       onClick={() => removeSite(site)}
                     >
                       <X size={12} aria-hidden="true" />

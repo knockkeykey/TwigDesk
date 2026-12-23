@@ -37,15 +37,15 @@ export async function launchMockStoreExtension(executable, profile, extraArgs = 
   return launchExtension(executable, profile, extraArgs, { extension });
 }
 
-export async function launchExtension(executable, profile, extraArgs = [], { headless = true, extension = defaultExtension } = {}) {
+export async function launchExtension(executable, profile, extraArgs = [], { headless = true, extension = defaultExtension, language = 'zh-CN' } = {}) {
   // Keep synthetic release traffic out of product metrics, including on worker restarts.
-  // Explicit live feedback tests share this host and need the real endpoint.
+  // Block both gateways and the upstream Worker in offline tests.
   if (!process.argv.includes('--live')) {
-    const host = 'tabspace-feedback.knockkeykey.workers.dev';
+    const hosts = ['twigdesk-feedback.netlify.app', 'twigdesk-feedback.pages.dev', 'tabspace-feedback.knockkeykey.workers.dev'];
     const rules = extraArgs.find(arg => arg.startsWith('--host-resolver-rules='));
     extraArgs = extraArgs.filter(arg => arg !== rules);
-    extraArgs.push('--proxy-bypass-list=' + host,
-      (rules ? rules + ', ' : '--host-resolver-rules=') + 'MAP ' + host + ' ~NOTFOUND');
+    extraArgs.push('--proxy-bypass-list=' + hosts.join(';'),
+      (rules ? rules + ', ' : '--host-resolver-rules=') + hosts.map(host => 'MAP ' + host + ' ~NOTFOUND').join(', '));
   }
   const portPath = join(profile, 'DevToolsActivePort');
   await rm(portPath, { force: true });
@@ -150,6 +150,11 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
     }, 'TwigDesk worker').catch(error => {
       throw new Error(`${error.message}\n${stderr}`);
     });
+    // Existing UI suites assert Chinese labels. Pass null to test a clean install.
+    if (language) {
+      const background = await attach(worker.targetId);
+      await background.run(value => chrome.storage.local.set({ twigdesk_language: value }), language);
+    }
     const origin = worker.url.slice(0, worker.url.lastIndexOf('/'));
     return {
       cdp, close, attach, targets, worker, pid: child.pid,

@@ -38,8 +38,9 @@ const mock = async () => {
     globalThis.metrics = [];
     globalThis.fetch = async (url, init) => {
       if (url.endsWith('/analytics')) {
-        metrics.push(...JSON.parse(init.body).batch);
-        return Response.json({ ok: true });
+        const body = JSON.parse(init.body);
+        metrics.push(...body.batch);
+        return Response.json({ ok: true, accepted: body.batch.length });
       }
       if (url.endsWith('/models')) return Response.json({});
       const data = JSON.parse(init.body);
@@ -64,7 +65,13 @@ try {
   options = await browser.page('options.html#ai-titles');
   await mock();
   await options.cdp('Page.bringToFront');
-  await clickElement(options, '#ai-titles [aria-label="启用 AI 标题精简"]');
+  // Start the opt-in scenario with the switch off, even on fresh installs that default to on.
+  const enableTitles = '#ai-titles [aria-label="启用 AI 标题精简"]';
+  if ((await view()).config.enabled) {
+    await clickElement(options, enableTitles);
+    await until(async () => !(await view()).config.enabled, 'disable titles before opt-in');
+  }
+  await clickElement(options, enableTitles + '[aria-checked="false"]');
   await until(() => options.run(() => !!document.querySelector('.ai-key-dialog[open]')), 'title key prompt');
   assert.equal(await options.run(() => !!document.querySelector('.ai-key-local')), false);
   await clickElement(options, '.ai-key-configure');
@@ -97,7 +104,8 @@ try {
   await options.cdp('Page.bringToFront');
   await until(async () => (await view()).pending === 3, 'three pages before consent');
   if (process.env.AI_SHOT) await writeFile(process.env.AI_SHOT, Buffer.from((await options.cdp('Page.captureScreenshot')).data, 'base64'));
-  await clickElement(options, '#ai-titles .title-confirm');
+  // Headless Chrome can leave this tab hidden after opening the workspace tabs.
+  await options.run(() => document.querySelector('#ai-titles .title-confirm:not(:disabled)').click());
   await waitFor(child, '精简 · Guide');
   await waitFor(root, '精简 · Design');
   await waitFor(copy, '精简 · Design');

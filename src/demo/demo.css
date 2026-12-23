@@ -1762,3 +1762,45 @@
   transform: scale(0.32);
   transform-origin: top left;
 }
+
+.promo-language {
+  --bg-surface: #fff;
+  --text-primary: #31323a;
+  --bg-segmented: #f1f2f5;
+  color-scheme: light;
+  background: #f1f2f5;
+  color: #31323a;
+  border: 1px solid #d9dbe2;
+  border-radius: 7px;
+  padding: 4px 6px;
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+.promo-tb-label, .promo-footer-toggle { flex: none; }
+.promo-toolbar-right, .promo-footer-hint { flex-wrap: wrap; gap: 8px; }
+.promo-toolbar-group { min-width: 0; }
+.promo-canvas:not(:lang(zh)) .promo-compact-copy h1 { font-size: 26px; }
+.promo-canvas:not(:lang(zh)) .doodle-note-title,
+.size-1280x800.scene-todos-themes .doodle-note-title { font-size: 20px; }
+.promo-canvas:not(:lang(zh)) .doodle-note-sub { font-size: 15px; line-height: 1.35; }
+.promo-ai-recall-body .ai-recall-badge.is-snap-badge { max-width: 100%; }
+
+/* These controls are intentionally held open, even while Chrome suspends animations. */
+.promo-canvas :is(.sp-add-menu, .ws-more-menu, .quick-drop-dock)[data-presence="entering"],
+.promo-canvas :is(.sp-add-menu, .ws-more-menu, .quick-drop-dock)[data-presence="open"] {
+  animation: none;
+  transition: none;
+  opacity: 1;
+  transform: none;
+}
+.promo-canvas :is(.sp-add-menu, .ws-more-menu, .quick-drop-dock) {
+  background: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* A backdrop filter on the header also blurs the area underneath its open menu in PNGs. */
+.scene-widgets .sp-header {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.scene-workspace-actions .ws-more-menu .popover-item { padding-block: 5px; }

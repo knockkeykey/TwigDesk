@@ -1,3 +1,5 @@
+import { migrateAiProvider, recommendedAiProvider } from './aiProvider';
+import { tr } from './i18n';
 import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
 import { DEFAULT_EXPANDED_TREES, treeLimit } from './treeExpansion';
 import { ANIMATION_SPEED, animationSpeed } from './animationSpeed';
@@ -98,7 +100,8 @@ export function createDefaultSettings(): Settings {
     todoReminderEnabled: true,
     todoReminderLeadMinutes: 15,
     cleanupStaleDays: 7,
-    aiProvider: 'deepseek',
+    aiProvider: recommendedAiProvider(),
+    aiProviderAuto: true,
     aiBaseUrl: '',
     aiModel: '',
     deepseekApiKey: '',
@@ -211,10 +214,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.cleanupStaleDays === 'number' && saved.cleanupStaleDays >= 1
         ? Math.min(90, Math.round(saved.cleanupStaleDays))
         : defaults.cleanupStaleDays,
-    aiProvider:
-      saved.aiProvider === 'openai' || saved.aiProvider === 'ollama' || saved.aiProvider === 'custom'
-        ? saved.aiProvider
-        : 'deepseek',
+    ...migrateAiProvider(saved),
     aiBaseUrl: typeof saved.aiBaseUrl === 'string' ? saved.aiBaseUrl.trim() : '',
     aiModel: typeof saved.aiModel === 'string' ? saved.aiModel.trim() : '',
     deepseekApiKey: typeof saved.deepseekApiKey === 'string' ? saved.deepseekApiKey : '',
@@ -292,13 +292,13 @@ export async function loadAppState(): Promise<AppState> {
   const res = await chrome.storage.local.get(STORAGE_KEY);
   if (res[STORAGE_KEY] === undefined) return createInitialState();
   if (!res[STORAGE_KEY] || typeof res[STORAGE_KEY] !== 'object' || Array.isArray(res[STORAGE_KEY])) {
-    throw new Error('无法读取已保存的 TwigDesk 数据，原数据未改动。');
+    throw new Error(tr("无法读取已保存的 TwigDesk 数据，原数据未改动。"));
   }
   const saved = res[STORAGE_KEY] as Partial<AppState>;
 
   if ((saved.workspaces !== undefined && !Array.isArray(saved.workspaces)) ||
       (saved.tabs !== undefined && (!saved.tabs || typeof saved.tabs !== 'object' || Array.isArray(saved.tabs)))) {
-    throw new Error('无法读取已保存的工作区或标签页，原数据未改动。');
+    throw new Error(tr("无法读取已保存的工作区或标签页，原数据未改动。"));
   }
 
   const workspaces = Array.isArray(saved.workspaces)

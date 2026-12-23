@@ -1,0 +1,8 @@
+{
+  "description": {
+    "message": "使用工作區和樹狀分頁整理網頁，支援智慧分組、待辦清單與久坐提醒。"
+  },
+  "actionTitle": {
+    "message": "開啟 TwigDesk 工作區"
+  }
+}

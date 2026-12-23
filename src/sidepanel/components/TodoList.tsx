@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
@@ -39,12 +40,12 @@ function formatDue(
 
   let staticLabel: string;
   if (sameDay) {
-    staticLabel = `今天 ${hhmm}`;
+    staticLabel = tr("今天 {0}", hhmm);
   } else {
     const tomorrow = new Date(now);
     tomorrow.setDate(now.getDate() + 1);
     if (isSameDay(tomorrow, d)) {
-      staticLabel = `明天 ${hhmm}`;
+      staticLabel = tr("明天 {0}", hhmm);
     } else {
       staticLabel = `${d.getMonth() + 1}/${d.getDate()} ${hhmm}`;
     }
@@ -57,7 +58,7 @@ function formatDue(
   const diff = ts - nowMs;
   if (diff <= 0) {
     return {
-      label: `已超时 · ${sameDay ? hhmm : staticLabel}`,
+      label: tr("已超时 · {0}", sameDay ? hhmm : staticLabel),
       overdue: true,
       countdown: false,
     };
@@ -68,7 +69,7 @@ function formatDue(
     const remMin = String(Math.floor(totalSec / 60)).padStart(2, '0');
     const remSec = String(totalSec % 60).padStart(2, '0');
     return {
-      label: `剩余 ${remMin}:${remSec} · ${hhmm}`,
+      label: tr("剩余 {0}:{1} · {2}", remMin, remSec, hhmm),
       overdue: false,
       countdown: true,
     };
@@ -78,9 +79,9 @@ function formatDue(
     const totalMin = Math.ceil(diff / 60_000);
     const hours = Math.floor(totalMin / 60);
     const mins = totalMin % 60;
-    const rem = mins > 0 ? `${hours}小时${mins}分` : `${hours}小时`;
+    const rem = mins > 0 ? tr("{0}小时{1}分", hours, mins) : tr("{0}小时", hours);
     return {
-      label: `剩余 ${rem} · ${sameDay ? hhmm : staticLabel}`,
+      label: tr("剩余 {0} · {1}", rem, sameDay ? hhmm : staticLabel),
       overdue: false,
       countdown: true,
     };
@@ -105,10 +106,10 @@ function formatCalendarBindLabel(ts: number, nowMs: number): string {
   const now = new Date(nowMs);
   const d = new Date(ts);
   const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  if (isSameDay(d, now)) return `今天 ${hhmm}`;
+  if (isSameDay(d, now)) return tr("今天 {0}", hhmm);
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (isSameDay(d, tomorrow)) return `明天 ${hhmm}`;
+  if (isSameDay(d, tomorrow)) return tr("明天 {0}", hhmm);
   if (d.getFullYear() === now.getFullYear()) {
     return `${d.getMonth() + 1}/${d.getDate()} ${hhmm}`;
   }
@@ -334,13 +335,13 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
       <div className="todo-view-bar">
         <span className="todo-view-summary">
           {todos.length === 0
-            ? '暂无待办'
+            ? tr("暂无待办")
             : pendingCount > 0
-              ? `待完成 ${pendingCount} 项`
-              : '已全部完成'}
+              ? tr("待完成 {0} 项", pendingCount)
+              : tr("已全部完成")}
         </span>
 
-        <div className="todo-view-toggle" role="tablist" aria-label="待办视图切换">
+        <div className="todo-view-toggle" role="tablist" aria-label={tr("待办视图切换")}>
           <button
             type="button"
             role="tab"
@@ -353,7 +354,7 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
             }}
           >
             <ListTodo size={11} />
-            <span>列表</span>
+            <span>{tr("列表")}</span>
           </button>
           <button
             type="button"
@@ -367,7 +368,7 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
             }}
           >
             <CalendarDays size={11} />
-            <span>日历</span>
+            <span>{tr("日历")}</span>
           </button>
         </div>
       </div>
@@ -379,8 +380,8 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
             className="todo-add-input"
             placeholder={
               calendarBoundTimestamp !== null
-                ? `添加到 ${formatCalendarBindLabel(calendarBoundTimestamp, nowMs)}，回车保存…`
-                : '添加待办，回车保存…'
+                ? tr("添加到 {0}，回车保存…", formatCalendarBindLabel(calendarBoundTimestamp, nowMs))
+                : tr("添加待办，回车保存…")
             }
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -391,7 +392,7 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
           <button
             type="button"
             className="icon-btn icon-btn-sm"
-            title="添加待办"
+            title={tr("添加待办")}
             onClick={handleAdd}
           >
             <Plus size={14} />
@@ -406,7 +407,7 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
               {pendingTodos.map((todo) => renderListRow(todo))}
             </div>
           ) : completedTodos.length === 0 ? (
-            <div className="todo-list-empty">输入待办并回车，需要时再给单条待办补时间</div>
+            <div className="todo-list-empty">{tr("输入待办并回车，需要时再给单条待办补时间")}</div>
           ) : null}
 
           {completedTodos.length > 0 && (
@@ -418,7 +419,7 @@ export const TodoList: React.FC<TodoListProps> = ({ workspaceId, todos, stashedI
               >
                 <span className="todo-cal-unscheduled-left">
                   <CheckCircle2 size={12} />
-                  <span>已完成</span>
+                  <span>{tr("已完成")}</span>
                   <span className="todo-cal-unscheduled-badge">{completedTodos.length}</span>
                 </span>
                 <span className="disclosure-chevron" data-open={String(completedExpanded)}>

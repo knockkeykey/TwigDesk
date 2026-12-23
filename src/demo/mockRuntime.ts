@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { revealDefaultTree, workspaceForEdit } from '../shared/defaultWorkspace';
 import { setAllWorkspacesCollapsed, setUngroupedCollapsed, syncWorkspaceExpansion } from '../shared/workspaceExpansion';
 import { revealTabInTree, setTabExpansionOrder, syncTreeExpansion } from '../shared/treeExpansion';
@@ -42,6 +43,7 @@ function cloneState(s: AppState): AppState {
 export interface DemoRuntimeController {
   bridge: MockRuntimeBridge;
   getState: () => AppState;
+  translateSamples: (before: AppState, after: AppState) => void;
   resetState: (next: AppState) => void;
   destroy: () => void;
 }
@@ -157,7 +159,7 @@ export function createDemoRuntime(initialState: AppState,
         const id = `ws_demo_${Date.now().toString(36)}`;
         const ws: Workspace = {
           id,
-          name: msg.name?.trim() || `新工作区 ${state.workspaces.length + 1}`,
+          name: msg.name?.trim() || tr("新工作区 {0}", state.workspaces.length + 1),
           color: msg.color ?? COLORS[state.workspaces.length % COLORS.length],
           windowId: msg.windowId ?? 1,
           chromeGroupId: null,
@@ -205,7 +207,7 @@ export function createDemoRuntime(initialState: AppState,
         const list = state.recentReturnTabs?.[msg.windowId] ?? [];
         const id = msg.tabId !== undefined ? (list.includes(msg.tabId) ? msg.tabId : undefined) : list[0];
         const target = id === undefined ? undefined : state.tabs[id];
-        if (!target || target.windowId !== msg.windowId) return { ok: false, error: '原标签页已关闭' } as T;
+        if (!target || target.windowId !== msg.windowId) return { ok: false, error: tr("原标签页已关闭") } as T;
         const prevActive = Object.values(state.tabs).find(t => t.windowId === msg.windowId && t.active)?.tabId;
         for (const tab of Object.values(state.tabs)) {
           if (tab.windowId === msg.windowId) tab.active = tab.tabId === id;
@@ -259,7 +261,7 @@ export function createDemoRuntime(initialState: AppState,
         const source = state.tabs[msg.tabId];
         if (!source?.virtual) return { ok: false } as T;
         const node = replaceTreeSlot(state, source, {
-          ...source, tabId: nextTabId++, virtual: undefined, title: '新标签页', url: 'chrome://newtab/', active: true,
+          ...source, tabId: nextTabId++, virtual: undefined, title: tr("新标签页"), url: 'chrome://newtab/', active: true,
         });
         for (const tab of Object.values(state.tabs)) {
           if (tab.windowId === node.windowId && tab !== node) tab.active = false;
@@ -300,7 +302,7 @@ export function createDemoRuntime(initialState: AppState,
           parentTabId: null,
           order: Object.keys(state.tabs).length,
           url: 'https://github.com/explore',
-          title: '新演示标签页 · GitHub Explore',
+          title: tr("新演示标签页 · GitHub Explore"),
           favIconUrl: DEMO_ICONS.github,
           discarded: false,
           active: true,
@@ -340,7 +342,7 @@ export function createDemoRuntime(initialState: AppState,
           createdFrom: sibling ? { tabId: parent.tabId, title: parent.title } : undefined,
           order: parent.order,
           url: 'https://developer.mozilla.org',
-          title: sibling ? '新标签页' : `子页面 · 来自 ${parent.title.slice(0, 14)}`,
+          title: sibling ? tr("新标签页") : tr("子页面 · 来自 {0}", parent.title.slice(0, 14)),
           favIconUrl: parent.favIconUrl ?? DEMO_ICONS.mdn,
           discarded: false,
           active: true,
@@ -544,7 +546,7 @@ export function createDemoRuntime(initialState: AppState,
                 return {
                   id,
                   type: 'sedentary' as const,
-                  name: msg.name?.trim() || '久坐提醒',
+                  name: msg.name?.trim() || tr("久坐提醒"),
                   color: msg.color ?? 'green',
                   config,
                   runtime: createDefaultSedentaryRuntime(),
@@ -555,7 +557,7 @@ export function createDemoRuntime(initialState: AppState,
             : {
                 id,
                 type: 'quickLinks' as const,
-                name: msg.name?.trim() || '常用入口',
+                name: msg.name?.trim() || tr("常用入口"),
                 color: msg.color ?? 'indigo',
                 config: createDefaultQuickLinksConfig(),
                 links: [],
@@ -727,6 +729,47 @@ export function createDemoRuntime(initialState: AppState,
       },
     },
     getState: () => cloneState(state),
+    // Only translate unchanged sample fields. Preserve user edits, timers and history.
+    translateSamples: (before, after) => {
+      for (const tab of Object.values(state.tabs)) {
+        const prev = before.tabs[tab.tabId], next = after.tabs[tab.tabId];
+        if (!prev || !next) continue;
+        if (tab.title === prev.title) tab.title = next.title;
+        if (tab.autoTag && next.autoTag && tab.autoTag.label === prev.autoTag?.label) {
+          tab.autoTag.label = next.autoTag.label;
+        }
+      }
+      for (const ws of state.workspaces) {
+        const prev = before.workspaces.find(w => w.id === ws.id);
+        const next = after.workspaces.find(w => w.id === ws.id);
+        if (!prev || !next) continue;
+        if (ws.name === prev.name) ws.name = next.name;
+        for (const todo of ws.todos) {
+          if (todo.title === prev.todos.find(t => t.id === todo.id)?.title) {
+            todo.title = next.todos.find(t => t.id === todo.id)?.title ?? todo.title;
+          }
+        }
+        for (const divider of ws.dividers) {
+          if (divider.label === prev.dividers.find(d => d.id === divider.id)?.label) {
+            divider.label = next.dividers.find(d => d.id === divider.id)?.label ?? divider.label;
+          }
+        }
+      }
+      for (const widget of state.widgets) {
+        const prev = before.widgets.find(w => w.id === widget.id);
+        const next = after.widgets.find(w => w.id === widget.id);
+        if (!prev || !next) continue;
+        if (widget.name === prev.name) widget.name = next.name;
+        if (widget.type === 'quickLinks' && prev.type === 'quickLinks' && next.type === 'quickLinks') {
+          for (const link of widget.links) {
+            if (link.title === prev.links.find(l => l.id === link.id)?.title) {
+              link.title = next.links.find(l => l.id === link.id)?.title ?? link.title;
+            }
+          }
+        }
+      }
+      emitState();
+    },
     resetState: (next) => {
       state = cloneState(next);
       history = { undo: [], redo: [] };

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { driver } from 'driver.js';
 import 'driver.js/dist/driver.css';
 import { prefersReducedMotion } from './motion';
@@ -23,7 +24,7 @@ export function createQuestTour(id: Quest, close: () => void) {
     overlayClickBehavior: 'none',
     scrollIntoView: { block: 'nearest', inline: 'nearest' },
     onCloseClick: close,
-    closeBtnLabel: '结束引导',
+    closeBtnLabel: tr("结束引导"),
   });
   return {
     show(element: HTMLElement, instruction: string, step: number, total: number) {

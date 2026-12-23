@@ -1,3 +1,4 @@
+import { localizedPrompt, tr } from '../../shared/i18n';
 import { resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
 import { recordAiUsage } from '../../shared/aiUsage';
 import { parseExcludedSites } from '../../shared/excludedSites';
@@ -107,16 +108,16 @@ export class TitleResponseFailure extends RequestFailure {
 export function validateTitles(content: string, items: Fields[], tokens = 0) {
   const result = new Map<number, string>();
   const text = content.trim();
-  if (!text) throw new TitleResponseFailure('AI 响应为空', tokens);
+  if (!text) throw new TitleResponseFailure(tr('AI 响应为空'), tokens);
   // Only unwrap a complete code block. Never extract fragments or guess IDs by position.
   const fenced = /^```(?:json)?([\s\S]*?)```$/i.exec(text);
   let parsed;
   try { parsed = JSON.parse(fenced ? fenced[1] : text); }
-  catch { throw new TitleResponseFailure('AI 标题 JSON 无效', tokens); }
+  catch { throw new TitleResponseFailure(tr('AI 标题 JSON 无效'), tokens); }
   const bare = Array.isArray(parsed);
   const rows = bare ? parsed : parsed?.titles;
   if (!Array.isArray(rows) || (bare && !rows.some(row => Number.isInteger(row?.id)))) {
-    throw new TitleResponseFailure('AI 响应缺少标题列表', tokens);
+    throw new TitleResponseFailure(tr('AI 响应缺少标题列表'), tokens);
   }
   const seen = new Set<number>();
   for (const row of rows) {
@@ -151,7 +152,7 @@ export async function requestTitles(
   const timeout = setTimeout(abort, 30000);
   stop.addEventListener('abort', abort);
   try {
-    if (stop.aborted) throw new RequestFailure('已取消');
+    if (stop.aborted) throw new RequestFailure(tr('已取消'));
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (ai.apiKey) headers.Authorization = 'Bearer ' + ai.apiKey;
     const body: Record<string, unknown> = {
@@ -159,7 +160,7 @@ export async function requestTitles(
       temperature: 0.15,
       max_tokens: 1400,
       response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: rules }, { role: 'user', content: JSON.stringify({
+      messages: [{ role: 'system', content: localizedPrompt(rules) }, { role: 'user', content: JSON.stringify({
         preference: clean(cfg.preference), pages: items.map((fields, i) => ({ id: i + 1, ...fields })),
       }) }],
     };
@@ -169,22 +170,22 @@ export async function requestTitles(
       headers,
       body: JSON.stringify(body),
     });
-    if (res.status === 401 || res.status === 403) throw new RequestFailure('请检查 AI API Key', false, res.status);
-    if (res.status === 402) throw new RequestFailure('AI 余额不足', false, res.status);
+    if (res.status === 401 || res.status === 403) throw new RequestFailure(tr('请检查 AI API Key'), false, res.status);
+    if (res.status === 402) throw new RequestFailure(tr('AI 余额不足'), false, res.status);
     if (!res.ok) throw new RequestFailure('AI HTTP ' + res.status, res.status === 429 || res.status >= 500 || res.status === 408, res.status);
     const data = await res.json().catch(error => {
-      if (error instanceof SyntaxError) throw new TitleResponseFailure('AI 响应不是有效 JSON');
+      if (error instanceof SyntaxError) throw new TitleResponseFailure(tr('AI 响应不是有效 JSON'));
       throw error;
     });
     const tokens = Number.isSafeInteger(data?.usage?.total_tokens) && data.usage.total_tokens >= 0 ? data.usage.total_tokens : 0;
     void recordAiUsage('titles', tokens, 1).catch(() => {});
     const choice = data?.choices?.[0];
-    if (choice?.finish_reason === 'length') throw new TitleResponseFailure('AI 回复被截断', tokens);
-    if (choice?.finish_reason === 'content_filter') throw new TitleResponseFailure('AI 回复被过滤', tokens, false);
-    if (!choice?.message) throw new TitleResponseFailure('AI 响应缺少消息', tokens);
+    if (choice?.finish_reason === 'length') throw new TitleResponseFailure(tr('AI 回复被截断'), tokens);
+    if (choice?.finish_reason === 'content_filter') throw new TitleResponseFailure(tr('AI 回复被过滤'), tokens, false);
+    if (!choice?.message) throw new TitleResponseFailure(tr('AI 响应缺少消息'), tokens);
     const content = choice.message.content ?? '';
     if (typeof content !== 'string') {
-      throw new TitleResponseFailure('AI 回复不是文本', tokens);
+      throw new TitleResponseFailure(tr('AI 回复不是文本'), tokens);
     }
     const titles = validateTitles(content, items, tokens);
     logEvent('AI 标题请求完成', items.length + ' 页 · 通过 ' + titles.size + ' · Token ' + tokens,
@@ -193,7 +194,7 @@ export async function requestTitles(
     return { titles, tokens };
   } catch (error) {
     if (error instanceof RequestFailure) throw error;
-    throw new RequestFailure(controller.signal.aborted ? 'AI 请求超时' : '网络连接异常', true);
+    throw new RequestFailure(controller.signal.aborted ? tr('AI 请求超时') : tr('网络连接异常'), true);
   } finally {
     clearTimeout(timeout);
     stop.removeEventListener('abort', abort);

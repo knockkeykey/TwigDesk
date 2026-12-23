@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import type { AppState, TabNode } from '../shared/types';
 
 export interface RecentVisit {
@@ -41,7 +42,7 @@ export function recentVisitsForWindow(
     const anchor = foldedGroup
       ? ws ? `#ws-card-${CSS.escape(ws.id)} .ws-header` : '#ungrouped-card .ungrouped-header'
       : `#tab-row-${collapsedParents.at(-1) ?? tab.tabId}`;
-    const label = ['当前标签', '上次访问', '上上次访问'][rank];
+    const label = [tr("当前标签"), tr("上次访问"), tr("上上次访问")][rank];
     return { tab, label, anchor, collapsedParents, folded: foldedGroup || collapsedParents.length > 0 };
   });
 }

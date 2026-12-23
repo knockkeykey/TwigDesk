@@ -1,16 +1,16 @@
+import { tr } from '../shared/i18n';
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, Copy, ExternalLink, PanelLeft } from 'lucide-react';
 import { SettingRowLead } from './SettingsParts';
 
 // EGO Lite also resolves this address, even when it identifies as Google Chrome.
 const appearanceUrl = 'chrome://settings/appearance';
-const chromePositionHint = <>
-  在「外观 → 侧边栏位置」中，将<strong>「Chrome 面板」</strong>设为<strong>「向左」</strong>。
-  <br />Google 搜索和 Gemini 保持原样。
-</>;
+const chromePositionHint = () => <>
+  {tr("在「外观 → 侧边栏位置」中，将")}<strong>{tr("「Chrome 面板」")}</strong>{tr("设为")}<strong>{tr("「向左」")}</strong>{tr("。")}
+  <br />{tr("Google 搜索和 Gemini 保持原样。")}</>;
 const commands = [
-  { side: 'left', label: '左侧', text: "chrome.settingsPrivate.setPref('side_panel.is_right_aligned', false)" },
-  { side: 'right', label: '右侧', text: "chrome.settingsPrivate.setPref('side_panel.is_right_aligned', true)" },
+  { side: 'left', get label() { return tr("左侧"); }, text: "chrome.settingsPrivate.setPref('side_panel.is_right_aligned', false)" },
+  { side: 'right', get label() { return tr("右侧"); }, text: "chrome.settingsPrivate.setPref('side_panel.is_right_aligned', true)" },
 ] as const;
 type Side = typeof commands[number]['side'];
 type CopyTarget = 'link' | Side;
@@ -94,83 +94,74 @@ export function SidePanelSettings({ compact = false, showQuestTip = false }: { c
   const actions = <span className="opt-appearance-actions">
     <button type="button" className={compact ? 'quest-link' : 'btn-secondary opt-copy-settings'}
       title={appearanceUrl} onClick={() => copy('link', appearanceUrl)} aria-live="polite">
-      {copied === 'link' ? <><Check size={14} aria-hidden="true" />已复制</> :
-        <><Copy size={14} aria-hidden="true" />复制链接</>}
+      {copied === 'link' ? <><Check size={14} aria-hidden="true" />{tr("已复制")}</> :
+        <><Copy size={14} aria-hidden="true" />{tr("复制链接")}</>}
     </button>
     <button type="button" className={compact ? 'quest-link' : 'btn-secondary opt-open-browser-settings'}
       title={appearanceUrl} onClick={() => openSettings()}>
       <ExternalLink size={13} aria-hidden="true" />
-      {ego ? '打开 EGO Lite 外观设置' : '打开外观设置'}
+      {ego ? tr("打开 EGO Lite 外观设置") : tr("打开外观设置")}
     </button>
   </span>;
   const address = <code className="opt-settings-address-inline">{appearanceUrl}</code>;
   const error = (failed === 'link' || status?.kind === 'openFailed') && <span role="alert" className="opt-appearance-error">
-    {failed === 'link' ? '复制失败，请手动选中链接复制。' :
-      status?.kind === 'openFailed' && status.copiedSide ? '命令已复制，但未能打开外观设置。请手动输入上方地址，或重试打开。' :
-        '未能打开，请复制链接并粘贴到地址栏。'}
+    {failed === 'link' ? tr("复制失败，请手动选中链接复制。") :
+      status?.kind === 'openFailed' && status.copiedSide ? tr("命令已复制，但未能打开外观设置。请手动输入上方地址，或重试打开。") :
+        tr("未能打开，请复制链接并粘贴到地址栏。")}
     {compact && address}
   </span>;
 
   if (compact) return <>
     {actions}{error}
-    {showQuestTip && <span className="quest-tip">
-      {ego ? '如需调整位置，请查看 TwigDesk「设置 → 外观与侧边栏」中的 EGO Lite 专用教程。' : chromePositionHint}
-      回到这里点「确认位置」。
-    </span>}
+    {showQuestTip && <span className="quest-tip">{ego ? tr("如需调整位置，请查看 TwigDesk「设置 → 外观与侧边栏」中的 EGO Lite 专用教程。") : chromePositionHint()} {tr("回到这里点「确认位置」。")}</span>}
   </>;
 
   return <div className="opt-row opt-side-panel-position">
     <SettingRowLead
       icon={<PanelLeft size={17} />}
-      title="侧边栏放在哪一边"
-      description={ego ? '如果找不到「侧边栏位置」，可以按下方教程调整。' : chromePositionHint}
+      title={tr("侧边栏放在哪一边")}
+      description={ego ? tr("如果找不到「侧边栏位置」，可以按下方教程调整。") : chromePositionHint()}
       extra={<>{address}{error}</>}
     />
     {actions}
     <details className="opt-info-disclosure opt-ego-guide" open={ego}>
       <summary>
         <ChevronDown className="opt-info-chevron" size={14} aria-hidden="true" />
-        EGO Lite 专用教程 · 切换侧边栏位置
-      </summary>
+        {tr("EGO Lite 专用教程 · 切换侧边栏位置")} </summary>
       <div className="opt-info-body">
         <div className="opt-ego-switch">
-          {side && <span>当前在{side === 'left' ? '左' : '右'}侧</span>}
+          {side && <span>{tr("当前在{0}侧", side === 'left' ? tr("左") : tr("右"))}</span>}
           {commands.filter(cmd => cmd.side !== side).map(cmd =>
             <button className="btn-primary" type="button" key={cmd.side} data-target={cmd.side}
               onClick={() => copy(cmd.side, cmd.text, true)}>
-              <Copy size={14} aria-hidden="true" />复制{cmd.label}命令并打开设置
-            </button>
+              <Copy size={14} aria-hidden="true" />{tr("复制")}{cmd.label}{tr("命令并打开设置")} </button>
           )}
         </div>
         <div>
           <p className="opt-ego-shortcut">
-            在外观设置页打开控制台
-            <span className="opt-ego-keys">
+            {tr("在外观设置页打开控制台")} <span className="opt-ego-keys">
               <kbd><span aria-hidden="true">⌘</span> Command</kbd> +
               <kbd><span aria-hidden="true">⌥</span> Option</kbd> +
               <kbd>J</kbd>
             </span>
           </p>
-          <p>在控制台粘贴命令并按回车，即可切换侧边栏位置。</p>
+          <p>{tr("在控制台粘贴命令并按回车，即可切换侧边栏位置。")}</p>
         </div>
         <details className="opt-ego-manual" open={showCommands} onToggle={event => setShowCommands(event.currentTarget.open)}>
           <summary>
             <ChevronDown className="opt-info-chevron" size={14} aria-hidden="true" />
-            查看或单独复制左右命令
-          </summary>
+            {tr("查看或单独复制左右命令")} </summary>
           {commands.map(({ side, label, text }) => (
             <div key={side} className="opt-ego-command" data-side={side}>
               <code>{text}</code>
               <button className="btn-secondary" type="button" aria-live="polite" onClick={() => copy(side, text)}>
-                {copied === side ? <><Check size={14} aria-hidden="true" />已复制{label}命令</> :
-                  <><Copy size={14} aria-hidden="true" />复制{label}命令</>}
+                {copied === side ? <><Check size={14} aria-hidden="true" />{tr("已复制")}{label}{tr("命令")}</> :
+                  <><Copy size={14} aria-hidden="true" />{tr("复制")}{label}{tr("命令")}</>}
               </button>
-              {failed === side && <span role="alert" className="opt-appearance-error">
-                复制失败，请手动选中{label}命令复制。
-              </span>}
+              {failed === side && <span role="alert" className="opt-appearance-error">{tr("复制失败，请手动选中{0}命令复制。", label)}</span>}
             </div>
           ))}
-          <p>也可从菜单栏选择「显示 → 开发者 → JavaScript 控制台」。仅在 EGO Lite 外观设置页运行，重启后保留。</p>
+          <p>{tr("也可从菜单栏选择「显示 → 开发者 → JavaScript 控制台」。仅在 EGO Lite 外观设置页运行，重启后保留。")}</p>
         </details>
       </div>
     </details>

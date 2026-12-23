@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import { trackUiEvent } from '../../shared/analytics';
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckSquare, ExternalLink, History, Loader2, Sparkles } from 'lucide-react';
@@ -92,30 +93,30 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
           candidateCount: res.candidateCount ?? 0,
         });
       } else {
-        setResult({ status: 'error', message: res?.error || 'AI 语义找回失败，请重试' });
+        setResult({ status: 'error', message: res?.error || tr("AI 语义找回失败，请重试") });
       }
     } catch {
       if (id === reqId.current) {
-        setResult({ status: 'error', message: '连接后台失败，请重试' });
+        setResult({ status: 'error', message: tr("连接后台失败，请重试") });
       }
     }
   };
 
   return (
-    <section className={`ai-recall-card ${hasLocalResults ? 'is-compact' : ''}`} aria-label="AI 语义找回">
+    <section className={`ai-recall-card ${hasLocalResults ? 'is-compact' : ''}`} aria-label={tr("AI 语义找回")}>
       <div className="ai-recall-header">
         <div className="ai-recall-title">
           <Sparkles size={13} aria-hidden="true" />
-          <span>模糊记忆找回</span>
+          <span>{tr("模糊记忆找回")}</span>
         </div>
-        <label className="ai-recall-snap-toggle" title="同时在最近历史快照中找回已关闭的网页">
+        <label className="ai-recall-snap-toggle" title={tr("同时在最近历史快照中找回已关闭的网页")}>
           <input
             type="checkbox"
             checked={includeSnapshots}
             disabled={result.status === 'loading'}
             onChange={(e) => setIncludeSnapshots(e.target.checked)}
           />
-          <span>含历史快照</span>
+          <span>{tr("含历史快照")}</span>
         </label>
         <button
           type="button"
@@ -126,12 +127,12 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
           {result.status === 'loading' ? (
             <>
               <Loader2 size={12} className="spin" aria-hidden="true" />
-              <span>检索中…</span>
+              <span>{tr("检索中…")}</span>
             </>
           ) : (
             <>
               <Sparkles size={12} aria-hidden="true" />
-              <span>{result.status === 'done' ? '重新找回' : 'AI 语义找回'}</span>
+              <span>{result.status === 'done' ? tr("重新找回") : tr("AI 语义找回")}</span>
             </>
           )}
         </button>
@@ -139,32 +140,27 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
 
       {result.status === 'needsKey' && (
         <div className="ai-recall-notice">
-          <span>尚未配置 AI 服务（支持 DeepSeek、OpenAI 兼容接口或本地 Ollama）。</span>
+          <span>{tr("尚未配置 AI 服务（支持 DeepSeek、OpenAI 兼容接口或本地 Ollama）。")}</span>
           <button type="button" className="ai-recall-link" onClick={() => {
             trackUiEvent('ai_setup', { feature: 'semanticSearch', action: 'configure' });
             onOpenAiSettings();
           }}>
-            去配置
-          </button>
+            {tr("去配置")} </button>
         </div>
       )}
 
       {result.status === 'needsConsent' && (
         <div className="ai-recall-consent">
-          <p>
-            仅在你点击时，将脱敏后的标签标题、精简网址、待办{includeSnapshots ? '及近期快照标题' : ''}发送给已配置的 AI 服务以匹配记忆。排除名单中的网站不会发送。
-          </p>
+          <p>{tr("仅在你点击时，将脱敏后的标签标题、精简网址、待办{0}发送给已配置的 AI 服务以匹配记忆。排除名单中的网站不会发送。", includeSnapshots ? tr("及近期快照标题") : '')}</p>
           <div className="ai-recall-consent-actions">
             <button type="button" className="ai-recall-link" onClick={onOpenAiSettings}>
-              查看 AI 设置
-            </button>
+              {tr("查看 AI 设置")} </button>
             <button
               type="button"
               className="ai-recall-trigger"
               onClick={() => void runSearch(result.mode)}
             >
-              同意并找回
-            </button>
+              {tr("同意并找回")} </button>
           </div>
         </div>
       )}
@@ -178,7 +174,7 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
       {result.status === 'done' && (
         result.matches.length === 0 ? (
           <div className="ai-recall-notice">
-            <span>在 {result.candidateCount} 条记录中未找到与「{trimmed}」明显匹配的记忆，可换个说法再试。</span>
+            <span>{tr("在 {0} 条记录中未找到与「{1}」明显匹配的记忆，可换个说法再试。", result.candidateCount, trimmed)}</span>
           </div>
         ) : (
           <ul className="ai-recall-list">
@@ -216,10 +212,10 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
                       <span className="ai-recall-meta">
                         <span className="ai-recall-badge">
                           {isTodo
-                            ? `待办 · ${item.workspaceName || '工作区'}`
+                            ? tr("待办 · {0}", item.workspaceName || tr("工作区"))
                             : isSnap
-                              ? `快照 · ${item.snapshotLabel || formatShortTime(item.snapshotTime)}`
-                              : item.workspaceName || '未分组'}
+                              ? tr("快照 · {0}", item.snapshotLabel || formatShortTime(item.snapshotTime))
+                              : item.workspaceName || tr("未分组")}
                         </span>
                         {item.url && <span className="ai-recall-domain">{getDomainLabel(item.url)}</span>}
                       </span>

@@ -2570,3 +2570,62 @@ test('an external link waking the worker still reuses a duplicate in the source 
   assert.ok(!env.h.state.tabs[4]);
   assert.ok(!env.browser.tabs.some(tab => tab.id === 4));
 });
+
+for (const timing of ['created', 'update-first', 'delayed-url', 'wake', 'ambiguous']) {
+  test(`manual recovery in another window cannot claim a foreground link under an active child (${timing})`, async () => {
+    const saved = fixture();
+    const url = 'https://chrome.google.com/webstore/devconsole/example/edit/status';
+    saved.ungroupedRecoveryTabs = (timing === 'ambiguous' ? [98, 99] : [99]).map(windowId => ({
+      ...saved.tabs[2], tabId: -windowId, windowId, workspaceId: null, url, restoreOnStartup: false,
+    }));
+    const tabs = [1, 3, 2].map((id, index) => ({ ...live(id, saved.tabs[id].url, index, 7, 1), active: id === 3 }));
+    const env = setup({ saved, tabs, session: { tabspace_layout_session: true, tabspace_recent_tabs_v2: { mru: { 1: [3, 1] } } },
+      windows: [{ id: 1, type: 'normal' }], groups: [{ ...group, id: 7, windowId: 1 }] });
+    if (timing !== 'wake') await env.h.initialize();
+    const link = { ...live(4, '', 3, -1, 1), active: true, pendingUrl: timing === 'delayed-url' ? '' : url };
+    tabs[1].active = false;
+    tabs.push(link);
+    const load = async () => {
+      Object.assign(link, { url, pendingUrl: undefined });
+      await env.listeners.tabUpdated(4, { url }, copy(link));
+    };
+    if (timing === 'update-first') await load();
+    await env.listeners.tabCreated(copy(link));
+    if (timing !== 'update-first') await load();
+    await env.flush();
+    for (const state of [env.h.state, env.storage.tabspace_state_v1]) {
+      assert.equal(state.tabs[4].parentTabId, 3);
+      assert.equal(state.tabs[4].workspaceId, 'ws');
+      assert.equal(state.tabs[3].parentTabId, 1);
+      assert.equal(state.tabs[4].manualTag, null);
+      assert.equal(state.ungroupedRecoveryTabs.length, timing === 'ambiguous' ? 2 : 1);
+      assert.ok(state.ungroupedRecoveryTabs.every(t => t.url === url && t.windowId !== 1 && t.restoreOnStartup === false));
+    }
+    assert.equal(link.groupId, 7);
+    assert.equal(env.createdTabs.length, 0);
+  });
+}
+
+for (const kind of ['automatic', 'reopened-window', 'background']) {
+  test(`matching ungrouped pages still recover saved metadata (${kind})`, async () => {
+    const saved = fixture();
+    const url = 'https://example.test/restore';
+    saved.ungroupedRecoveryTabs = [{ ...saved.tabs[2], tabId: -1, windowId: 99,
+      workspaceId: null, url, restoreOnStartup: kind === 'automatic' }];
+    const tabs = [1, 3, 2].map((id, index) => live(id, saved.tabs[id].url, index, 7, 1));
+    const env = setup({ saved, tabs, session: { tabspace_layout_session: true },
+      windows: [{ id: 1, type: 'normal' }], groups: [{ ...group, id: 7, windowId: 1 }] });
+    await env.h.initialize();
+    const windowId = kind === 'reopened-window' ? 2 : 1;
+    if (windowId === 2) {
+      env.browser.windows.push({ id: 2, type: 'normal' });
+      await env.listeners.windowCreated(env.browser.windows[1]);
+    }
+    const link = { ...live(4, url, 3, -1, windowId), active: kind !== 'background' };
+    tabs.push(link);
+    await env.listeners.tabCreated(copy(link));
+    assert.equal(env.h.state.tabs[4].manualTag.label, 'tag2');
+    assert.equal(env.h.state.ungroupedRecoveryTabs, undefined);
+    assert.equal(env.createdTabs.length, 0);
+  });
+}

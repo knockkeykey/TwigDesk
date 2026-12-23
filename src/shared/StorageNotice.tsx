@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import React, { useEffect, useState } from 'react';
 import { fetchAppState, sendMessage, subscribeEvents } from './runtime';
 import type { AppState } from './types';
@@ -28,9 +29,9 @@ export const StorageNotice: React.FC = () => {
     setBusy(true); setError('');
     try {
       const result = await sendMessage<{ ok: boolean; error?: string }>({ type });
-      if (!result.ok) setError(result.error || '操作未完成，请重试');
+      if (!result.ok) setError(result.error || tr("操作未完成，请重试"));
       setState(await fetchAppState());
-    } catch (err) { setError(err instanceof Error ? err.message : '操作未完成，请重试'); }
+    } catch (err) { setError(err instanceof Error ? err.message : tr("操作未完成，请重试")); }
     finally { setBusy(false); }
   };
   const failure = state?.persistenceError;
@@ -38,12 +39,12 @@ export const StorageNotice: React.FC = () => {
   return <div className="storage-notice" style={{ margin: '8px 12px', padding: 12, border: '1px solid var(--border-color, #8886)', borderRadius: 10, fontSize: 12 }}>
     {failure && <div role="alert" style={{ marginBottom: state?.snapshotError ? 8 : 0 }}>
       <span>{failure} </span>
-      <button className="btn-secondary" disabled={busy} onClick={() => void perform('RETRY_SAVE')}>重试保存</button>
+      <button className="btn-secondary" disabled={busy} onClick={() => void perform('RETRY_SAVE')}>{tr("重试保存")}</button>
     </div>}
     {state?.snapshotError && <div role="alert">
       <span>{state.snapshotError} </span>
-      <button className="btn-secondary" disabled={busy} onClick={() => void perform('CREATE_SNAPSHOT')}>重试快照</button>{' '}
-      <a href="options.html#backup" target="_blank" rel="noreferrer">导出完整备份</a>
+      <button className="btn-secondary" disabled={busy} onClick={() => void perform('CREATE_SNAPSHOT')}>{tr("重试快照")}</button>{' '}
+      <a href="options.html#backup" target="_blank" rel="noreferrer">{tr("导出完整备份")}</a>
     </div>}
     {error && error !== failure && <div role="alert">{error}</div>}
   </div>;

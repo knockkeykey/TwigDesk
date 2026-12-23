@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Globe } from 'lucide-react';
 import { TabFavicon } from '../../shared/TabFavicon';
@@ -137,7 +138,7 @@ export function TabDetails({
             <strong className="tab-details-title" dir="auto">{heading}</strong>
             {display && (
               <span className={`tab-details-badge${custom ? ' is-custom' : ''}`}>
-                {custom ? '自定义' : 'AI'}
+                {custom ? tr("自定义") : 'AI'}
               </span>
             )}
           </div>
@@ -151,8 +152,8 @@ export function TabDetails({
         <button
           type="button"
           className={`tab-details-url-bar${copied ? ' is-copied' : ''}`}
-          title={copied ? '已复制链接' : '点击复制完整链接'}
-          aria-label={copied ? '已复制链接' : '复制链接'}
+          title={copied ? tr("已复制链接") : tr("点击复制完整链接")}
+          aria-label={copied ? tr("已复制链接") : tr("复制链接")}
           onClick={handleCopyUrl}
         >
           <span className="tab-details-url-text" dir="auto">

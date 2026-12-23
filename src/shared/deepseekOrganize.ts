@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { AiOrganizeSection, AiUsageFeature, TabNode } from './types';
 import { getEffectiveTag } from './tagEngine';
 import { getDomainLabel, isTrackableUrl } from './url';
@@ -89,7 +90,7 @@ export function buildSanitizedAiPayload(
     const heading = 'node' in entry ? sanitizePageHeading(entry.heading) : undefined;
 
     const tag = getEffectiveTag(node)?.label?.trim();
-    const title = (node.title || '').trim().slice(0, 120) || '未命名标签';
+    const title = (node.title || '').trim().slice(0, 120) || tr('未命名标签');
     const item: SanitizedAiTabInput = {
       tabId: node.tabId,
       title,
@@ -146,7 +147,7 @@ export function reconcileAiSections(
   };
 
   if (!parsed || !Array.isArray(parsed.sections)) {
-    throw new Error('AI 返回格式缺少 sections 数组');
+    throw new Error(tr('AI 返回格式缺少 sections 数组'));
   }
 
   const expectedSet = new Set(expectedTabIds);
@@ -156,7 +157,7 @@ export function reconcileAiSections(
   for (const sec of parsed.sections) {
     const title = typeof sec.title === 'string' && sec.title.trim()
       ? sec.title.trim().slice(0, 24)
-      : '未命名分组';
+      : tr('未命名分组');
     const ids: number[] = [];
     if (Array.isArray(sec.tabIds)) {
       for (const raw of sec.tabIds) {
@@ -174,7 +175,7 @@ export function reconcileAiSections(
 
   const missing = expectedTabIds.filter((id) => !seen.has(id));
   if (missing.length > 0) {
-    result.push({ title: '其他', tabIds: missing });
+    result.push({ title: tr('其他'), tabIds: missing });
   }
 
   return result;

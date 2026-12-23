@@ -1,3 +1,4 @@
+import { tr } from '../shared/i18n';
 import { evaluateTagRules, getCandidateDomRules, ruleNeedsDomCheck } from '../shared/tagEngine';
 import type { TabNode, TagRule } from '../shared/types';
 import { sameConditions } from './tagSuggestions';
@@ -39,16 +40,16 @@ export function previewRule(rules: TagRule[], draft: TagRule, tabs: TabNode[], e
       dom.add(tab.autoTag.ruleId);
     const priorHit = evaluateTagRules(url, title, preceding, dom);
     const reason = !draft.enabled
-      ? '未启用'
+      ? tr("未启用")
       : tab.manualTag
-        ? '手动标签'
+        ? tr("手动标签")
         : priorHit
-          ? '优先匹配「' + priorHit.label + '」'
+          ? tr("优先匹配「") + priorHit.label + '」'
           : (ruleNeedsDomCheck(test) && !dom.has(test.id)) ||
               getCandidateDomRules(url, title, preceding).some(
                 (r) => !dom.has(r.id) && tab.autoTag?.ruleId !== draft.id,
               )
-            ? '待核对页面内容'
+            ? tr("待核对页面内容")
             : '';
     return { tab, reason };
   });

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 26">
+  <path fill="#fff" d="M0 0h39v26H0z"/>
+  <path stroke="#bf2038" stroke-width="2" d="M0 1h39M0 5h39M0 9h39M0 13h39M0 17h39M0 21h39M0 25h39"/>
+  <path fill="#263e89" d="M0 0h17v14H0z"/>
+  <pattern id="stars" width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+    <circle cx="1.5" cy="1.4" r=".68" fill="white"/>
+    <circle cx="2.8" cy="2.8" r=".68" fill="white"/>
+    <circle r=".68" fill="white"/>
+  </pattern>
+  <path fill="url(#stars)" d="M.8.7h15.4v12.6H.8z"/>
+</svg>

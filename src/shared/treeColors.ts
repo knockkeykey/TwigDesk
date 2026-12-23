@@ -1,13 +1,14 @@
+import { tr } from './i18n';
 import type { AppState, TabNode } from './types';
 import { buildWorkspaceRootRows } from './tree';
 
 export const TREE_COLORS = [
-  { id: 'green', label: '薄荷绿', accent: '#83C5A1', tint: '#F4FAF7' },
-  { id: 'purple', label: '薰衣草紫', accent: '#B5A0DF', tint: '#F8F6FC' },
-  { id: 'orange', label: '杏橙', accent: '#E9B47C', tint: '#FEF8F2' },
-  { id: 'blue', label: '天空蓝', accent: '#8AB4ED', tint: '#F4F8FE' },
-  { id: 'pink', label: '樱花粉', accent: '#E5A1B7', tint: '#FDF5F8' },
-  { id: 'yellow', label: '奶油黄', accent: '#DDC77E', tint: '#FDFBF2' },
+  { id: 'green', get label() { return tr("薄荷绿"); }, accent: '#83C5A1', tint: '#F4FAF7' },
+  { id: 'purple', get label() { return tr("薰衣草紫"); }, accent: '#B5A0DF', tint: '#F8F6FC' },
+  { id: 'orange', get label() { return tr("杏橙"); }, accent: '#E9B47C', tint: '#FEF8F2' },
+  { id: 'blue', get label() { return tr("天空蓝"); }, accent: '#8AB4ED', tint: '#F4F8FE' },
+  { id: 'pink', get label() { return tr("樱花粉"); }, accent: '#E5A1B7', tint: '#FDF5F8' },
+  { id: 'yellow', get label() { return tr("奶油黄"); }, accent: '#DDC77E', tint: '#FDFBF2' },
 ] as const;
 
 export type TreeColor = typeof TREE_COLORS[number]['id'];

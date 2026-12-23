@@ -9,8 +9,13 @@ import { launchExtension, until } from './helpers/chromeExtension.mjs';
 
 // Default run stays offline. --live creates and closes a synthetic private Issue.
 const live = process.argv.includes('--live');
+const failover = process.argv.includes('--failover');
+const networkArgs = process.argv.includes('--direct') ? ['--no-proxy-server'] : [];
+// Simulate loss of Netlify's success receipt, optionally taking Pages offline as well.
+const skipPages = process.argv.includes('--pages-down');
+if (skipPages && !failover) throw new Error('--pages-down requires --failover');
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-feedback-'));
-const browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile);
+const browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, networkArgs);
 try {
   const panel = await browser.page('sidepanel.html');
   await until(() => panel.run(() => !!document.querySelector('.sp-feedback')), 'feedback shortcut');
@@ -236,11 +241,25 @@ try {
   await wait('.fb-card [role=alert]');
   assert.equal(await page.run(()=>window.submittedLogs),logs);
   assert.ok(await page.run(() => !!document.querySelector('.fb-images img') && document.querySelector('textarea.fb-input').value.includes('联调')));
-  await page.run(live => {
-    window.fetch = live ? window.realFetch : async () => Response.json({number: 33, status:'已收到'});
-  }, live);
+  await page.run(({live, failover, skipPages}) => {
+    const send = live ? window.realFetch : async () => Response.json({number: 33, status:'已收到'});
+    window.routeLog = [];
+    window.fetch = async (url, init) => {
+      const primary = url.startsWith('https://twigdesk-feedback.netlify.app/');
+      const submit = url.endsWith('/submit');
+      window.routeLog.push(url);
+      if (skipPages && url.startsWith('https://twigdesk-feedback.pages.dev/')) throw new TypeError('simulate Pages outage');
+      if (failover && primary && !submit) throw new TypeError('simulate gateway outage');
+      const response = await send(url, init);
+      if (failover && primary && submit && response.ok) {
+        window.lostNumber = (await response.json()).number;
+        throw new TypeError('simulate lost receipt after creation');
+      }
+      return response;
+    };
+  }, {live, failover, skipPages});
   await click('.fb-submit .btn-primary');
-  await wait('.fb-success, .fb-card [role=alert]',35000);
+  await wait('.fb-success, .fb-card [role=alert]',50000);
   const message = await page.run(() => document.querySelector('.fb-success h2, .fb-card [role=alert]').textContent);
   console.log(message);
   assert.match(message, /已收到/);
@@ -248,8 +267,20 @@ try {
   await click('.fb-success .btn-primary');
   await wait('.fb-record');
   const checkStatus = status => until(() => page.run(value => document.querySelector('.fb-badge')?.textContent === value &&
-    !document.querySelector('.fb-card .btn-secondary').disabled, status),status,20000);
+    !document.querySelector('.fb-card .btn-secondary').disabled, status),status,35000);
   await checkStatus('已收到');
+  if (failover) {
+    const log = await page.run(() => ({ calls: window.routeLog, number: window.lostNumber }));
+    assert.equal(log.number, Number(number));
+    assert.deepEqual(log.calls, ['submit','status'].flatMap(path => [
+      'https://twigdesk-feedback.netlify.app/' + path,
+      'https://twigdesk-feedback.pages.dev/' + path,
+      ...(skipPages ? ['https://tabspace-feedback.knockkeykey.workers.dev/' + path] : []),
+    ]));
+    console.log('Verified same issue after lost receipt and status fallback', log.calls);
+  } else {
+    console.log('Feedback requests:', await page.run(() => window.routeLog));
+  }
   if (live) {
     const gh = (...args) => execFileSync('gh',['issue', ...args,'--repo','knockkeykey/tabspace-feedback'],{encoding:'utf8'});
     const issue = JSON.parse(gh('view',number,'--json','title,body,labels'));

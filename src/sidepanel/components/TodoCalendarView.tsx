@@ -1,3 +1,4 @@
+import { language, monthTitle, tr, weekdays } from '../../shared/i18n';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -28,8 +29,6 @@ interface TodoCalendarViewProps {
   formatDue: (ts: number, nowMs: number, completed: boolean, isCountdown?: boolean) => FormattedDue;
 }
 
-const WEEKDAYS_MON_FIRST = ['一', '二', '三', '四', '五', '六', '日'];
-const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 interface CalendarCell {
   date: Date;
@@ -77,20 +76,20 @@ function buildMonthGridMonFirst(year: number, month: number): CalendarCell[] {
 }
 
 function formatAgendaHeading(date: Date, today: Date): string {
-  const base = `${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAY_NAMES[date.getDay()]}`;
-  if (isSameDay(date, today)) return `${base} · 今天`;
+  const base = date.toLocaleDateString(language, {
+    weekday: 'short', month: 'short', day: 'numeric',
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+  });
+  if (isSameDay(date, today)) return tr("{0} · 今天", base);
 
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
-  if (isSameDay(date, tomorrow)) return `${base} · 明天`;
+  if (isSameDay(date, tomorrow)) return tr("{0} · 明天", base);
 
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  if (isSameDay(date, yesterday)) return `${base} · 昨天`;
+  if (isSameDay(date, yesterday)) return tr("{0} · 昨天", base);
 
-  if (date.getFullYear() !== today.getFullYear()) {
-    return `${date.getFullYear()}年${base}`;
-  }
   return base;
 }
 
@@ -247,21 +246,18 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
       {/* Compact Apple Calendar Card */}
       <div className="todo-cal-card">
         <div className="todo-cal-header">
-          <span className="todo-cal-month">
-            {viewYear}年{viewMonth + 1}月
-          </span>
+          <span className="todo-cal-month">{monthTitle(viewYear, viewMonth)}</span>
           <div className="todo-cal-nav">
             <button
               type="button"
               className={`todo-cal-today-btn ${isViewingToday ? 'is-current' : ''}`}
               onClick={() => jumpToDate(today)}
             >
-              今天
-            </button>
+              {tr("今天")} </button>
             <button
               type="button"
               className="todo-cal-nav-btn"
-              title="上个月"
+              title={tr("上个月")}
               onClick={() => shiftMonth(-1)}
             >
               <ChevronLeft size={14} />
@@ -269,7 +265,7 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
             <button
               type="button"
               className="todo-cal-nav-btn"
-              title="下个月"
+              title={tr("下个月")}
               onClick={() => shiftMonth(1)}
             >
               <ChevronRight size={14} />
@@ -278,7 +274,7 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
         </div>
 
         <div className="todo-cal-weekdays">
-          {WEEKDAYS_MON_FIRST.map((w, idx) => (
+          {weekdays(true).map((w, idx) => (
             <div
               key={w}
               className={`todo-cal-weekday ${idx >= 5 ? 'weekend' : ''}`}
@@ -330,7 +326,7 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
           >
             <span className="todo-cal-overdue-left">
               <AlertCircle size={12} />
-              <span>跨日已逾期 {pastOverdueTodos.length} 项</span>
+              <span>{tr("跨日已逾期 {0} 项", pastOverdueTodos.length)}</span>
             </span>
             <span className="disclosure-chevron" data-open={String(overdueExpanded)}>
               <ChevronRight size={13} />
@@ -351,12 +347,12 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
             {formatAgendaHeading(selectedDate, today)}
           </span>
           <span className="todo-cal-agenda-count">
-            {selectedDayTodos.length > 0 ? `${selectedDayTodos.length} 项` : '无安排'}
+            {selectedDayTodos.length > 0 ? tr("{0} 项", selectedDayTodos.length) : tr("无安排")}
           </span>
         </div>
 
         {selectedDayTodos.length === 0 ? (
-          <div className="todo-cal-agenda-empty">当日暂无待办</div>
+          <div className="todo-cal-agenda-empty">{tr("当日暂无待办")}</div>
         ) : (
           <div className="todo-cal-agenda-list" ref={agendaListRef}>
             {selectedDayTodos.map((todo) => renderTodoRow(todo))}
@@ -374,7 +370,7 @@ export const TodoCalendarView: React.FC<TodoCalendarViewProps> = ({
           >
             <span className="todo-cal-unscheduled-left">
               <Inbox size={12} />
-              <span>未排期</span>
+              <span>{tr("未排期")}</span>
               <span className="todo-cal-unscheduled-badge">{unscheduledTodos.length}</span>
             </span>
             <span className="disclosure-chevron" data-open={String(unscheduledExpanded)}>

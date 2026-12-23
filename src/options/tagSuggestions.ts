@@ -1,3 +1,4 @@
+import { localizedPrompt, tr } from '../shared/i18n';
 import { allowedPage } from '../shared/aiPlan';
 import { resolveAiConfig } from '../shared/aiClient';
 import { recordAiUsage } from '../shared/aiUsage';
@@ -98,25 +99,25 @@ function compile(hosts: string[], parts: Part[], descendants: boolean, prefix = 
 }
 
 export function validatePattern(pattern: string, examples?: Examples) {
-  if (!pattern.trim()) return '请填写匹配表达式';
+  if (!pattern.trim()) return tr("请填写匹配表达式");
   if (
     pattern.length > 2048 ||
     /\\[1-9]|\((?:[^()]|\([^()]*\))*[+*|{][^()]*\)[*+{]|(?:\.\*|\.\+){2}|\{\d{5}/.test(pattern)
   )
-    return '表达式过于复杂，请简化重复匹配';
+    return tr("表达式过于复杂，请简化重复匹配");
   try {
     const re = new RegExp(pattern, 'i');
-    if (re.test('')) return '表达式会匹配空网址，请缩小范围';
-    if (examples?.include.some((u) => !re.test(u.href))) return '没有覆盖所有示例网址';
+    if (re.test('')) return tr("表达式会匹配空网址，请缩小范围");
+    if (examples?.include.some((u) => !re.test(u.href))) return tr("没有覆盖所有示例网址");
     if (
       examples?.include.some(
         (u) => re.test('https://invalid.test/?next=' + u.href) && u.hostname !== 'invalid.test',
       )
     )
-      return '网址出现在其他网站的参数中也会命中，请限定域名';
-    if (examples?.exclude.some((u) => re.test(u.href))) return '仍然匹配了排除网址';
+      return tr("网址出现在其他网站的参数中也会命中，请限定域名");
+    if (examples?.exclude.some((u) => re.test(u.href))) return tr("仍然匹配了排除网址");
   } catch {
-    return '表达式无效，请检查括号和转义字符';
+    return tr("表达式无效，请检查括号和转义字符");
   }
   return '';
 }
@@ -174,14 +175,14 @@ function candidates(examples: Examples, plans: unknown[], restricted = false) {
       return series;
     return p === parts[i] && masked[0][i] !== '{hidden}' ? parts[i] : null;
   }
-  let rejection = 'AI 给出的规则写法暂不支持';
+  let rejection = tr("AI 给出的规则写法暂不支持");
   function available(pattern: string) {
     return !result.some((r) => r.pattern === pattern) && !validatePattern(pattern, examples);
   }
   function offer(scope: Part[], children: boolean, aiName?: string) {
     const pattern = compile(hosts, scope, children, prefix);
     if (!available(pattern)) {
-      if (aiName) rejection = 'AI 建议的范围不符合示例或排除要求';
+      if (aiName) rejection = tr("AI 建议的范围不符合示例或排除要求");
       return;
     }
     result.push({
@@ -241,8 +242,8 @@ function candidates(examples: Examples, plans: unknown[], restricted = false) {
   if (include.length === 1 && !first.search && !first.hash && !redact(first).includes('{hidden}')) {
     const pattern = '^' + escape(first.href) + '$';
     if (available(pattern)) result.push({
-      pattern, name, description: '只给这个完整网址打标签',
-      detail: '链接里多了分享信息，或跳到了页面中的某一段，就不算。', local: true, exact: true,
+      pattern, name, description: tr("只给这个完整网址打标签"),
+      detail: tr("链接里多了分享信息，或跳到了页面中的某一段，就不算。"), local: true, exact: true,
     });
   }
   return { suggestions: result, reason: '' };
@@ -256,13 +257,13 @@ parts 仅包含路径片段，不含协议、主机、参数。固定片段原�
 export async function suggest(settings: Settings, examples: Examples, note: string, signal: AbortSignal) {
   const fallback = (reason: string) => ({
     suggestions: candidates(examples, []).suggestions,
-    reason: note.trim() ? reason + '。本地建议只参考网址，请核对是否符合补充要求。' : reason,
+    reason: note.trim() ? reason + tr("。本地建议只参考网址，请核对是否符合补充要求。") : reason,
   });
   const ai = resolveAiConfig(settings);
-  if (!ai.ready) return fallback('未配置 AI，以下建议由浏览器根据网址生成');
+  if (!ai.ready) return fallback(tr("未配置 AI，以下建议由浏览器根据网址生成"));
   if (![...examples.include, ...examples.exclude].every((u) => allowedPage(u.href, settings)))
-    return fallback('包含已排除的网站，仅在本地处理');
-  let reason = '网络连接失败';
+    return fallback(tr("包含已排除的网站，仅在本地处理"));
+  let reason = tr("网络连接失败");
   let phase: '模型请求' | '解析响应' | '校验' = '模型请求';
   const timeout = AbortSignal.timeout(20000);
   try {
@@ -274,7 +275,7 @@ export async function suggest(settings: Settings, examples: Examples, note: stri
       max_tokens: 1200,
       response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: system },
+        { role: 'system', content: localizedPrompt(system) },
         {
           role: 'user',
           content: JSON.stringify({
@@ -303,31 +304,31 @@ export async function suggest(settings: Settings, examples: Examples, note: stri
       throw Error();
     }
     phase = '解析响应';
-    reason = '无法读取 AI 返回的规则格式';
+    reason = tr("无法读取 AI 返回的规则格式");
     const json = await response.json();
     const tokens = Number.isSafeInteger(json?.usage?.total_tokens) && json.usage.total_tokens >= 0 ? json.usage.total_tokens : 0;
     void recordAiUsage('tagRules', tokens, 1).catch(() => {});
     const choice = json?.choices?.[0];
     if (choice?.finish_reason === 'length' || choice?.finish_reason === 'content_filter') {
-      reason = choice.finish_reason === 'length' ? 'AI 回复被截断' : 'AI 回复被过滤';
+      reason = choice.finish_reason === 'length' ? tr("AI 回复被截断") : tr("AI 回复被过滤");
       throw Error();
     }
     const plans = JSON.parse(choice?.message?.content)?.rules;
     if (!Array.isArray(plans)) throw Error();
     if (!plans.length) {
-      reason = 'AI 没有返回规则';
+      reason = tr("AI 没有返回规则");
       throw Error();
     }
     phase = '校验';
-    reason = '无法核对 AI 返回的规则';
+    reason = tr("无法核对 AI 返回的规则");
     const result = candidates(examples, plans, !!note.trim());
     if (!result.reason) return result;
     reason = result.reason;
     throw Error();
   } catch {
-    if (signal.aborted) throw new DOMException('已取消', 'AbortError');
-    if (timeout.aborted) reason = '请求超时';
+    if (signal.aborted) throw new DOMException(tr("已取消"), 'AbortError');
+    if (timeout.aborted) reason = tr("请求超时");
     logEvent('AI 生成标签规则', '', true, { source: '设置页', phase, reason });
-    return fallback(reason + '，已改用浏览器生成的建议');
+    return fallback(reason + tr("，已改用浏览器生成的建议"));
   }
 }

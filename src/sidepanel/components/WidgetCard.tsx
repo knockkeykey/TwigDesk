@@ -1,3 +1,4 @@
+import { tr } from '../../shared/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Trash2 } from 'lucide-react';
 import { usePresence } from '../../shared/motion';
@@ -116,7 +117,7 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
           ) : (
             <span
               className="ws-title"
-              title="双击重命名"
+              title={tr("双击重命名")}
               onDoubleClick={() => setRenaming(true)}
             >
               {widget.name}
@@ -129,7 +130,7 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
           {headerExtraActions}
           <button
             className="icon-btn icon-btn-sm"
-            title="更多操作"
+            title={tr("更多操作")}
             onClick={() => setMenuOpen((v) => !v)}
           >
             <MoreHorizontal size={14} />
@@ -139,7 +140,7 @@ export const WidgetCard: React.FC<WidgetCardProps> = ({
             <div className="popover-menu" data-presence={menuPresence.state}>
               <button className="popover-item is-danger" onClick={handleDelete}>
                 <Trash2 size={13} />
-                <span>移除小组件</span>
+                <span>{tr("移除小组件")}</span>
               </button>
             </div>
           )}
