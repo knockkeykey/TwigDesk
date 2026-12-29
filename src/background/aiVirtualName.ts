@@ -1,5 +1,5 @@
 import { tr } from '../shared/i18n';
-import { parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
+import { aiDisabledMessage, parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
 import { allowedPage, genericSection } from '../shared/aiPlan';
 import { buildSanitizedAiPayload } from '../shared/deepseekOrganize';
 import { isValidTagEmojiId } from '../shared/tagEmojis';
@@ -76,6 +76,7 @@ export async function generateVirtualTabName(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true; title: string; emoji?: string } | { ok: false; needsApiKey?: boolean; error: string }> {
   const ai = resolveAiConfig(state.settings);
+  if (!ai.enabled) return { ok: false, error: aiDisabledMessage() };
   if (!ai.ready) {
     return { ok: false, needsApiKey: true, error: tr("请先配置 AI 服务") };
   }

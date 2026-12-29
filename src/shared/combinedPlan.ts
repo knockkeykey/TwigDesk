@@ -8,6 +8,7 @@ export interface CombinedChoice extends AiSuggestion {
 }
 
 export interface CombinedPlan {
+  rebuild?: import('./rebuildTree').RebuildScope;
   planId: string;
   tabs: TabNode[];
   layout?: AiLayout;

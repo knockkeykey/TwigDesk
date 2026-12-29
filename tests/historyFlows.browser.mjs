@@ -26,7 +26,9 @@ async function setup(t) {
     }
   });
   fixture = await dailyPages();
-  browser = await launchExtension(executable, profile, ['--window-size=1280,900']);
+  browser = await launchExtension(executable, profile, [
+    '--window-size=1280,900', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+  ]);
   const launcher = await browser.page('options.html');
   const opened = await launcher.cdp('Runtime.evaluate', {
     expression: 'chrome.windows.getCurrent().then(w => chrome.sidePanel.open({windowId:w.id}))',
@@ -243,16 +245,25 @@ test('R03 未分组和工作区菜单提供三个操作和两个 AI 开关，查
     const menu = '#' + card(id) + ' .ws-organize-menu[data-presence="open"]';
     await until(() => run(sel => !!document.querySelector(sel), menu), 'organize menu');
     assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')]
-      .map(el => el.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
-    assert.equal(await run(sel => document.querySelectorAll(sel + ' [role="switch"]').length, menu), 2);
-    await click(menu + ' [aria-label="整理说明"]');
+      .map(el => el.querySelector('.ws-organize-label, span:last-child')?.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
+    assert.equal(await run(sel => document.querySelectorAll(sel + ' .ws-organize-more-btn').length, menu), 2);
+    // Combined button must span the full inner menu width just like the split rows above it.
+    assert.ok(await run(sel => {
+      const row = document.querySelector(sel + ' .ws-organize-row').getBoundingClientRect();
+      const combined = document.querySelector(sel + ' .combined-entry > .popover-item').getBoundingClientRect();
+      return Math.abs(row.width - combined.width) < 1;
+    }, menu), 'combined entry button fills full menu row width');
+    await click(menu + ' [aria-label="整理更多设置"]');
+    await until(() => run(sel => document.querySelectorAll(sel + ' [role="switch"]').length === 2, menu), 'organize subpanel switches');
     await click(trigger);
     await until(() => run(() => !document.querySelector('.ws-organize-menu')), 'close organize menu');
     await click(trigger);
     await click(menu + ' .combined-entry button');
-    await click('.ai-key-dialog .ai-key-local');
     await until(() => run(() => !!document.querySelector('.combined-dialog .combined-summary')), 'local combined preview');
-    assert.equal(await run(() => document.querySelector('.combined-dialog .ai-scope-switch').getAttribute('aria-checked')), 'false');
+    assert.ok(await run(() => !!document.querySelector('.combined-dialog .local-plan-hint button') &&
+      !document.querySelector('.ai-key-dialog, .ai-consent, .ai-target') &&
+      [...document.querySelectorAll('.combined-heading small')].every(el => el.textContent === '本地')));
+    assert.equal(await run(() => !!document.querySelector('.combined-dialog .ai-scope-switch')), false);
     await click('.combined-dialog .ws-dialog-btn-ghost');
     await until(() => run(() => !document.querySelector('dialog[open]')), 'cancel preview');
     const settings = (await command('GET_STATE')).state.settings;
@@ -267,6 +278,56 @@ test('R03 未分组和工作区菜单提供三个操作和两个 AI 开关，查
     assert.deepEqual(data.tabs[a].manualTag, marker);
     assert.deepEqual(ids(data.native), ids(before.native));
   });
+});
+
+test('R03b 未配置服务时直接本地整理和预览清扫，保留 AI 偏好且不跨工作区', async t => {
+  const { create, workspace, check, click, command, run, browser } = await setup(t);
+  const worker = await browser.attach(browser.worker.targetId);
+  await worker.run(() => {
+    globalThis.requests = 0;
+    globalThis.fetch = async () => { globalThis.requests++; return Response.error(); };
+  });
+  const original = await workspace('本地整理');
+  const prefs = (await command('GET_STATE')).state.settings;
+  assert.ok(!prefs.deepseekApiKey && prefs.organizeUseAi && prefs.cleanupUseAi);
+  await command('UPDATE_SETTINGS', { settings: { ...prefs, organizeMoveToWorkspaces: true } });
+  for (const id of [original, null]) {
+    const a = await create('one', id);
+    const b = await create('one', id);
+    const c = await create('two', id);
+    const before = await check('before local actions');
+    const trigger = '#' + card(id) + ' [title="整理与清扫标签页"]';
+    const menu = '#' + card(id) + ' .ws-organize-menu[data-presence="open"]';
+    await click(trigger);
+    await until(() => run(s => !!document.querySelector(s), menu), 'open local menu');
+    assert.equal(await run(() => !!document.querySelector('.ws-organize-badge')), false);
+    await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
+    await until(() => run(() => !!document.querySelector('.ws-cleanup-dialog[open] .local-plan-hint button') &&
+      !!document.querySelector('.cleanup-row.is-checked') && !document.querySelector('.ws-organize-menu')), 'local cleanup');
+    assert.deepEqual(ids((await check('preview only')).native), ids(before.native));
+    await click('.ws-cleanup-dialog .ws-dialog-btn-ghost');
+    await until(() => run(() => !document.querySelector('dialog[open]')), 'dismiss local cleanup');
+    await click(trigger);
+    await click(menu + ' .combined-entry button');
+    await until(() => run(() => !!document.querySelector('.combined-summary') &&
+      !document.querySelector('.ws-organize-menu')), 'combined preview');
+    assert.ok(await run(() => !document.querySelector('.ai-target') && !!document.querySelector('.combined-dialog .local-plan-hint')));
+    await click('.combined-dialog .ws-dialog-btn-ghost');
+    await click(trigger);
+    await click(menu + ' .ws-organize-row .popover-item');
+    await until(() => run(() => !!document.querySelector('.sp-toast button') &&
+      !document.querySelector('dialog[open], .ws-organize-menu')), 'local organize result');
+    await check('local only', data => {
+      assert.ok(data.settings.organizeUseAi && data.settings.cleanupUseAi && data.settings.organizeMoveToWorkspaces);
+      assert.deepEqual(ids(data.native), ids(before.native));
+      assert.equal(data.workspaces.length, before.workspaces.length);
+      assert.equal(data.tabs[a].workspaceId, id);
+      assert.equal(data.tabs[b].workspaceId, id);
+      if (id) assert.ok(data.workspaces.find(ws => ws.id === id).dividers.length);
+      else assert.ok([a,b,c].some(tabId => data.tabs[tabId].ungroupedDividers?.before.length));
+    });
+  }
+  assert.equal(await worker.run(() => globalThis.requests), 0);
 });
 
 test('R04 移至未分组子级后连续两次关闭、原生恢复，不回旧分组或多开', async t => {
@@ -531,19 +592,26 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
   const menu = root + ' .ws-organize-menu';
   await until(() => run(sel => document.querySelector(sel)?.dataset.presence === 'open', menu), 'organize menu');
   assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')]
-    .map(el => el.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
-  assert.equal(await run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked'), menu), 'false');
-  await click(menu + ' [aria-label="整理说明"]');
-  await panel.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    .map(el => el.querySelector('.ws-organize-label, span:last-child')?.textContent.trim()), menu), ['整理', '清扫', '清扫并整理']);
+  await click(menu + ' [aria-label="整理更多设置"]');
+  await until(() => run(sel => document.querySelector(sel + ' [aria-label="是否使用 AI"]')?.getAttribute('aria-checked') === 'false' &&
+    document.querySelector(sel + ' [aria-label="移入已有或新建工作区"]')?.disabled === true &&
+    document.querySelector(sel + ' .ws-organize-help')?.textContent.includes('本机整理'), menu), 'local organize subpanel');
+  await click(menu + ' [aria-label="是否使用 AI"]');
+  await until(() => run(sel => document.querySelector(sel + ' [aria-label="是否使用 AI"]')?.getAttribute('aria-checked') === 'true' &&
+    document.querySelector(sel + ' [aria-label="移入已有或新建工作区"]')?.disabled === false &&
+    document.querySelector(sel + ' .ws-organize-help')?.textContent.includes('先预览'), menu), 'AI organize subpanel');
+  await click(menu + ' [aria-label="移入已有或新建工作区"]');
+  await until(() => run(sel => document.querySelector(sel + ' [aria-label="移入已有或新建工作区"]')?.getAttribute('aria-checked') === 'true' &&
+    document.querySelector(sel + ' .ws-organize-help')?.textContent.includes('移入已有或新建工作区'), menu), 'move to workspaces help');
+  await click(menu + ' [aria-label="移入已有或新建工作区"]');
+  // Pressing Escape inside subpanel returns to root menu instead of closing.
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(() => run(sel => document.querySelector(sel)?.dataset.subpanel === 'root', menu), 'Escape pops back to root menu');
+  await click(menu + ' [aria-label="清扫更多设置"]');
   await until(() => run(sel => document.querySelector(sel + ' .ws-organize-help')
-    ?.textContent.includes('本机整理'), menu), 'local organize help');
-  await click(menu + ' [role="switch"]');
-  await until(() => run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked') === 'true' &&
-    document.querySelector(sel + ' .ws-organize-help')?.textContent.includes('先预览'), menu), 'AI organize help');
-  await click(menu + ' [aria-label="清扫说明"]');
-  await panel.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-  await until(() => run(sel => document.querySelector(sel + ' .ws-organize-help')
-    ?.textContent.includes('只关闭选中'), menu), 'cleanup help');
+    ?.textContent.includes('只关闭选中'), menu), 'cleanup subpanel help');
   for (const width of [220, 260, 320]) {
     await panel.cdp('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
     assert.ok(await run(sel => {
@@ -551,7 +619,18 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
       const rect = el.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth &&
         [...el.querySelectorAll('button')].every(btn => btn.getBoundingClientRect().right <= rect.right);
-    }, menu), 'menu fits at ' + width);
+    }, menu), 'subpanel fits at ' + width);
+  }
+  await click(menu + ' .ws-organize-back');
+  await until(() => run(sel => document.querySelector(sel)?.dataset.subpanel === 'root', menu), 'back to root menu');
+  for (const width of [220, 260, 320]) {
+    await panel.cdp('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await run(sel => {
+      const el = document.querySelector(sel);
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth &&
+        [...el.querySelectorAll('button')].every(btn => btn.getBoundingClientRect().right <= rect.right);
+    }, menu), 'root menu fits at ' + width);
   }
   // An empty workspace exercises the AI preview's local validation without sending page data.
   await click(menu + ' .popover-item:has(.lucide-sparkles)');
@@ -561,10 +640,12 @@ test('R10 工作区整理与清理共用菜单，点击问号只切换说明', a
   await create('first', id);
   await create('second', id);
   await click(root + ' [aria-label="整理工作区"]');
-  await until(() => run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked') === 'true', menu), 'AI switch persisted');
-  await click(menu + ' [role="switch"]');
-  await until(() => run(sel => document.querySelector(sel + ' [role="switch"]')?.getAttribute('aria-checked') === 'false', menu), 'AI switch off');
-  await click(menu + ' .popover-item:has(.lucide-zap)');
+  await click(menu + ' [aria-label="整理更多设置"]');
+  await until(() => run(sel => document.querySelector(sel + ' [aria-label="是否使用 AI"]')?.getAttribute('aria-checked') === 'true', menu), 'AI switch persisted');
+  await click(menu + ' [aria-label="是否使用 AI"]');
+  await until(() => run(sel => document.querySelector(sel + ' [aria-label="是否使用 AI"]')?.getAttribute('aria-checked') === 'false', menu), 'AI switch off');
+  await click(menu + ' .ws-organize-back');
+  await click(menu + ' .ws-organize-row .popover-item:has(.lucide-zap)');
   await check('workspace smart grouping', data => {
     assert.ok(data.workspaces.find(ws => ws.id === id).dividers.length > 0);
   });
@@ -1120,7 +1201,9 @@ test('R21 AI 整理预览支持跨组拖动、边缘滚动和新建分组，应�
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 540, deviceScaleFactor: 1, mobile: false });
   const menu = '#' + card(id) + ' .ws-organize-menu';
   await click('#' + card(id) + ' [aria-label="整理工作区"]');
-  await click(menu + ' [role="switch"]');
+  await click(menu + ' [aria-label="整理更多设置"]');
+  await click(menu + ' [aria-label="是否使用 AI"]');
+  await click(menu + ' .ws-organize-back');
   await click(menu + ' .popover-item:has(.lucide-sparkles)');
   await until(() => run(() => document.querySelectorAll('.ai-section-card').length === 3 &&
     !document.querySelector('.ai-organize-dialog').getAnimations().length), 'AI groups');
@@ -1467,6 +1550,7 @@ test('R28 停靠侧栏配置 AI 后回到原网页，取消和原工作区消失
       await click(selector);
     };
     await stable(root + ' [aria-label="整理工作区"]');
+    await stable(root + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫更多设置"]');
     await stable(root + ' .ws-organize-menu[data-presence="open"] [aria-label="清扫是否使用 AI"]');
     await click('.ai-key-configure');
     const tab = await until(async () => (await browser.targets()).find(t =>
@@ -1626,7 +1710,7 @@ test('R31 默认工作区本地整理原位生成分隔线，子树、窗口和�
   const before = await check('before');
   await command('UPDATE_SETTINGS', { settings: { ...before.settings, organizeUseAi: false } });
   await click('#ungrouped-card [title="整理与清扫标签页"]');
-  await click('#ungrouped-card .ws-organize-menu .popover-item:has(.lucide-zap)');
+  await click('#ungrouped-card .ws-organize-menu .ws-organize-row .popover-item:has(.lucide-zap)');
   await check('in-place', data => {
     assert.deepEqual(data.workspaces, before.workspaces);
     assert.ok([a,b].some(id => data.tabs[id].ungroupedDividers?.before.length));

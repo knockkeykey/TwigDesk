@@ -77,6 +77,10 @@ try {
   }), 'new workspace target');
   await mouse('mouseMoved', x, y);
   await until(() => panel.run(() => !!document.querySelector('.quick-drop-chip.is-new.is-over')), 'hover new workspace');
+  // A card can still be scaling into view when the dock has finished opening.
+  // Compare the same layout and visual widths after that motion settles.
+  await until(() => panel.run(() => !document.querySelector('.ws-card').getAnimations()
+    .some(a => a.playState === 'running' && a.effect.getTiming().iterations === 1)), 'card motion settles');
   assert.ok(await panel.run(width => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     const dock = box('.quick-drop-dock');

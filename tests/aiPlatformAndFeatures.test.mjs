@@ -6,6 +6,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export * from './src/shared/aiClient';
+      export { requestAiPlan } from './src/shared/deepseekOrganize';
       export { localAiConnection } from './src/shared/aiProvider';
       export { languageKey, startLanguage } from './src/shared/i18n';
       export { migrateSettings, createDefaultSettings } from './src/shared/storage';
@@ -383,4 +384,73 @@ test('AI semantic search indexes open tabs, todos and deduplicated snapshot tabs
   } finally {
     env.restore();
   }
+});
+
+test('master switch defaults on, persists off and blocks all providers even with credentials', async () => {
+  assert.equal(api.createDefaultSettings().aiEnabled, true);
+  assert.equal(api.migrateSettings({}).aiEnabled, true);
+  let calls = 0;
+  const fetch = async () => { calls++; throw Error('unexpected request'); };
+  for (const aiProvider of ['deepseek', 'openai', 'ollama', 'custom']) {
+    const settings = api.migrateSettings({
+      aiProvider, aiProviderAuto: false, aiEnabled: false, deepseekApiKey: 'fixture',
+      aiBaseUrl: 'https://example.test/v1', aiModel: 'demo', cleanupUseAi: false, organizeUseAi: true,
+    });
+    const enabled = { ...settings, aiEnabled: true };
+    assert.equal(settings.aiEnabled, false);
+    assert.equal(settings.deepseekApiKey, 'fixture');
+    assert.equal(settings.cleanupUseAi, false);
+    assert.equal(settings.organizeUseAi, true);
+    assert.equal(resolveAiConfig(settings).ready, false);
+    assert.equal(resolveAiConfig(enabled).ready, true);
+    assert.notEqual(api.aiConfigSignature(enabled), api.aiConfigSignature(settings));
+    assert.match((await testAiConnection(settings, fetch)).error, /总开关已关闭/);
+    await assert.rejects(requestAiChat(resolveAiConfig(settings), { feature: 'organize' }, fetch), /总开关已关闭/);
+    assert.match((await generateVirtualTabName({ settings }, 3, fetch)).error, /总开关已关闭/);
+    assert.match((await runAiSemanticSearch({ settings }, 'design', [], {}, fetch)).error, /总开关已关闭/);
+  }
+  assert.equal(calls, 0);
+});
+
+test('AI previews allow a slow response body but bound both phases without retrying', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const feature of ['organize', 'combined', 'cleanup']) {
+    let calls = 0;
+    const preview = (headersMs, bodyMs) => api.requestAiPlan('stub', 'JSON', {}, async (_, { signal }) => {
+      calls++;
+      const wait = ms => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        setTimeout(resolve, ms);
+      });
+      if (headersMs) await wait(headersMs);
+      return { ok: true, async json() {
+        await wait(bodyMs);
+        return { choices: [{ message: { content: '{}' } }] };
+      } };
+    }, feature);
+    const slow = preview(0, 75_000);
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(75_000);
+    assert.equal(await slow, '{}');
+    const noHeaders = assert.rejects(preview(35_000, 0), { phase: 'headers' });
+    t.mock.timers.tick(28_000);
+    await noHeaders;
+    const stalled = assert.rejects(preview(0, 125_000), { phase: 'body' });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(120_000);
+    await stalled;
+    assert.equal(calls, 3);
+  }
+});
+
+test('switching AI off cancels pending model and connection requests without reporting a timeout', async () => {
+  const config = { aiProvider: 'ollama' };
+  const hold = (_, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError')));
+  });
+  const chat = requestAiChat(resolveAiConfig(config), { feature: 'organize', systemPrompt: 'fixture', userContent: {} }, hold);
+  const connection = testAiConnection(config, hold);
+  api.cancelAiRequests();
+  await assert.rejects(chat, /总开关已关闭/);
+  assert.match((await connection).error, /总开关已关闭/);
 });

@@ -1,5 +1,6 @@
-import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { animateTreeChildren, prefersReducedMotion } from '../../shared/motion';
+import React, { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { motionEasing } from '../../shared/motionCurves';
+import { MotionCurveContext, animateTreeChildren, prefersReducedMotion } from '../../shared/motion';
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
 
@@ -61,6 +62,7 @@ export function TreeChildrenPanel({
   motionEnabled: boolean;
   renderChildren: () => ReactNode;
 }) {
+  const curves = useContext(MotionCurveContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const treeListRef = useRef<HTMLElement | null>(null);
   const motionRef = useRef<ActiveMotion | null>(null);
@@ -170,7 +172,8 @@ export function TreeChildrenPanel({
     element.dataset.state = nextPhase;
 
     const { heightAnimation, opacityAnimation } = animateTreeChildren(
-      element, effectiveOpen, remainingDuration, startHeight, endHeight, startOpacity
+      element, effectiveOpen, remainingDuration, startHeight, endHeight, startOpacity,
+      motionEasing(curves, effectiveOpen ? 'treeExpand' : 'treeCollapse')
     );
 
     const record: ActiveMotion = { heightAnimation, opacityAnimation, fullHeight };

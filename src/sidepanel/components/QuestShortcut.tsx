@@ -21,6 +21,7 @@ function QuestProgressRing({ completed, total }: { completed: number; total: num
   const ratio = total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0;
   return (
     <svg
+      data-hover-icon="progress"
       className="sp-quests-ring"
       width="15"
       height="15"

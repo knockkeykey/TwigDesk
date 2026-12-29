@@ -200,7 +200,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
           {tr("手动创建")} </button>
         <button className="tg-primary" onClick={() => create(true)}>
           <Sparkles size={15} />
-          {tr("AI 创建规则")} </button>
+          {settings.aiEnabled === false ? tr("根据网址生成规则") : tr("AI 创建规则")} </button>
       </div>
       <div className="tg-list">
         {!visible.length && (
@@ -313,7 +313,7 @@ export function AutoTagRulesSection({ settings, onChange, active }: Props) {
                     {tr("编辑规则")} </button>
                   <button onClick={() => open(true)}>
                     <Sparkles />
-                    {tr("AI 优化")} </button>
+                    {settings.aiEnabled === false ? tr("根据网址生成规则") : tr("AI 优化")} </button>
                   <button
                     onClick={() => edit({ initial: { ...r, id: newId(), name: ruleDisplayName(r) + tr(" 副本") }, ai: false })}
                   >

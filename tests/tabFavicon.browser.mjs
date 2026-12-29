@@ -110,6 +110,40 @@ try {
     const rect = document.querySelector(`#tab-row-${id} .tab-title`).getBoundingClientRect();
     return { x: rect.x + 2, y: rect.y + 5 };
   }, ids.white);
+  const row = '#tab-row-' + ids.white;
+  const motion = (sel, id = 'twigdesk-icon') => run((sel, id) =>
+    document.querySelector(sel).getAnimations({ subtree: true }).filter(a => a.id === id)
+      .map(a => [a.effect.getTiming().duration, a.startTime]), sel, id);
+  const hover = async sel => {
+    const pos = await run(sel => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, sel);
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pos });
+  };
+  const titleBox = () => run(sel => document.querySelector(sel + ' .tab-title').getBoundingClientRect().toJSON(), row);
+  const box = await titleBox();
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  const start = await until(async () => (await motion(icon('white')))[0]?.[1], 'favicon playback');
+  await hover(icon('white'));
+  assert.deepEqual(await motion(icon('white')), [[780, start]], 'title to icon does not restart');
+  await run(sel => {
+    const a = document.querySelector(sel).getAnimations().find(a => a.id === 'twigdesk-icon');
+    a.pause();
+    a.currentTime = 350;
+  }, icon('white'));
+  assert.notEqual(await run(sel => getComputedStyle(document.querySelector(sel)).transform, icon('white')), 'none');
+  assert.deepEqual(await titleBox(), box, 'favicon movement must not shift title or hit area');
+  await hover(icon('red'));
+  assert.equal((await motion(icon('white'), 'twigdesk-icon-return'))[0]?.[0], 150);
+  assert.equal((await motion(icon('red')))[0]?.[0], 780);
+  await hover(icon('white'));
+  for (const name of ['smile', 'more', 'close']) {
+    const selector = row + ' [data-hover-icon="' + name + '"]';
+    await hover(selector);
+    assert.ok((await motion(selector)).length, name);
+    assert.deepEqual(await motion(icon('white')), [], 'only the hovered action plays');
+  }
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
   await until(async () => (await stats('.tab-details-favicon'))?.filter.startsWith('invert'), 'details');
   assert.match((await stats(icon('white'))).filter, /^invert/);
@@ -130,6 +164,14 @@ try {
   await cdp('Page.reload', { ignoreCache: true });
   await until(() => run(id => !!document.querySelector(`#tab-row-${id} .tab-favicon-fallback svg`), ids.white)
     .catch(() => false), 'globe fallback');
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+  await hover(row + ' .tab-favicon-fallback');
+  assert.equal((await motion(row + ' .tab-favicon-fallback'))[0]?.[0], 840);
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await until(async () => !(await motion(row)).length, 'globe stops for reduced motion');
+  await hover(icon('red'));
+  assert.deepEqual(await motion(icon('red')), []);
+  console.log('PASS real site icons, quick return, no layout movement, row actions, fallback globe and reduced motion');
   assert.equal(await run(async id => (await chrome.tabs.get(id)).discarded, ids.white), true);
   assert.equal(pageLoads, before);
   console.log('PASS Back to new tab, native discard, light/dark, color preservation, hover, details, recent, Chrome cache, globe, no page wake');

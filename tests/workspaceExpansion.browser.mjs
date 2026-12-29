@@ -15,7 +15,7 @@ const treeToggle = '[aria-label="限制同时展开的树数量"]';
 const resetTree = '[aria-label="恢复同时展开的树上限默认值"]';
 let browser;
 try {
-  browser = await launchExtension(executable, profile, ['--window-size=1280,920']);
+  browser = await launchExtension(executable, profile, ['--window-size=1280,920', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']);
   let options = await browser.page('options.html');
   let panel = await browser.page('sidepanel.html');
   const send = async (type, data = {}) => {
@@ -55,7 +55,7 @@ try {
   const general = { category: '常规', sections: ['general', 'dedup', 'todo-reminders', 'privacy'] };
   assert.deepEqual(await visibleSettings(), general);
   await click(options, '.opt-nav-item:nth-child(2)');
-  assert.deepEqual(await visibleSettings(), { category: '外观与侧边栏', sections: ['appearance', 'toolbar', 'tree-colors'] });
+  assert.deepEqual(await visibleSettings(), { category: '外观与侧边栏', sections: ['appearance', 'motion', 'toolbar', 'tree-colors'] });
   await click(options, '.opt-nav-item:first-child');
   assert.deepEqual(await visibleSettings(), general);
   await panel.cdp('Page.bringToFront');

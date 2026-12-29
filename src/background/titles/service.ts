@@ -1,5 +1,5 @@
 import { tr } from '../../shared/i18n';
-import { aiConfigSignature, resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
+import { aiConfigSignature, AiDisabledError, resolveAiConfig, type ResolvedAiConfig } from '../../shared/aiClient';
 import { realTabCount } from '../../shared/virtualTabs';
 import { nextTrace, tabAlias } from '../operationLog';
 import { aiHttpFailure, failureCode, logEvent, type LogRow } from '../../shared/diagnostics';
@@ -195,6 +195,7 @@ export class TitleService {
   }
 
   changed() {
+    if (this.state().settings.aiEnabled === false) this.abort();
     if (typeof indexedDB === 'undefined' || this.scanTimer) return;
     this.scanTimer = setTimeout(() => {
       this.scanTimer = undefined;
@@ -280,14 +281,14 @@ export class TitleService {
       const tab = this.samePage(p);
       if (!tab) continue;
       const r = this.records.get(p.key);
-      const ai = r?.variant === this.variant && r.ai ? unread(tab.title) + r.ai : undefined;
+      const ai = state.settings.aiEnabled !== false && r?.variant === this.variant && r.ai ? unread(tab.title) + r.ai : undefined;
       if (!r?.custom && !r?.original && !ai) pending++;
       if (config.enabled) rows[p.id] = { identity: p.identity, ai, custom: r?.custom,
         display: r?.original ? undefined : r?.custom || ai, original: r?.original };
     }
     const total = realTabCount(Object.values(state.tabs));
     const points = this.points.map(({ data, ...summary }) => summary);
-    const missingKeyError = config.enabled && !this.aiConfig.ready && (this.records.size > 0 || this.meta.queue.length > 0)
+    const missingKeyError = config.enabled && this.aiConfig.enabled && !this.aiConfig.ready && (this.records.size > 0 || this.meta.queue.length > 0)
       ? tr("请配置 AI 服务")
       : '';
     return { points, config, rows, decided, error: this.storageError || error || missingKeyError,
@@ -304,6 +305,10 @@ export class TitleService {
         return this.view();
       }
       const m = this.meta;
+      if (this.state().settings.aiEnabled === false && (action.kind === 'batch' || action.kind === 'generate' ||
+          action.kind === 'resume' || (action.kind === 'settings' && !m.config.enabled && action.config.enabled))) {
+        throw new AiDisabledError();
+      }
       if (this.damaged && action.kind !== 'recover') throw new Error(this.storageError);
       if (!this.damaged && this.writeBlocked && action.kind !== 'resume' && action.kind !== 'forgetPoints') throw new Error(this.storageError);
       this.writeBlocked = false;
@@ -411,7 +416,7 @@ export class TitleService {
 
   private async pump() {
     const m = this.meta;
-    if (m.progress.paused || !m.config.enabled || !this.aiConfig.ready || this.batches >= 2 || this.storageError) return;
+    if (this.state().settings.aiEnabled === false || m.progress.paused || !m.config.enabled || !this.aiConfig.ready || this.batches >= 2 || this.storageError) return;
     const score = (job: Job, page: Page, tab: TabNode) => job.mode === 'single' ? 0 :
       tab.active ? 1 : this.visible.has(page.id) ? 2 : tab.workspaceId &&
         !this.state().workspaces.find(w => w.id === tab.workspaceId)?.collapsed ? 3 : 4;

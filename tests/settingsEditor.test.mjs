@@ -115,3 +115,17 @@ test('restored settings become the new rollback point without a save notificatio
   assert.deepEqual(editor.current, restored);
   assert.match(notices[0], /未能生效/);
 });
+
+test('a stale settings page only changes the AI master switch on explicit edits', async () => {
+  const writes = [];
+  const editor = new SettingsEditor(createDefaultSettings(),
+    async (settings, _, preserve) => { writes.push([settings.aiEnabled, preserve]); }, () => {}, () => {});
+  editor.syncAiSettings({ ...editor.current, aiEnabled: false, deepseekApiKey: 'fixture', cleanupUseAi: false });
+  assert.equal(editor.current.deepseekApiKey, 'fixture');
+  assert.equal(editor.current.cleanupUseAi, false);
+  editor.update({ ...editor.current, theme: 'dark' });
+  await editor.flush();
+  editor.update({ ...editor.current, aiEnabled: true });
+  await editor.flush();
+  assert.deepEqual(writes, [[false, true], [true, false]]);
+});

@@ -3,10 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Inbox, Plus } from 'lucide-react';
 import { usePresence } from '../../shared/motion';
 import type { TabNode, Workspace } from '../../shared/types';
-
-export type QuickDropTarget =
-  | { kind: 'workspace'; workspace: Workspace }
-  | { kind: 'ungrouped' };
+import type { WorkspaceTarget as QuickDropTarget } from '../../shared/workspaceTargets';
 
 type HoveredTarget =
   | { kind: 'workspace'; id: string }

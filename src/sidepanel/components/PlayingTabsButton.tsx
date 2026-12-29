@@ -86,7 +86,7 @@ export const PlayingTabsButton: React.FC<{
     disabled={pending || !visible}
     onClick={() => void toggleMute()}
   >
-    {display.restoring ? <VolumeX size={15} /> : <Volume2 size={15} />}
+    {display.restoring ? <VolumeX data-hover-icon="muted" size={15} /> : <Volume2 data-hover-icon="playing" size={15} />}
     {display.count > 1 && <span className="sp-playing-count" aria-hidden="true">
       {display.count > 99 ? '99+' : display.count}
     </span>}

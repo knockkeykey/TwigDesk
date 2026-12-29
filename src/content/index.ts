@@ -1,3 +1,4 @@
+import { installWorkspaceBall } from './workspaceBall';
 import { readTitleContext } from './titleContext';
 import { showTabDragPreview } from './tabDragPreview';
 import type { DomTagResult } from '../shared/tagEngine';
@@ -25,6 +26,7 @@ function matchText(pattern: string, text: string): boolean {
 if (!window.__tabspaceContentLoaded) {
   window.__tabspaceContentLoaded = true;
   chrome.runtime.onConnect.addListener(showTabDragPreview);
+  installWorkspaceBall();
 
   let watchedRules: DomRuleInput[] = [];
   let lastDomResult = '';

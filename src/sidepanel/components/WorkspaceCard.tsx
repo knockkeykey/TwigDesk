@@ -106,7 +106,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     : buildWorkspaceRootRows(tabs, hideDividers ? [] : workspace.dividers, hideDividers ? [] : workspace.rootOrder);
   const pendingTodos = workspace.todos.filter((t) => !t.completed).length;
 
-  const handleSmartOrganize = async () => {
+  const handleSmartOrganize = async (notify: (text: string) => void) => {
     const res = await sendMessage<{
       ok: boolean;
       groupCount?: number;
@@ -123,14 +123,14 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       if (res.reason === 'too_few') {
         onShowToast(tr("至少需要 2 个根级标签才可整理"));
       } else if (res.reason === 'unchanged') {
-        onShowToast(tr("当前工作区已经很整齐了"));
+        notify(tr("当前工作区已经很整齐了"));
       } else {
-        onShowToast(tr("未发现可归组的标签"));
+        notify(tr("未发现可归组的标签"));
       }
     } else if (res.groupCount && res.groupCount > 0) {
-      onShowToast(tr("智能整理完成，已分为 {0} 组", res.groupCount));
+      notify(tr("本地整理完成，已分为 {0} 组", res.groupCount));
     } else {
-      onShowToast(tr("智能整理完成"));
+      notify(tr("本地整理完成"));
     }
   };
 

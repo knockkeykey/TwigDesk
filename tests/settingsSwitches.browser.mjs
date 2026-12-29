@@ -105,10 +105,33 @@ try {
     () =>
       options.run(() => {
         const switches = [...document.querySelectorAll('#ai-features [role="switch"]')];
-        return switches.length === 6 && switches.every((el) => el.getAttribute('aria-checked') === 'true');
+        const moveSwitch = document.querySelector('#ai-features [aria-label="AI 整理移入已有或新建工作区"]');
+        const others = switches.filter((el) => el !== moveSwitch);
+        return switches.length === 7 && !!moveSwitch && moveSwitch.getAttribute('aria-checked') === 'false'
+          && !moveSwitch.disabled
+          && others.every((el) => el.getAttribute('aria-checked') === 'true');
       }),
-    'all 6 AI overview switches default to enabled'
+    'all 7 AI overview switches match defaults (6 enabled, moveToWorkspaces disabled by default)'
   );
+  // Toggling AI 整理移入已有或新建工作区 persists and disables when AI 语义整理 is turned off
+  await click(options, '#ai-features [aria-label="AI 整理移入已有或新建工作区"]');
+  await until(() => options.run(() =>
+    document.querySelector('#ai-features [aria-label="AI 整理移入已有或新建工作区"]')?.ariaChecked === 'true'
+  ), 'moveToWorkspaces enabled');
+  await click(options, '#ai-features [aria-label="AI 语义整理"]');
+  await until(() => options.run(() => {
+    const el = document.querySelector('#ai-features [aria-label="AI 整理移入已有或新建工作区"]');
+    return el?.disabled === true && el?.ariaChecked === 'true';
+  }), 'moveToWorkspaces disabled while preserving preference when organizeUseAi is off');
+  await click(options, '#ai-features [aria-label="AI 语义整理"]');
+  await until(() => options.run(() => {
+    const el = document.querySelector('#ai-features [aria-label="AI 整理移入已有或新建工作区"]');
+    return el?.disabled === false && el?.ariaChecked === 'true';
+  }), 'moveToWorkspaces re-enabled when organizeUseAi is restored');
+  await click(options, '#ai-features [aria-label="AI 整理移入已有或新建工作区"]');
+  await until(() => options.run(() =>
+    document.querySelector('#ai-features [aria-label="AI 整理移入已有或新建工作区"]')?.ariaChecked === 'false'
+  ), 'moveToWorkspaces restored to false');
   await click(options, '#ai-subtab-privacy');
   await until(() => options.run(() => !document.querySelector('#ai-privacy').closest('.opt-subtab-panel').hidden), 'ai privacy visible');
   await click(options, '#ai-subtab-titles');

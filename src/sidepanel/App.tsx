@@ -1,3 +1,4 @@
+import { workspaceTargets } from '../shared/workspaceTargets';
 import { language, tr } from '../shared/i18n';
 import { defaultWindow, defaultWorkspace } from '../shared/defaultWorkspace';
 import { trackUiEvent } from '../shared/analytics';
@@ -26,7 +27,9 @@ import {
   Redo2,
   X,
 } from 'lucide-react';
-import { prefersReducedMotion, triggerArrivalFlash, useFlipList, usePresence } from '../shared/motion';
+import { useIconHover } from '../shared/iconMotion';
+import { motionEasing } from '../shared/motionCurves';
+import { MotionCurveContext, prefersReducedMotion, triggerArrivalFlash, useFlipList, usePresence } from '../shared/motion';
 import { watchPanelViewport } from './panelViewport';
 import { computeContextualLocateScroll, computeGentleLocateScroll } from './locateScroll';
 import { failureCode, logEvent } from '../shared/diagnostics';
@@ -50,7 +53,7 @@ import {
   WIDGET_CATALOG,
 } from '../shared/widgets';
 import { playSedentaryChime, SedentaryWidget } from './components/SedentaryWidget';
-import { QuickDropDock, type QuickDropTarget } from './components/QuickDropDock';
+import { QuickDropDock } from './components/QuickDropDock';
 import { PlayingTabsButton } from './components/PlayingTabsButton';
 import { RecentTabsButton } from './components/RecentTabsButton';
 import { QuickLinksWidget } from './components/QuickLinksWidget';
@@ -130,8 +133,11 @@ export const App: React.FC<SidePanelAppProps> = ({
   const [state, setState] = useState<AppState | null>(staticState ?? null);
   const [currentWindowId, setCurrentWindowId] = useState<number | null>(previewWindowId ?? null);
   const [isIncognitoWindow, setIsIncognitoWindow] = useState(false);
-  const [locatedTabId, setLocatedTabId] = useState<number | null>(null);
-  const [locatedWorkspaceId, setLocatedWorkspaceId] = useState<string | null>(null);
+  const [located, setLocated] = useState<{
+    tabId: number;
+    workspaceId: string | null;
+    panelOpen?: boolean;
+  } | null>(null);
   const [absorbedWorkspaceIds, setAbsorbedWorkspaceIds] = useState<Set<string>>(() => new Set());
   const absorbTimersRef = useRef<Map<string, number>>(new Map());
   const contentRef = useRef<HTMLElement>(null);
@@ -152,7 +158,6 @@ export const App: React.FC<SidePanelAppProps> = ({
     return () => observer.disconnect();
   }, [isIncognitoWindow]);
   const [pendingCreatedTabId, setPendingCreatedTabId] = useState<number | null>(null);
-  const autoLocateWindowRef = useRef<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const lastToastRef = useRef<string>('');
   if (toast) lastToastRef.current = toast;
@@ -167,7 +172,10 @@ export const App: React.FC<SidePanelAppProps> = ({
   const actions = toolbarItems(state?.settings.toolbarOrder, state?.settings.toolbarSearchIndex, !showSearch)
     .filter(key => key !== 'playing' || playingPresence.mounted);
   const toolbarSignature = `${actions.join(',')}:${searchWidth}`;
+  const curves = state?.settings.motionCurves;
+  const iconHover = useIconHover(state?.settings);
   useFlipList(toolbarLayoutRef, toolbarSignature, {
+    curves,
     itemSelector: '.sp-actions > [data-toolbar-key]',
     keyAttr: 'toolbarKey',
     duration: 320,
@@ -192,7 +200,6 @@ export const App: React.FC<SidePanelAppProps> = ({
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const isSearchingRef = useRef(initialSearchQuery.trim().length > 0);
   isSearchingRef.current = searchQuery.trim().length > 0;
-  const locateTimerRef = useRef<number | null>(null);
   const gentleLocateCleanupRef = useRef<(() => void) | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -387,15 +394,7 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   useEffect(() => () => gentleLocateCleanupRef.current?.(), []);
 
-  const scrollLocatedTab = (tabId: number) => {
-    const el = document.getElementById(`tab-row-${tabId}`);
-    if (!el) return;
-    const container = contentRef.current;
-    if (!container) {
-      el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'nearest' });
-      return;
-    }
-
+  const scrollLocatedTab = (container: HTMLElement, el: HTMLElement, panelOpen = false) => {
     const containerRect = container.getBoundingClientRect();
     const rowRect = el.getBoundingClientRect();
     const card = el.closest<HTMLElement>('.ws-card, .ungrouped-card');
@@ -403,7 +402,8 @@ export const App: React.FC<SidePanelAppProps> = ({
       ':scope > .ws-header:not(.widget-header), :scope > .ungrouped-header'
     );
     const headerRect = stickyHeader?.getBoundingClientRect();
-    const parentBranch = el.closest<HTMLElement>('.tree-children')?.parentElement;
+    // On open, give the page room on both sides instead of aligning it to the bottom edge.
+    const parentBranch = panelOpen ? null : el.closest<HTMLElement>('.tree-children')?.parentElement;
     const parentRow = parentBranch?.querySelector<HTMLElement>(':scope > .tab-row');
     const parentRect = parentRow?.getBoundingClientRect();
     const plan = computeContextualLocateScroll({
@@ -423,7 +423,7 @@ export const App: React.FC<SidePanelAppProps> = ({
     if (!plan.shouldScroll) return;
     container.scrollTo({
       top: plan.targetScrollTop,
-      behavior: prefersReducedMotion() || document.visibilityState !== 'visible' ? 'instant' : 'smooth',
+      behavior: panelOpen || prefersReducedMotion() || document.visibilityState !== 'visible' ? 'instant' : 'smooth',
     });
   };
 
@@ -432,30 +432,43 @@ export const App: React.FC<SidePanelAppProps> = ({
     workspaceId: string | null,
     toastText?: string
   ) => {
-    setLocatedTabId(tabId);
-    setLocatedWorkspaceId(workspaceId);
+    setLocated({ tabId, workspaceId });
     if (toastText) showToast(toastText);
+  };
 
-    window.setTimeout(() => {
-      const el = document.getElementById(`tab-row-${tabId}`);
-      if (!el) return;
-      const opening = el.closest<HTMLElement>('.tree-children[data-state="opening"], .workspace-panel[data-state="opening"]');
-      const anim = opening?.getAnimations()[0];
-      if (anim && anim.playState === 'running') {
-        void anim.finished.catch(() => {}).then(() => {
-          scrollLocatedTab(tabId);
-        });
+  useEffect(() => {
+    if (!located) return;
+    const { tabId, panelOpen } = located;
+    let frame: number;
+    const stop = () => cancelAnimationFrame(frame);
+    const scrollWhenReady = () => {
+      const panel = contentRef.current;
+      const row = document.getElementById(`tab-row-${tabId}`);
+      // Expansion animations cap the height at one viewport. Even after
+      // animation.finished, React still has to commit the full list height.
+      const card = row?.closest('.ws-card, .ungrouped-card');
+      if (!panel?.clientHeight || !row?.offsetHeight ||
+          (card && getComputedStyle(card).transform !== 'none') ||
+          panel.querySelector(':is(.workspace-panel, .tree-children):is([data-state="opening"], [data-state="closing"])')) {
+        frame = requestAnimationFrame(scrollWhenReady);
         return;
       }
-      scrollLocatedTab(tabId);
-    }, 80);
-
-    if (locateTimerRef.current) window.clearTimeout(locateTimerRef.current);
-    locateTimerRef.current = window.setTimeout(() => {
-      setLocatedTabId(null);
-      setLocatedWorkspaceId(null);
-    }, 2200);
-  };
+      if (panelOpen && (isSearchingRef.current || !row.classList.contains('is-active'))) return;
+      scrollLocatedTab(panel, row, panelOpen);
+    };
+    frame = requestAnimationFrame(scrollWhenReady);
+    const timer = window.setTimeout(() => setLocated(null), 2200);
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('pointerdown', stop);
+    window.addEventListener('keydown', stop);
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('pointerdown', stop);
+      window.removeEventListener('keydown', stop);
+    };
+  }, [located]);
 
   useEffect(() => {
     if (pendingCreatedTabId === null) return;
@@ -535,43 +548,30 @@ export const App: React.FC<SidePanelAppProps> = ({
     return () => { settled = true; window.clearTimeout(timer); unsubscribe(); };
   }, [staticState, embedded, currentWindowId, loadAttempt]);
 
-  // A Chrome side panel is remounted after it is closed and opened again. The
-  // active browser tab is the user's context, so restore its visible location
-  // on the first successful load of each panel instance.
+  // Opening can mount a fresh panel or show a retained one. Receiving the
+  // expanded tree must not cancel the request or restart it on every update.
+  const panelReady = state !== null;
   useEffect(() => {
-    if (
-      embedded ||
-      demoMode ||
-      staticState ||
-      isMockRuntimeActive() ||
-      isIncognitoWindow ||
-      currentWindowId === null ||
-      !state ||
-      autoLocateWindowRef.current === currentWindowId
-    ) return;
+    if (embedded || demoMode || staticState || isMockRuntimeActive() ||
+        isIncognitoWindow || currentWindowId === null || !panelReady) return;
 
-    autoLocateWindowRef.current = currentWindowId;
-    let cancelled = false;
-    void sendMessage<{ ok: boolean; tabId?: number; workspaceId?: string | null }>({
-      type: 'LOCATE_ACTIVE_TAB',
-      windowId: currentWindowId,
-    })
-      .then(result => {
-        if (cancelled) return;
-        if (!result?.ok || result.tabId === undefined) {
-          if (autoLocateWindowRef.current === currentWindowId) autoLocateWindowRef.current = null;
-          return;
-        }
-        triggerLocateEffect(result.tabId, result.workspaceId ?? null);
-      })
-      .catch(() => {
-        if (autoLocateWindowRef.current === currentWindowId) autoLocateWindowRef.current = null;
-      });
-
-    return () => {
-      cancelled = true;
+    let request = 0;
+    const locateOnOpen = async () => {
+      const id = ++request;
+      if (document.hidden || isSearchingRef.current) return;
+      const result = await sendMessage<{ ok: boolean; tabId?: number; workspaceId?: string | null }>({
+        type: 'LOCATE_ACTIVE_TAB', windowId: currentWindowId, panelOpen: true,
+      }).catch(() => null);
+      if (id !== request || isSearchingRef.current || !result?.ok || result.tabId === undefined) return;
+      setLocated({ tabId: result.tabId, workspaceId: result.workspaceId ?? null, panelOpen: true });
     };
-  }, [currentWindowId, demoMode, embedded, isIncognitoWindow, state, staticState]);
+    void locateOnOpen();
+    document.addEventListener('visibilitychange', locateOnOpen);
+    return () => {
+      request++;
+      document.removeEventListener('visibilitychange', locateOnOpen);
+    };
+  }, [currentWindowId, demoMode, embedded, isIncognitoWindow, panelReady, staticState]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -790,7 +790,9 @@ export const App: React.FC<SidePanelAppProps> = ({
   const isSearching = normalizedQuery.length > 0;
   const { view: titleView, run: runTitle, error: titleError } = useAiTitles(
     Boolean(state) && !staticState && !demoMode && !isMockRuntimeActive());
+  const aiDisabled = state?.settings.aiEnabled === false;
   const hasAiKey = isAiConfigured(state?.settings);
+  const aiSettingsUrl = aiDisabled ? 'options.html#ai-master' : 'options.html#ai-organize';
   const titles = useMemo(() => state ? displayTitles(Object.values(state.tabs), titleView) : undefined, [state, titleView]);
   const treeColors = useMemo(() => ({
     settings: { ...DEFAULT_TREE_COLORS, ...state?.settings.treeColors },
@@ -914,13 +916,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const quickDropTargets = useMemo(() => {
     if (!state) return [];
     const targetWinId = viewedWindowId ?? currentWindowId;
-    const wsById = new Map(state.workspaces.map(ws => [ws.id, ws]));
-    return normalizePanelOrder(state.panelOrder, state.workspaces, state.widgets ?? []).flatMap<QuickDropTarget>(ref => {
-      if (ref.kind === 'ungrouped') return [{ kind: 'ungrouped' as const }];
-      const ws = ref.kind === 'workspace' ? wsById.get(ref.id) : undefined;
-      if (!ws || (targetWinId !== null && ws.windowId !== null && ws.windowId !== targetWinId)) return [];
-      return [{ kind: 'workspace' as const, workspace: ws }];
-    });
+    return workspaceTargets(state, targetWinId);
   }, [state, viewedWindowId, currentWindowId]);
 
   const currentUngroupedKey = viewedWindowId !== null ? String(viewedWindowId) : 'default';
@@ -972,6 +968,8 @@ export const App: React.FC<SidePanelAppProps> = ({
   const measurePanelLayout = useFlipList(contentRef, `${panelFlipSignature}${dragSignature}:c${panelColumns}`, {
     itemSelector: ':scope > [data-flip-key]:not(.is-dragging-ws), :scope > .sp-columns > .sp-column > [data-flip-key]:not(.is-dragging-ws)',
     enabled: motionEnabled && !columnsJustChanged,
+    curves,
+    dragging: Boolean(panelDrag),
     maxAnimatedItems: panelDrag ? Infinity : 16,
     duration: panelDrag ? 360 : 420,
     exitAnimation: !panelDrag,
@@ -1228,8 +1226,8 @@ export const App: React.FC<SidePanelAppProps> = ({
         windowBadge={wsBadge}
         windowLabelMap={windowLabelMap}
         showTabWindowBadges={false}
-        locatedTabId={locatedTabId}
-        locatedWorkspaceId={locatedWorkspaceId}
+        locatedTabId={located?.tabId ?? null}
+        locatedWorkspaceId={located?.workspaceId ?? null}
         isAbsorbing={absorbedWorkspaceIds.has(entry.ws.id)}
         motionEnabled={motionEnabled}
         onAbsorbWorkspace={(id) => triggerWorkspaceAbsorb([id])}
@@ -1312,7 +1310,7 @@ export const App: React.FC<SidePanelAppProps> = ({
   const toolbarButtons: Record<ToolbarItem, React.ReactNode> = {
     search: (
       <div className="sp-search-bar" data-toolbar-key="search" title={tr("搜索标签页、链接、标签或工作区 (⌘K)")}>
-        <Search size={13} className="sp-search-icon" />
+        <Search data-hover-icon="search" size={13} className="sp-search-icon" />
         <input
           ref={searchInputRef}
           autoFocus={temporarySearch}
@@ -1361,7 +1359,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         title={state?.history?.undoLabel ? tr("撤回：{0} (⌘Z / Ctrl+Z)", tr(state.history.undoLabel)) : tr("暂无可撤回的操作")}
         disabled={!state?.history?.undoLabel || state.history.busy || historyPending}
         onClick={() => void handleHistory('UNDO', true)}
-      ><Undo2 size={15} /></button>
+      ><Undo2 data-hover-icon="undo" size={15} /></button>
     ),
     redo: (
       <button
@@ -1371,7 +1369,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         title={state?.history?.redoLabel ? tr("重做：{0} (⌘⇧Z / Ctrl+Shift+Z)", tr(state.history.redoLabel)) : tr("暂无可重做的操作")}
         disabled={!state?.history?.redoLabel || state.history.busy || historyPending}
         onClick={() => void handleHistory('REDO', true)}
-      ><Redo2 size={15} /></button>
+      ><Redo2 data-hover-icon="redo" size={15} /></button>
     ),
     collapse: (
       <button
@@ -1380,7 +1378,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         title={hasExpandedSections ? tr("全部折叠工作区") : expandTitle}
         onClick={handleToggleCollapseAll}
       >
-        {hasExpandedSections ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />}
+        {hasExpandedSections ? <ChevronsDownUp data-hover-icon="collapse" size={15} /> : <ChevronsUpDown data-hover-icon="expand" size={15} />}
       </button>
     ),
     playing: (
@@ -1399,7 +1397,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         title={tr("定位当前标签所在工作区")}
         onClick={handleLocate}
       >
-        <LocateFixed size={15} />
+        <LocateFixed data-hover-icon="locate" size={15} />
       </button>
     ),
     recent: (
@@ -1423,7 +1421,7 @@ export const App: React.FC<SidePanelAppProps> = ({
             setAddMenuOpen(v => !v);
           }}
         >
-          <Plus size={16} />
+          <Plus data-hover-icon="add" size={16} />
         </button>
         {addMenuPresence.mounted && (
           <div className="popover-menu sp-add-menu" data-presence={addMenuPresence.state}>
@@ -1456,6 +1454,12 @@ export const App: React.FC<SidePanelAppProps> = ({
 
   return (
     <div
+      style={{
+        '--tree-open-ease': motionEasing(curves, 'treeExpand'),
+        '--tree-close-ease': motionEasing(curves, 'treeCollapse'),
+        '--ws-open-ease': motionEasing(curves, 'workspaceExpand', 'var(--ease-out)'),
+        '--ws-close-ease': motionEasing(curves, 'workspaceCollapse', 'var(--ease-out)'),
+      } as React.CSSProperties}
       className={`sp-shell ${embedded ? 'is-embedded' : ''}`}
       onPointerDown={handlePointerDown}
       onClickCapture={e => {
@@ -1469,7 +1473,7 @@ export const App: React.FC<SidePanelAppProps> = ({
         {currentWindowId !== null && state && !demoMode && !staticState && !isMockRuntimeActive() &&
           <QuestGuide windowId={currentWindowId} />}
         <div className="sp-header-row" ref={toolbarLayoutRef}>
-          <div className="sp-actions" style={toolbarLayout(actions, searchWidth)}>
+          <div className="sp-actions" {...iconHover} style={toolbarLayout(actions, searchWidth)}>
             {actions.map(key => <React.Fragment key={key}>{toolbarButtons[key]}</React.Fragment>)}
           </div>
         </div>
@@ -1487,7 +1491,7 @@ export const App: React.FC<SidePanelAppProps> = ({
           ),
         } as React.CSSProperties}
       >
-        <main className="sp-content" ref={contentRef} data-columns={panelColumns}>
+        <main className="sp-content" {...iconHover} ref={contentRef} data-columns={panelColumns}>
           {!staticState && <StorageNotice />}
           {loadFailed ? (
             <div className="ws-empty ws-empty-illustrated" role="alert">
@@ -1516,6 +1520,7 @@ export const App: React.FC<SidePanelAppProps> = ({
             query={searchQuery}
             enabled={state.settings.aiSemanticSearch === true}
             hasAi={hasAiKey}
+            aiDisabled={aiDisabled}
             hasLocalResults={panelItems.length > 0}
             onSelectTab={(match) => {
               if (match.tabId === undefined) return;
@@ -1549,12 +1554,14 @@ export const App: React.FC<SidePanelAppProps> = ({
                 }
               });
             }}
-            onOpenAiSettings={() => openExtensionPage('options.html#ai-organize')}
+            onOpenAiSettings={() => openExtensionPage(aiSettingsUrl)}
           />
         )}
 
-          <AiPlanning state={state} setup={setup} settings={() => openExtensionPage('options.html#ai-organize')} toast={showToast}>
-            <TreeColorContext.Provider value={treeColors}>{panelContent}</TreeColorContext.Provider>
+          <AiPlanning state={state} setup={setup} settings={() => openExtensionPage(aiSettingsUrl)} toast={showToast}>
+            <MotionCurveContext.Provider value={curves}>
+              <TreeColorContext.Provider value={treeColors}>{panelContent}</TreeColorContext.Provider>
+            </MotionCurveContext.Provider>
           </AiPlanning>
         </main>
 
@@ -1576,23 +1583,23 @@ export const App: React.FC<SidePanelAppProps> = ({
         />
       </div>
 
-      <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={hasAiKey}
+      {!aiDisabled && <TitleProgress view={titleView} run={runTitle} error={titleError} hasKey={hasAiKey}
         settings={() => {
           if (!hasAiKey && setup) void setup(tr("返回原网页"), () => showToast(tr("AI 已连接")));
           else openExtensionPage(hasAiKey ? 'options.html#ai-titles' : 'options.html#ai-organize');
-        }} />
-      <footer className="sp-footer">
+        }} />}
+      <footer className="sp-footer" {...iconHover}>
         {!demoMode && state && !staticState && !isMockRuntimeActive() && <QuestShortcut state={state} />}
         {!demoMode && (
           <button type="button" className="sp-footer-btn sp-feedback" aria-label={tr("反馈问题")} title={tr("反馈问题")}
             onClick={() => openExtensionPage('options.html#feedback')}>
-            <MessageSquarePlus size={14} aria-hidden="true" />
+            <MessageSquarePlus data-hover-icon="feedback" size={14} aria-hidden="true" />
             <span>{tr("反馈问题")}</span>
           </button>
         )}
         <button type="button" className="sp-footer-btn sp-settings" title={tr("设置")} aria-label={tr("设置")}
           data-toolbar-key="settings" onClick={() => openExtensionPage('options.html')}>
-          <Settings size={14} aria-hidden="true" />
+          <Settings data-hover-icon="settings" size={14} aria-hidden="true" />
           <span>{tr("设置")}</span>
         </button>
       </footer>

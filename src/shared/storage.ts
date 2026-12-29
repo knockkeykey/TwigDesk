@@ -2,6 +2,7 @@ import { migrateAiProvider, recommendedAiProvider } from './aiProvider';
 import { tr } from './i18n';
 import { DEFAULT_EXPANDED_WORKSPACES, workspaceLimit } from './workspaceExpansion';
 import { DEFAULT_EXPANDED_TREES, treeLimit } from './treeExpansion';
+import { normalizeMotionCurves } from './motionCurves';
 import { ANIMATION_SPEED, animationSpeed } from './animationSpeed';
 import { toolbarOrder, DEFAULT_SEARCH_WIDTH, DEFAULT_TOOLBAR } from './toolbar';
 import {
@@ -74,6 +75,8 @@ export function createDefaultSettings(): Settings {
     originRailEnabled: true,
     originRailOpacity: DEFAULT_ORIGIN_RAIL_OPACITY,
     visitTrailOpacity: DEFAULT_VISIT_TRAIL_OPACITY,
+    iconHoverEnabled: true,
+    motionCurves: {},
     treeExpandSpeed: ANIMATION_SPEED.defaultValue,
     treeCollapseSpeed: ANIMATION_SPEED.defaultValue,
     tabRemovalSpeed: ANIMATION_SPEED.defaultValue,
@@ -100,6 +103,7 @@ export function createDefaultSettings(): Settings {
     todoReminderEnabled: true,
     todoReminderLeadMinutes: 15,
     cleanupStaleDays: 7,
+    aiEnabled: true,
     aiProvider: recommendedAiProvider(),
     aiProviderAuto: true,
     aiBaseUrl: '',
@@ -109,6 +113,7 @@ export function createDefaultSettings(): Settings {
     aiReading: 'deep',
     aiExcludedSites: '',
     organizeUseAi: true,
+    organizeMoveToWorkspaces: false,
     aiReadPageHeading: true,
     aiAutoNameVirtualTab: true,
     aiOrganizeVirtualFolder: true,
@@ -201,6 +206,8 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       ? saved.toolbarSearchIndex : 0,
     originRailOpacity: clampPercent(saved.originRailOpacity, defaults.originRailOpacity!),
     visitTrailOpacity: clampPercent(saved.visitTrailOpacity, defaults.visitTrailOpacity!),
+    iconHoverEnabled: saved.iconHoverEnabled !== false,
+    motionCurves: normalizeMotionCurves(saved.motionCurves),
     treeExpandSpeed: animationSpeed(saved.treeExpandSpeed),
     treeCollapseSpeed: animationSpeed(saved.treeCollapseSpeed),
     tabRemovalSpeed: animationSpeed(saved.tabRemovalSpeed),
@@ -214,6 +221,7 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.cleanupStaleDays === 'number' && saved.cleanupStaleDays >= 1
         ? Math.min(90, Math.round(saved.cleanupStaleDays))
         : defaults.cleanupStaleDays,
+    aiEnabled: saved.aiEnabled !== false,
     ...migrateAiProvider(saved),
     aiBaseUrl: typeof saved.aiBaseUrl === 'string' ? saved.aiBaseUrl.trim() : '',
     aiModel: typeof saved.aiModel === 'string' ? saved.aiModel.trim() : '',
@@ -228,6 +236,10 @@ export function migrateSettings(saved: Partial<Settings>): Settings {
       typeof saved.organizeUseAi === 'boolean'
         ? saved.organizeUseAi
         : defaults.organizeUseAi,
+    organizeMoveToWorkspaces:
+      typeof saved.organizeMoveToWorkspaces === 'boolean'
+        ? saved.organizeMoveToWorkspaces
+        : defaults.organizeMoveToWorkspaces,
     aiReadPageHeading:
       typeof saved.aiReadPageHeading === 'boolean'
         ? saved.aiReadPageHeading

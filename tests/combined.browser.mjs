@@ -16,7 +16,8 @@ await once(server, 'listening');
 let browser, panel;
 const capture = async name => {
   if (panel) await panel.run(async () => {
-    await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(()=>{})));
+    const target = document.querySelector('dialog[open]');
+    if (target) await Promise.all(target.getAnimations({ subtree: true }).filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(()=>{})));
   });
   if (panel && process.env.TABSPACE_SNAPSHOT_DIR) await writeFile(join(process.env.TABSPACE_SNAPSHOT_DIR, name + '.png'),
     Buffer.from((await panel.cdp('Page.captureScreenshot')).data,'base64'));
@@ -33,6 +34,7 @@ try {
       const body = JSON.parse(init.body);
       const input = JSON.parse(body.messages[1].content);
       calls.push(input);
+      if (globalThis.timeoutPlan) return { ok: true, async json() { throw new DOMException('private', 'AbortError'); } };
       if (globalThis.hold) await new Promise((_,reject) => init.signal.addEventListener('abort', () => {
         globalThis.aborted = true;
         reject(new DOMException('cancel','AbortError'));
@@ -84,7 +86,7 @@ try {
     await present(selector);
     await panel.run(async s => {
       document.querySelector(s).scrollIntoView({ block:'center' });
-      await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(()=>{})));
+      await Promise.all(document.querySelector(s).getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(()=>{})));
     },selector);
     await click(selector);
     await present('.ws-organize-menu[data-presence="open"] .combined-entry button');
@@ -188,6 +190,32 @@ try {
   await wait;
   await worker.run(() => { globalThis.hold=false; });
   console.log('PASS changed structure and navigation protection, local fallback, cancellation');
+  await worker.run(() => { globalThis.timeoutPlan = true; });
+  const beforeTimeout = (await pages()).map(t => t.tabId);
+  await open();
+  await present('.combined-dialog [role="alert"]');
+  assert.ok(await has('.combined-dialog [data-scene="failure"]'));
+  assert.ok(!await has('.combined-summary, .combined-dialog .smart-dialog-button'));
+  const message = await panel.run(() => document.querySelector('.combined-dialog [role="alert"]').textContent);
+  assert.equal(message.match(/超时/g)?.length, 1);
+  assert.match(message, /未关闭/);
+  await capture('combined-timeout-dark');
+  await panel.cdp('Emulation.setEmulatedMedia',{ features:[{name:'prefers-color-scheme',value:'light'}] });
+  await capture('combined-timeout');
+  await until(() => options.run(async () => {
+    const get = req => new Promise(resolve => { req.onsuccess = () => resolve(req.result); });
+    const db = await get(indexedDB.open('tabspace-diagnostics'));
+    const rows = await get(db.transaction('events').objectStore('events').getAll());
+    db.close();
+    return rows.some(r => r.action === '清扫并整理预览' && r.phase === '模型请求' && r.failed &&
+      r.reason === '请求超时' && r.detail.includes('读取响应正文超时'));
+  }), 'combined timeout diagnostic');
+  await click('.combined-dialog .combined-link');
+  await ready();
+  assert.deepEqual((await pages()).map(t => t.tabId), beforeTimeout);
+  await close(); await waitClose();
+  await worker.run(() => { globalThis.timeoutPlan = false; });
+  console.log('PASS illustrated timeout, local preview without changing tabs');
   await settings({organizeUseAi:false,cleanupUseAi:false});
   const a = await add('Loose',null);
   const b = await add('Loose',null);
@@ -201,16 +229,24 @@ try {
   await click('.combined-toast button');
   await until(async () => Object.values((await state()).tabs).filter(t => t.url === url('Loose')).length === 2,'loose undo');
   console.log('PASS ungrouped local combined apply and undo without creating workspaces');
-  // Changing scope must not silently select a page the user decided to keep.
-  await open(); await ready();
-  const keep = await panel.run(() => Number(document.querySelector('[data-close-tab]:checked').dataset.closeTab));
-  await click(choice(keep)); await present(visible(keep));
-  await click('.combined-dialog .ai-scope-switch');
+  // Enabling organizeMoveToWorkspaces via Organize settings applies to combined preview too.
+  await settings({ organizeUseAi: true, cleanupUseAi: true, organizeMoveToWorkspaces: false });
+  await panel.cdp('Page.bringToFront');
+  await click(trigger);
+  await present('.ws-organize-menu[data-presence="open"] [aria-label="整理更多设置"]');
+  await click('.ws-organize-menu [aria-label="整理更多设置"]');
+  await present('.ws-organize-menu [aria-label="移入已有或新建工作区"]');
+  await click('.ws-organize-menu [aria-label="移入已有或新建工作区"]');
+  await until(async () => (await state()).settings.organizeMoveToWorkspaces === true, 'moveToWorkspaces persisted');
+  await click('.ws-organize-menu .ws-organize-back');
+  await present('.ws-organize-menu .combined-entry button');
+  await click('.ws-organize-menu .combined-entry button');
+  await ready();
   await present('.combined-dialog .ai-target');
-  assert.ok(await has(visible(keep)));
-  assert.ok(!await has(choice(keep)+':checked'));
+  assert.equal(await has('.combined-dialog .ai-scope-switch'), false, 'scope switch moved out of combined dialog');
   await close(); await waitClose();
-  console.log('PASS user deselection survives a scope change');
+  await settings({ organizeUseAi: false, cleanupUseAi: false, organizeMoveToWorkspaces: false });
+  console.log('PASS organizeMoveToWorkspaces setting controls combined workspace destinations without in-dialog scope switch');
   // A rejected snapshot must never be bypassed, even if the caller supplied the flag.
   await panel.cdp('Page.bringToFront');
   await add('Docs');

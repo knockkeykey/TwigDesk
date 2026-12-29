@@ -45,11 +45,10 @@ export function PercentSliderRow({
     setDraft(null);
     if (draft !== value) onChange(draft);
   };
-  return (
+  const row = (
     <div className="opt-row opt-slider-row">
       {icon ? (
-        <SettingRowLead icon={icon} tint={tint} title={label} description={description}
-          extra={preview?.(displayed, draft !== null)} />
+        <SettingRowLead icon={icon} tint={tint} title={label} description={description} />
       ) : (
         <div>
           <div className="opt-row-title">{label}</div>
@@ -102,6 +101,7 @@ export function PercentSliderRow({
       </div>
     </div>
   );
+  return preview ? <>{preview(displayed, draft !== null)}{row}</> : row;
 }
 
 export function TreeColorOptions({ value, onChange }: {

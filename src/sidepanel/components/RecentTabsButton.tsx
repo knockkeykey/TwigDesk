@@ -76,7 +76,7 @@ export const RecentTabsButton: React.FC<{
       onClick={() => topTab && void returnToTab(topTab.tabId)}
       onJump={returnToTab}
     >
-      <ArrowLeft size={15} />
+      <ArrowLeft data-hover-icon="recent" size={15} />
     </TabJumpButton>
   );
 };

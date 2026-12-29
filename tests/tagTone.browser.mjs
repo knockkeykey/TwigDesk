@@ -59,7 +59,7 @@ try {
   const groups = async () => (await state()).settings.smartGroupRules;
   const original = await groups();
   await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(4)');
+  await clickElement(page, '#opt-tab-organize');
   await groupClick('.opt-toolbar .btn-secondary');
   assert.ok(await exists('#smart-groups dialog:modal .tg-form label:first-child input:focus'));
   await groupSet('label input', '临时草稿');
@@ -114,7 +114,7 @@ try {
   await page.cdp('Emulation.setEmulatedMedia', { features: [] });
   await page.cdp('Page.reload');
   await until(() => exists('#smart-groups .sg-card-row:last-child .tag-pill'), 'reload group');
-  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(4)');
+  await clickElement(page, '#opt-tab-organize');
   assert.equal(
     await page.run(() => document.querySelector('.sg-card-row:last-child .sg-row-name').textContent),
     '项目资料',
@@ -122,7 +122,7 @@ try {
   await groupClick('.sg-card-row:last-child .btn-danger-icon');
   await until(async () => (await groups()).length === original.length, 'remove group');
   assert.deepEqual(await groups(), original);
-  await clickElement(page, '#opt-panel-settings .opt-nav-item:nth-child(3)');
+  await clickElement(page, '#opt-tab-tags');
 
   await click('.rule-row-card [role=switch][aria-checked=true]');
   await click('.is-disabled .tg-heading');

@@ -17,7 +17,7 @@ import type { AiOrganizeSection, AiSuggestion, AppState, CleanupTarget, TabNode,
 import { AiOrganizePreviewDialog } from './AiOrganizePreviewDialog';
 import { TabFavicon } from '../../shared/TabFavicon';
 
-type Task = { target: CleanupTarget; name: string; cleanup: boolean; combined?: boolean; local?: boolean; moveToWorkspaces?: boolean };
+type Task = { rebuild?: boolean; target: CleanupTarget; name: string; cleanup: boolean; combined?: boolean; local?: boolean; moveToWorkspaces?: boolean };
 function planAction(task: Task, action: 'start' | 'cancel' | 'retry' | 'consent' | 'regenerate' | 'scope' | 'confirm', adjusted?: boolean) {
   if (task.combined) return;
   trackUiEvent('ai_plan_action', {
@@ -27,11 +27,12 @@ function planAction(task: Task, action: 'start' | 'cancel' | 'retry' | 'consent'
 }
 type Result = {
   planId?: string; batchCount?: number; actionId?: string;
-  ok: boolean; error?: string; needsApiKey?: boolean; needsConsent?: 'standard' | 'deep';
+  ok: boolean; cancelled?: boolean; error?: string; needsApiKey?: boolean; needsConsent?: 'standard' | 'deep';
   layout?: AiLayout; sections?: AiOrganizeSection[]; targets?: Pick<Workspace, 'id' | 'name'>[];
   tabs?: TabNode[]; suggestions?: AiSuggestion[]; signature?: string; protectedCount?: number;
 };
 type Toggle = 'organizeUseAi' | 'cleanupUseAi';
+type SettingToggle = Toggle | 'organizeMoveToWorkspaces';
 type TitleRequest = { target: CleanupTarget; tabId?: number; identity?: string; confirm: () => void };
 type VirtualNameRequest = { target: CleanupTarget; tabId: number; confirm: () => void };
 type KeyPrompt = { feature: Toggle; target: CleanupTarget; task?: Task; returnToMenu?: () => void }
@@ -39,24 +40,34 @@ type KeyPrompt = { feature: Toggle; target: CleanupTarget; task?: Task; returnTo
   | { feature: 'virtualName'; request: VirtualNameRequest };
 const cleanupUnavailable = () => tr("未收到扩展后台的清扫结果。请先核对标签页，再重新预览。");
 export const AiMenu = createContext<{
-  organizeUseAi?: boolean; cleanupUseAi?: boolean;
+  organizeUseAi?: boolean; organizeMoveToWorkspaces?: boolean; cleanupUseAi?: boolean;
+  localOrganizeToast?: (text: string) => void;
+  localCleanupHint?: React.ReactNode;
   toggle: (key: Toggle, target: CleanupTarget, returnToMenu: () => void) => void;
+  toggleMoveToWorkspaces: () => void;
   start: (task: Task, returnToMenu: () => void) => void;
   requireTitleKey: (request: TitleRequest) => boolean;
   requireVirtualNameKey: (request: VirtualNameRequest) => boolean;
-}>({ toggle() {}, start() {}, requireTitleKey: () => false, requireVirtualNameKey: () => false });
+}>({ toggle() {}, toggleMoveToWorkspaces() {}, start() {}, requireTitleKey: () => false, requireVirtualNameKey: () => false });
 
 export function AiPlanning({ state, settings, setup, toast, children }: {
   setup?: ReturnType<typeof usePanelSetup>;
   state?: AppState | null; settings: () => void; toast: (text: string) => void; children: React.ReactNode;
 }) {
   const [prompt, setPrompt] = useState<KeyPrompt>();
+  const aiDisabled = state?.settings.aiEnabled === false;
   const hasKey = isAiConfigured(state?.settings);
+  const explainDisabled = () => {
+    setNotice({ text: tr("AI 总开关已关闭") });
+    return false;
+  };
   const requireTitleKey = (request: TitleRequest) => {
+    if (aiDisabled) return explainDisabled();
     if (!hasKey) setPrompt({ feature: 'titles', request });
     return hasKey;
   };
   const requireVirtualNameKey = (request: VirtualNameRequest) => {
+    if (aiDisabled) return explainDisabled();
     if (!hasKey) setPrompt({ feature: 'virtualName', request });
     return hasKey;
   };
@@ -67,15 +78,18 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   const request = useRef<string>();
   const selection = useRef<CombinedSelection>();
   const [progress, setProgress] = useState('');
-  const [notice, setNotice] = useState<{ text: string; actionId: string }>();
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const [notice, setNotice] = useState<{ text: string; actionId?: string }>();
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(undefined), 5200);
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    const listener = (msg: { type: string; requestId: string; total: number; protectedCount: number; duplicates: number; phase: string }) => {
-      if (msg.type === 'COMBINED_PROGRESS' && request.current === msg.requestId)
+    const listener = (msg: { type: string; requestId: string; seconds: number; total: number; protectedCount: number; duplicates: number; phase: string }) => {
+      if (!request.current || request.current !== msg.requestId) return;
+      if (msg.type === 'AI_PLAN_WAIT') setWaitSeconds(msg.seconds);
+      if (msg.type === 'COMBINED_PROGRESS')
         setProgress(tr("已读取 ") + msg.total + tr(" 页 · 保护 ") + msg.protectedCount + tr(" 页 · 重复 ") + msg.duplicates + tr(" 页\n") + msg.phase);
     };
     globalThis.chrome?.runtime?.onMessage?.addListener(listener);
@@ -88,9 +102,19 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     if (task) planAction(task, 'cancel');
     close();
   };
+  useEffect(() => {
+    setNotice(prev => prev?.actionId ? prev : undefined);
+    if (!aiDisabled) return;
+    setPrompt(undefined);
+    if (task && !task.local && !applying) {
+      cancel();
+      explainDisabled();
+    }
+  }, [aiDisabled]);
   const start = async (next: Task, consent?: Result['needsConsent'], returnToMenu?: () => void, current = state,
     options: { refresh?: boolean; batchCount?: number; fallbackId?: string } = {}) => {
     const missingKey = () => {
+      if (current?.settings.aiEnabled === false) { close(); explainDisabled(); return; }
       close();
       setPrompt({ feature: next.cleanup ? 'cleanupUseAi' : 'organizeUseAi', target: next.target, task: next, returnToMenu });
     };
@@ -99,25 +123,32 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
         true, { source: '侧栏', phase: '校验', reason: '未配置 AI 服务' });
       return missingKey();
     }
+    // Keep a local preview local on refresh, even if AI is configured in another tab.
+    const local = next.local || (next.combined && !isAiConfigured(current?.settings));
+    const effectiveMove = !next.cleanup && !local && !!current?.settings.organizeUseAi
+      && (next.moveToWorkspaces ?? !!current?.settings.organizeMoveToWorkspaces);
+    const resolvedTask: Task = { ...next, local, moveToWorkspaces: effectiveMove };
     const id = ++version.current;
     setProgress('');
+    setWaitSeconds(0);
     setNotice(undefined);
-    setTask(next);
+    setTask(resolvedTask);
     setResult(undefined);
     try {
-      const requestId = next.combined ? crypto.randomUUID() : undefined;
+      const requestId = crypto.randomUUID();
       request.current = requestId;
-      const response = await sendMessage<Result>(requestId ? {
-        type: 'PREVIEW_COMBINED', ...next.target, consent, requestId, local: next.local,
-        moveToWorkspaces: next.moveToWorkspaces, ...options,
+      const response = await sendMessage<Result>(next.combined || next.rebuild ? {
+        type: 'PREVIEW_COMBINED', ...resolvedTask.target, consent, requestId, local: resolvedTask.local,
+        rebuild: next.rebuild ? next.combined ? 'combined' : 'organize' : undefined,
+        moveToWorkspaces: resolvedTask.moveToWorkspaces, ...options,
       } : {
-        type: next.cleanup ? 'PREVIEW_AI_CLEANUP' : 'PREVIEW_AI_ORGANIZE_WORKSPACE', ...next.target, consent,
-        moveToWorkspaces: next.moveToWorkspaces,
+        type: resolvedTask.cleanup ? 'PREVIEW_AI_CLEANUP' : 'PREVIEW_AI_ORGANIZE_WORKSPACE', ...resolvedTask.target, requestId, consent,
+        moveToWorkspaces: resolvedTask.moveToWorkspaces,
       });
       if (id !== version.current) return;
       request.current = undefined;
       if (response?.needsApiKey) return missingKey();
-      if (next.combined && response?.ok && !response.planId) {
+      if (response?.cancelled || ((next.combined || next.rebuild) && response?.ok && !response.planId)) {
         setResult({ ok: false, error: tr("本次分析已取消，请重新分析。") });
         return;
       }
@@ -131,7 +162,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     setNotice(undefined);
     close();
     const res = await sendMessage<{ok: boolean; changed?: boolean; error?: string}>({ type: 'UNDO', expectedAction: actionId }).catch(() => null);
-    toast(res?.ok && res.changed ? tr("已撤销清扫并整理") : res?.error || tr("未能撤销，请核对操作历史"));
+    toast(res?.ok && res.changed ? tr("已撤销本次操作") : res?.error || tr("未能撤销，请核对操作历史"));
   };
   const applyCombined = async (sections: AiOrganizeSection[], tabIds: number[]) => {
     if (!task || !result?.planId || applying) return;
@@ -140,7 +171,7 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
       const res = await sendMessage<Result & {closedCount?:number; organizedCount?:number; skipped?:number}>({
         type: 'APPLY_COMBINED', ...task.target, planId: result.planId, sections, tabIds,
       });
-      const summary = res?.closedCount == null ? '' : tr("已关闭 {0} 个，整理 {1} 个", res.closedCount, res.organizedCount ?? 0);
+      const summary = res?.closedCount == null ? '' : !task.combined ? tr("AI 整理完成，可撤销") : tr("已关闭 {0} 个，整理 {1} 个", res.closedCount, res.organizedCount ?? 0);
       if (!res?.ok || res.skipped) {
         setResult({ ok: false, actionId: res?.actionId, error: [summary,
           res?.skipped ? res.skipped + tr(" 个页面已变化或受保护，已跳过") : '',
@@ -175,24 +206,29 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
     } catch { setResult({ ok: false, error: choices ? cleanupUnavailable() : tr("请检查页面状态后重新预览") }); }
     finally { setApplying(false); }
   };
-  const setMode = async (key: Toggle, enabled: boolean, current = state) => {
+  const setMode = async (key: SettingToggle, enabled: boolean, current = state) => {
     if (!current) return false;
     try {
-      const res = await sendMessage({ type: 'UPDATE_SETTINGS', preserveAnalytics: true, settings: { ...current.settings, [key]: enabled } });
+      const res = await sendMessage({ type: 'UPDATE_SETTINGS', preserveAnalytics: true, aiMaster: 'preserve', settings: { ...current.settings, [key]: enabled } });
       if (res?.ok) return true;
     } catch { /* Report a rejected write and a lost connection the same way. */ }
     toast(tr("设置未保存，请重试"));
     return false;
   };
   const toggle = (key: Toggle, target: CleanupTarget, returnToMenu: () => void) => {
-    const enabled = !state?.settings[key];
-    if (enabled && !hasKey) setPrompt({ feature: key, target, returnToMenu });
-    else void setMode(key, enabled);
+    if (aiDisabled) { explainDisabled(); return; }
+    if (!hasKey) setPrompt({ feature: key, target, returnToMenu });
+    else void setMode(key, !state?.settings[key]);
+  };
+  const toggleMoveToWorkspaces = () => {
+    if (aiDisabled) { explainDisabled(); return; }
+    if (!state?.settings.organizeUseAi) return;
+    void setMode('organizeMoveToWorkspaces', !state.settings.organizeMoveToWorkspaces);
   };
   const useLocalMode = async () => {
     if (!prompt || prompt.feature === 'titles' || prompt.feature === 'virtualName') return;
     setPrompt(undefined);
-    if (prompt.task?.combined) return void start({ ...prompt.task, local: true });
+    if (prompt.task?.combined) return void start({ ...prompt.task, local: true, moveToWorkspaces: false });
     if (state?.settings[prompt.feature] && !await setMode(prompt.feature, false)) return;
     if (prompt.returnToMenu) prompt.returnToMenu();
     else toast(tr("已切换到本地模式"));
@@ -242,35 +278,63 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
       record('resumed');
     });
   };
-  return <AiMenu.Provider value={{ organizeUseAi: state?.settings.organizeUseAi, cleanupUseAi: state?.settings.cleanupUseAi,
-    toggle, start: (next, reopen) => { planAction(next, 'start'); void start(next, undefined, reopen); }, requireTitleKey, requireVirtualNameKey }}>
+  const offerOrganize = !hasKey && state?.settings.organizeUseAi;
+  const offerCleanup = !hasKey && state?.settings.cleanupUseAi;
+  const configureFromResult = () => {
+    setNotice(undefined);
+    if (!setup) return settings();
+    void setup(tr("返回原网页"), () => toast(tr("AI 已连接")));
+  };
+  const waitHint = waitSeconds > 0 && !result && task ? <>
+    <p role="status" className="ws-dialog-empty-desc">{tr("已等待 {0} 秒，仍在分析中。", waitSeconds)}</p>
+    {task.combined && !task.rebuild && !task.local && <button type="button" className="combined-link" onClick={() => {
+      if (request.current) void sendMessage({ type: 'CANCEL_COMBINED', requestId: request.current }).catch(() => {});
+      void start({ ...task, local: true, moveToWorkspaces: false });
+    }}>{tr("使用本地规则预览")}</button>}
+  </> : null;
+  const localHint = <div className="local-plan-hint">
+    {aiDisabled ? tr("AI 总开关已关闭") + ' · ' : null}{tr("本次使用本地规则。")}
+    {!aiDisabled && <button type="button" onClick={configureFromResult}>{tr("配置 AI")}</button>}
+  </div>;
+  return <AiMenu.Provider value={{
+    organizeUseAi: hasKey && state?.settings.organizeUseAi,
+    organizeMoveToWorkspaces: hasKey && state?.settings.organizeMoveToWorkspaces,
+    cleanupUseAi: hasKey && state?.settings.cleanupUseAi,
+    localOrganizeToast: offerOrganize && !aiDisabled ? text => setNotice({ text }) : undefined,
+    localCleanupHint: offerCleanup && localHint,
+    toggle,
+    toggleMoveToWorkspaces,
+    start: (next, reopen) => { planAction(next, 'start'); void start(next, undefined, reopen); },
+    requireTitleKey,
+    requireVirtualNameKey,
+  }}>
     {children}
-    {notice && <div className="sp-toast combined-toast" role="status" data-presence="open">
-      {notice.text} <button onClick={() => undo(notice.actionId)}>{tr("撤销")}</button>
+    {notice && (notice.actionId || offerOrganize || aiDisabled) && <div className="sp-toast combined-toast" role="status" data-presence="open">
+      {notice.text} {notice.actionId
+        ? <button onClick={() => undo(notice.actionId!)}>{tr("撤销")}</button>
+        : aiDisabled ? <button onClick={() => { setNotice(undefined); settings(); }}>{tr("AI 管理")}</button>
+        : <button onClick={configureFromResult}>{tr("配置 AI")}</button>}
     </div>}
-    {prompt && (prompt.feature === 'titles'
+    {!aiDisabled && prompt && (prompt.feature === 'titles'
       ? <AiKeyDialog provider={aiProviderFor(state?.settings)} feature={'标题精简'} configure={configure} close={dismiss} />
       : prompt.feature === 'virtualName'
       ? <AiKeyDialog provider={aiProviderFor(state?.settings)} feature={'虚拟页命名'} configure={configure} close={dismiss} />
       : <AiKeyDialog provider={aiProviderFor(state?.settings)} feature={prompt.task?.combined ? '清扫并整理' : prompt.feature === 'cleanupUseAi' ? '清扫' : '整理'} configure={configure}
           close={dismiss} local={useLocalMode} />)}
     {task && (result?.needsConsent || task.cleanup
-      ? <PlanningDialog key={version.current} task={task} result={result} close={cancel} applying={applying}
+      ? <PlanningDialog waitHint={waitHint} key={version.current} task={task} result={result} close={cancel} applying={applying}
           proceed={() => { planAction(task, result?.needsConsent ? 'consent' : 'retry'); void start(task, result?.needsConsent); }} settings={settings} confirm={choices => apply([], choices)} />
-      : <AiOrganizePreviewDialog key={task.combined ? result?.planId ?? version.current : 'organize'} workspaceName={task.name}
-          combined={task.combined ? {
+      : <AiOrganizePreviewDialog waitHint={waitHint} key={task.combined || task.rebuild ? result?.planId ?? version.current : 'organize'} workspaceName={task.name}
+          combined={task.combined || task.rebuild ? {
+            onlyOrganize: !task.combined,
             selection,
+            localHint: task.local && (offerOrganize || offerCleanup) && localHint,
             plan: result?.planId ? result as CombinedPlan & Result : undefined, progress, batches: result?.batchCount,
             proceed: () => void start(task, undefined, undefined, state, { batchCount: result?.batchCount, refresh: true }),
             fallback: () => void start(task, undefined, undefined, state, { fallbackId: result?.planId }),
             undo: result?.actionId ? () => void undo(result.actionId!) : undefined, apply: applyCombined,
           } : undefined}
           moveToWorkspaces={task.moveToWorkspaces === true}
-          onChangeScope={moveToWorkspaces => {
-            const next = { ...task, moveToWorkspaces };
-            planAction(next, 'scope');
-            void start(next);
-          }}
           layout={result?.layout} tabs={result?.tabs ?? Object.values(state?.tabs ?? {})} targets={result?.targets}
           sections={result?.sections ?? null} loading={!result} applying={applying} error={result?.error ?? null}
           onRegenerate={() => { planAction(task, result?.error ? 'retry' : 'regenerate'); void start(task, undefined, undefined, state, { refresh: true }); }}
@@ -278,8 +342,8 @@ export function AiPlanning({ state, settings, setup, toast, children }: {
   </AiMenu.Provider>;
 }
 
-function PlanningDialog({ task, result, close, applying, proceed, confirm, settings }: {
-  task: Task; result?: Result; close: () => void; applying: boolean; proceed: () => void;
+function PlanningDialog({ task, waitHint, result, close, applying, proceed, confirm, settings }: {
+  task: Task; waitHint: React.ReactNode; result?: Result; close: () => void; applying: boolean; proceed: () => void;
   confirm: (choices: AiSuggestion[]) => void; settings: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -347,9 +411,14 @@ function PlanningDialog({ task, result, close, applying, proceed, confirm, setti
         <div className="ws-dialog-empty">
           <EmptyIllustration variant="idle" size={96} />
           <p className="ws-dialog-empty-title" role="status">{tr("正在分析可清扫的页面…")}</p>
+          {waitHint}
         </div>
-      ) : result.error ? <p className="smart-dialog-error" role="alert">{result.error}</p> :
-      rows.length === 0 ? (
+      ) : result.error ? (
+        <div className="ws-dialog-empty" role="alert">
+          <EmptyIllustration variant="failure" size={96} />
+          <p className="ws-dialog-empty-title is-error">{result.error}</p>
+        </div>
+      ) : rows.length === 0 ? (
         <div className="ws-dialog-empty">
           <EmptyIllustration variant="success" size={96} />
           <p className="ws-dialog-empty-title">{tr("没有需要清扫的页面")}</p>

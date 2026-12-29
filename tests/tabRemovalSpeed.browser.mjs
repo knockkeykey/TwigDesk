@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'twigdesk-tab-removal-speed-'));
-const slider = '#appearance input[aria-label="关闭标签页动画速度"]';
+const slider = '#motion input[aria-label="关闭标签页动画速度"]';
 let browser;
 try {
-  browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--window-size=1280,920']);
+  browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile, ['--window-size=1280,920', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']);
   const panel = await browser.page('sidepanel.html');
   const send = async (type, data = {}) => {
     const result = await panel.run(msg => chrome.runtime.sendMessage(msg), { type, ...data });

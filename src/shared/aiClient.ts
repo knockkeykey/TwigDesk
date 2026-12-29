@@ -69,6 +69,8 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderPreset, AiProviderPresetInfo>
 };
 
 export interface ResolvedAiConfig {
+  enabled: boolean;
+  configured: boolean;
   provider: AiProviderPreset;
   baseUrl: string;
   model: string;
@@ -114,9 +116,11 @@ export function resolveAiConfig(settings?: Partial<Settings> | null): ResolvedAi
   const isLocal = baseUrl ? isLocalAiUrl(baseUrl) : provider === 'ollama';
   const requiresApiKey = preset.requiresApiKey;
   const isDeepSeek = provider === 'deepseek' || /^https:\/\/api\.deepseek\.com\b/i.test(baseUrl);
-  const ready = Boolean(baseUrl && model && (!requiresApiKey || apiKey));
+  const enabled = settings?.aiEnabled !== false;
+  const configured = Boolean(baseUrl && model && (!requiresApiKey || apiKey));
   const displayName = `${preset.label}${model ? ' · ' + model : ''}`;
   return {
+    enabled,
     provider,
     baseUrl,
     model,
@@ -124,7 +128,8 @@ export function resolveAiConfig(settings?: Partial<Settings> | null): ResolvedAi
     requiresApiKey,
     isDeepSeek,
     isLocal,
-    ready,
+    configured,
+    ready: enabled && configured,
     displayName,
   };
 }
@@ -135,7 +140,18 @@ export function isAiConfigured(settings?: Partial<Settings> | null): boolean {
 
 export function aiConfigSignature(settings?: Partial<Settings> | null): string {
   const cfg = resolveAiConfig(settings);
-  return JSON.stringify([cfg.provider, cfg.baseUrl, cfg.model, Boolean(cfg.apiKey), cfg.apiKey]);
+  return JSON.stringify([cfg.provider, cfg.baseUrl, cfg.model, cfg.enabled, cfg.apiKey]);
+}
+
+export const aiDisabledMessage = () => tr("AI 总开关已关闭");
+export class AiDisabledError extends Error {
+  constructor() { super(aiDisabledMessage()); }
+}
+const pendingRequests = new Set<AbortController>();
+
+export function cancelAiRequests() {
+  for (const controller of pendingRequests) controller.abort(new AiDisabledError());
+  pendingRequests.clear();
 }
 
 export class AiClientHttpError extends Error {
@@ -154,6 +170,12 @@ export class AiClientHttpError extends Error {
   }
 }
 
+export class AiRequestTimeout extends Error {
+  constructor(readonly phase: 'headers' | 'body') {
+    super(tr("AI 请求超时，请稍后重试"));
+  }
+}
+
 export interface AiChatRequestOptions {
   feature: AiUsageFeature;
   systemPrompt: string;
@@ -162,6 +184,7 @@ export interface AiChatRequestOptions {
   maxTokens?: number;
   jsonMode?: boolean;
   timeoutMs?: number;
+  bodyTimeoutMs?: number;
   signal?: AbortSignal;
   recordUsage?: boolean;
 }
@@ -178,13 +201,17 @@ export async function requestAiChat(
   options: AiChatRequestOptions,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AiChatResponse> {
+  if (!config.enabled) throw new AiDisabledError();
   if (!config.baseUrl) throw new Error(tr("请先配置有效的 AI 接口地址"));
   if (!config.model) throw new Error(tr("请先填写 AI 模型名称"));
   if (config.requiresApiKey && !config.apiKey) throw new Error(tr("请先配置 AI API Key"));
 
   const controller = new AbortController();
+  pendingRequests.add(controller);
   const timeoutMs = options.timeoutMs ?? 28_000;
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let phase: 'headers' | 'body' = 'headers';
+  const abort = () => controller.abort();
+  let timeout = setTimeout(abort, timeoutMs);
   const onExternalAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onExternalAbort);
 
@@ -218,13 +245,20 @@ export async function requestAiChat(
       signal: controller.signal,
     });
 
+    controller.signal.throwIfAborted();
     if (!resp.ok) throw new AiClientHttpError(resp.status);
+    phase = 'body';
+    if (options.bodyTimeoutMs !== undefined) {
+      clearTimeout(timeout);
+      timeout = setTimeout(abort, options.bodyTimeoutMs);
+    }
 
     const data = (await resp.json()) as {
       choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }>;
       usage?: { total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown };
     };
 
+    controller.signal.throwIfAborted();
     const totalRaw = data?.usage?.total_tokens;
     const sumRaw =
       (typeof data?.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : 0) +
@@ -252,13 +286,15 @@ export async function requestAiChat(
 
     return { content, tokens, finishReason, model: config.model };
   } catch (err) {
+    if (controller.signal.reason instanceof AiDisabledError) throw controller.signal.reason;
     if (err instanceof SyntaxError) throw new Error(tr("AI 返回格式无效，请重试"));
     if (err instanceof DOMException && err.name === 'AbortError') {
       if (options.signal?.aborted) throw err;
-      throw new Error(tr("AI 请求超时，请稍后重试"));
+      throw new AiRequestTimeout(phase);
     }
     throw err;
   } finally {
+    pendingRequests.delete(controller);
     clearTimeout(timeout);
     options.signal?.removeEventListener('abort', onExternalAbort);
   }
@@ -273,6 +309,7 @@ export async function testAiConnection(
     deepseekApiKey: input.apiKey !== undefined ? input.apiKey : input.deepseekApiKey,
   });
 
+  if (!cfg.enabled) return { ok: false, error: aiDisabledMessage() };
   if (!cfg.baseUrl) {
     return { ok: false, error: tr("请输入有效的 HTTP/HTTPS 接口地址") };
   }
@@ -284,6 +321,7 @@ export async function testAiConnection(
   }
 
   const controller = new AbortController();
+  pendingRequests.add(controller);
   const timeout = setTimeout(() => controller.abort(), 12_000);
   const headers: Record<string, string> = {};
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
@@ -294,6 +332,7 @@ export async function testAiConnection(
       headers,
       signal: controller.signal,
     });
+    controller.signal.throwIfAborted();
     if (resp.ok) {
       let models: string[] | undefined;
       try {
@@ -307,6 +346,7 @@ export async function testAiConnection(
       } catch {
         // Some compatible endpoints return empty or non-JSON on /models.
       }
+      controller.signal.throwIfAborted();
       return { ok: true, models };
     }
     if (resp.status === 401 || resp.status === 403) return { ok: false, error: tr("API Key 无效或未授权") };
@@ -326,11 +366,13 @@ export async function testAiConnection(
               .slice(0, 30);
           }
         } catch {}
+        controller.signal.throwIfAborted();
         return { ok: true, models };
       }
     }
     return { ok: false, error: tr("连接失败（HTTP {0}）", resp.status) };
   } catch (err) {
+    if (controller.signal.reason instanceof AiDisabledError) return { ok: false, error: aiDisabledMessage() };
     if (err instanceof DOMException && err.name === 'AbortError') {
       return { ok: false, error: tr("连接超时，请检查网络或服务是否已启动") };
     }
@@ -340,6 +382,7 @@ export async function testAiConnection(
     }
     return { ok: false, error: msg };
   } finally {
+    pendingRequests.delete(controller);
     clearTimeout(timeout);
   }
 }

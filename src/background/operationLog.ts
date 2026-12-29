@@ -125,6 +125,7 @@ function intent(msg: RuntimeMessage) {
 }
 
 type Result = {
+  cleanupError?: string; organizeError?: string;
   ok?: boolean; error?: unknown; workspace?: { id: string }; tabId?: number;
   batchCount?: number; organizedCount?: number; needsConsent?: 'standard' | 'deep'; snapshotBlocked?: boolean; duplicate?: boolean; stale?: boolean; partial?: boolean;
   divider?: { id: string }; groupCount?: number; restored?: number; reopened?: number; skipped?: number | boolean; closedCount?: number;
@@ -174,7 +175,9 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
     finish(response: unknown) {
       const res = (response ?? {}) as Result;
       const waiting = !!res.needsConsent && (msg.type === 'PREVIEW_AI_ORGANIZE_WORKSPACE' || msg.type === 'PREVIEW_AI_CLEANUP' || msg.type === 'PREVIEW_COMBINED');
-      const failed = res.ok !== true && !waiting && !res.batchCount;
+      // A failed combined preview still has an OK ticket for local fallback.
+      const noPlan = msg.type === 'PREVIEW_COMBINED' && !!res.cleanupError && !!res.organizeError;
+      const failed = noPlan || (res.ok !== true && !waiting && !res.batchCount);
       const durationMs = Date.now() - started;
       const warning = !failed && Boolean(caution || res.partial || res.skipped || res.missingImages?.length || res.error);
       if (quiet && !failed && !warning && durationMs < 1500) return;
@@ -182,7 +185,7 @@ export function traceAction(msg: RuntimeMessage, current: () => AppState, source
         : res.workspace?.id ? alias('W', res.workspace.id) : position(msg, current());
       const path = res.divider ? before + ' · ' + alias('D', res.divider.id)
         : before && before !== after ? before + ' → ' + after : after;
-      const reason = rejected ?? (res.stale ? '预览已失效' : res.duplicate ? '重复收藏'
+      const reason = rejected ?? (noPlan ? caution : res.stale ? '预览已失效' : res.duplicate ? '重复收藏'
         : res.failedCount ? '批量操作失败' : failed || res.error ? failureCode(res.error)
         : res.missingImages?.length ? '图片缺失' : res.skipped ? '有跳过项' : res.partial ? '部分完成' : caution);
       logEvent(action, [this.detail, counts(res), path].filter(Boolean).join(' · '), failed, {

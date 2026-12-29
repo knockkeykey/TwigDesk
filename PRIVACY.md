@@ -31,11 +31,11 @@ When frequent-site tagging reminders are enabled, domain names, visit times need
 
 扩展设置和工作区记录保存在当前 Chrome 配置的 `chrome.storage.local` 中，暂存原图保存在扩展的本机 IndexedDB 中，不使用 `chrome.storage.sync`。TwigDesk 不含广告 SDK，不出售数据，也不用于广告定向。除下文说明的匿名使用统计、你主动提交的反馈和可选的 AI 功能外，工作区数据和网页文字仅在本机处理。
 
-点击链接、打开或恢复标签页时，Chrome 会按你的操作访问对应网站；网站自身的数据处理受其隐私政策约束。显示站点图标使用 Chrome 提供的 favicon 接口。
+点击链接、打开或恢复标签页时，Chrome 会按你的操作访问对应网站；网站自身的数据处理受其隐私政策约束。拖放网页图片到悬浮球并确认收纳后，若浏览器仅提供图片地址，扩展会向图片来源请求原图，不携带 Cookie 或来源页地址。显示站点图标使用 Chrome 提供的 favicon 接口。
 
 Settings and workspace records are stored in `chrome.storage.local` for your Chrome profile; original staged images are stored in the extension's local IndexedDB, not `chrome.storage.sync`. TwigDesk does not include advertising SDKs, sell data, or use it for ad targeting. Workspace data and inspected page text are processed locally except for the anonymous usage analytics described below, feedback you submit, and optional AI features.
 
-Opening links or restoring tabs causes Chrome to visit the corresponding websites at your direction. Those websites have their own privacy practices. Site icons use Chrome's favicon API.
+Opening links or restoring tabs causes Chrome to visit the corresponding websites at your direction. Those websites have their own privacy practices. When you drop a web image onto the floating button and the browser supplies only an image URL, TwigDesk fetches the image from its source without cookies or a referrer. Site icons use Chrome's favicon API.
 
 ### 匿名使用统计 / Anonymous usage analytics
 

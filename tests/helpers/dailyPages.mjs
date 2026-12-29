@@ -2,20 +2,31 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 
 // Local, deterministic pages; no remote sites, login state or mocked extension APIs.
-export async function dailyPages() {
+export async function dailyPages(icons = {}, picture) {
   const requests = new Map();
   const server = createServer((request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname;
     requests.set(path, (requests.get(path) || 0) + 1);
+    if (picture && path === '/daily/picture.png') {
+      response.writeHead(200, { 'Content-Type': 'image/png' }).end(picture);
+      return;
+    }
     if (path === '/daily/redirect') {
       response.writeHead(302, { Location: '/daily/redirected' }).end();
       return;
     }
     if (path === '/favicon.ico') { response.writeHead(204).end(); return; }
+    const icon = /^\/daily\/([a-z]+)\.svg$/.exec(path)?.[1];
+    if (icon && Object.hasOwn(icons, icon)) {
+      response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">${icons[icon]}</svg>`);
+      return;
+    }
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     const name = path.replace(/[^a-z0-9/-]/gi, '').split('/').at(-1);
     const html = `<!doctype html><meta charset="utf-8"><title>Daily ${name}</title>
+      ${Object.hasOwn(icons, name) ? `<link rel="icon" href="/daily/${name}.svg">` : ''}
       <style>body {font:20px sans-serif;padding:30px} a,button {display:block;margin:16px;padding:12px}</style>
       <h1>Daily ${name}</h1>
       <a id="same" href="/daily/next">Navigate in this tab</a>

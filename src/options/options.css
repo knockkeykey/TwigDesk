@@ -271,12 +271,12 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
   text-underline-offset: 3px;
 }
 
-:is(#general, #dedup, #todo-reminders, #appearance, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles, #snapshots, #backup) {
+:is(#general, #dedup, #todo-reminders, #appearance, #motion, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles, #snapshots, #backup) {
   scroll-margin-top: 24px;
 }
 
-:is(#general, #dedup, #todo-reminders, #appearance, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles):target .opt-section-title-lg,
-:is(#general, #dedup, #todo-reminders, #appearance, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles):target .opt-section-title-lg svg {
+:is(#general, #dedup, #todo-reminders, #appearance, #motion, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles):target .opt-section-title-lg,
+:is(#general, #dedup, #todo-reminders, #appearance, #motion, #toolbar, #tree-colors, #smart-groups, #organize-rules, #ai-organize, #ai-features, #ai-usage, #ai-privacy, #ai-titles):target .opt-section-title-lg svg {
   color: color-mix(in srgb, var(--accent-system) 72%, var(--text-primary));
 }
 
@@ -822,6 +822,11 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
 .apple-switch:focus-visible {
   outline: 2px solid var(--accent-system);
   outline-offset: 2px;
+}
+
+.apple-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .apple-switch.on {
@@ -1953,13 +1958,6 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
 
 }
 
-.motion-preview {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-
 .motion-sample {
   width: 212px;
   min-width: 0;
@@ -2836,3 +2834,57 @@ html.options-page:has(#opt-tab-backup[aria-selected="true"]) {
   cursor: pointer;
   margin-bottom: 6px;
 }
+
+.ai-master { container-type: inline-size; scroll-margin-block-start: 64px; }
+.ai-master .apple-switch { flex-shrink: 0; }
+.ai-comparison summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 22px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-system);
+  cursor: pointer;
+  list-style: none;
+}
+.ai-comparison summary::-webkit-details-marker { display: none; }
+.ai-comparison summary svg { flex-shrink: 0; }
+.ai-comparison[open] summary svg { transform: rotate(180deg); }
+.ai-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: start;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.ai-comparison :is(th, td) { border-top: 1px solid var(--border-hairline); padding: 11px 14px; vertical-align: top; }
+.ai-comparison th { text-align: start; font-weight: 600; color: var(--text-primary); }
+.ai-comparison thead { background: var(--bg-canvas); }
+.ai-comparison tr > :where(:first-child) { width: 21%; padding-inline-start: 22px; }
+.ai-comparison tr > :where(:last-child) { width: 41%; padding-inline-end: 22px; }
+.ai-features-card { min-width: 0; margin: 0; padding: 0; }
+.ai-features-card:disabled .apple-switch { opacity: .45; cursor: not-allowed; }
+@container (max-width: 570px) {
+  .ai-comparison summary { padding: 12px 16px; }
+  .ai-comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .ai-comparison :is(table, tbody, tr) { display: block; }
+  .ai-comparison tbody tr { padding: 12px 16px; border-top: 1px solid var(--border-hairline); }
+  .ai-comparison tbody tr > :is(th, td) { display: block; width: auto; padding: 0; border: 0; }
+  .ai-comparison td::before { content: attr(data-label); color: var(--text-primary); font-weight: 500; margin-inline-end: 8px; }
+  .ai-comparison tbody tr > td { margin-top: 5px; }
+}
+
+.ball-hidden-site {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ball-hidden-site button { flex: none; }

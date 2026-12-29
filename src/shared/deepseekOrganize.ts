@@ -205,7 +205,10 @@ export async function requestAiPlan(
         userContent: userPayload,
         temperature: 0.2,
         jsonMode: true,
+        // Keep the initial fetch below Chrome's 30s limit. A provider can
+        // return headers immediately and generate the JSON much later.
         timeoutMs: 28_000,
+        bodyTimeoutMs: 120_000,
       },
       fetchImpl,
     );

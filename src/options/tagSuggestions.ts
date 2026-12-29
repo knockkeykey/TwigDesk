@@ -260,6 +260,7 @@ export async function suggest(settings: Settings, examples: Examples, note: stri
     reason: note.trim() ? reason + tr("。本地建议只参考网址，请核对是否符合补充要求。") : reason,
   });
   const ai = resolveAiConfig(settings);
+  if (!ai.enabled) return fallback(tr("本地模式只参考网址。"));
   if (!ai.ready) return fallback(tr("未配置 AI，以下建议由浏览器根据网址生成"));
   if (![...examples.include, ...examples.exclude].every((u) => allowedPage(u.href, settings)))
     return fallback(tr("包含已排除的网站，仅在本地处理"));

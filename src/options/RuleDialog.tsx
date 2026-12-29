@@ -4,6 +4,7 @@ import { AiSetup } from '../shared/aiSetup';
 import { aiProviderFor } from '../shared/aiProvider';
 import { AiKeyDialog } from '../shared/AiKeyDialog';
 import { isAiConfigured } from '../shared/aiClient';
+import { fetchAppState } from '../shared/runtime';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, PanelsTopLeft, Sparkles, X } from 'lucide-react';
 import type { AppState, Settings, TabNode, TagRule, TagTone } from '../shared/types';
@@ -104,10 +105,11 @@ function ExampleField({
 export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, close, save }: Props) {
   const rules = settings.tagRules;
   const existing = rules.find((r) => r.id === initial.id);
+  const aiDisabled = settings.aiEnabled === false;
   const hasKey = isAiConfigured(settings);
   const setup = useContext(AiSetup);
   const [resume, setResume] = useState(false);
-  const [keyPrompt, setKeyPrompt] = useState(ai && !hasKey);
+  const [keyPrompt, setKeyPrompt] = useState(ai && !hasKey && !aiDisabled);
   const [assist, setAssist] = useState(ai);
   const [range, setRange] = useState(() => ruleRange(initial));
   const [hostInput, setHostInput] = useState(initial.matchMode === 'host' ? initial.urlPattern : '');
@@ -166,6 +168,13 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     [options, tabs, initial, draft.titlePattern],
   );
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (!aiDisabled) return;
+    request.current?.abort();
+    setBusy(false);
+    setKeyPrompt(false);
+    setResume(false);
+  }, [aiDisabled]);
   const examples = useMemo(
     () => ({
       include: lines(raw)
@@ -219,7 +228,10 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     request.current = controller;
     try {
       const prompt = (suggestion ? tr("继续调整这个范围：") + suggestion.description + '\n' : '') + note;
-      const { suggestions, reason } = await suggest(settings, examples, prompt, controller.signal);
+      // Another settings tab can switch off AI while this editor is open.
+      const latest = hasKey ? (await fetchAppState()).settings : settings;
+      if (controller.signal.aborted) return;
+      const { suggestions, reason } = await suggest(latest, examples, prompt, controller.signal);
       if (controller.signal.aborted) return;
       const fresh = suggestions.filter(
         (s) => !rules.some((r) => r.id !== draft.id && sameConditions(r, { ...draft, matchMode: 'template', urlPattern: s.pattern })),
@@ -299,7 +311,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
     !(assist && expanded && suggestion) && !busy && editing && !error && !duplicate && !!draft.name.trim();
   // Keep the draft mounted when the user visits the key field in another settings category.
   if (!active) return null;
-  if (keyPrompt) return (
+  if (keyPrompt && !aiDisabled) return (
     <AiKeyDialog provider={aiProviderFor(settings)} feature={'标签规则'} configure={configure} close={assist ? close : () => setKeyPrompt(false)}
       local={() => { clear(); setAssist(true); setKeyPrompt(false); }} />
   );
@@ -412,12 +424,12 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
               {pickerButton}
               <button aria-expanded={more} onClick={() => setMore(!more)}>
                 {more ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {more ? tr("收起要求") : tr("补充要求")}
+                {aiDisabled ? tr("排除网址") : more ? tr("收起要求") : tr("补充要求")}
               </button>
             </div>
             {more && (
               <>
-                <textarea
+                {!aiDisabled && <textarea
                   ref={noteField}
                   aria-label={tr("补充要求")}
                   maxLength={600}
@@ -425,7 +437,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                   placeholder={tr("例如，只给商品详情页打标签，跳过商品列表")}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                />
+                />}
                 <ExampleField
                   negative
                   value={negative}
@@ -439,6 +451,8 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
             {existing && <p>{tr("正在优化「{0}」。仅调整网址条件，保留名称、分组和页面条件。", ruleDisplayName(initial))}</p>}
             {tooMany ? (
               <p>{tr("每次最多使用 30 个示例和排除网址。")}</p>
+            ) : aiDisabled ? (
+              <p>{tr("AI 总开关已关闭")} · {tr("本地模式只参考网址。")}</p>
             ) : !hasKey ? (
               <p>
                 {tr("本地模式只参考网址。")} <a href="#ai-organize" onClick={e => { e.preventDefault(); configure(); }}>
@@ -485,7 +499,7 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
                 requestAnimationFrame(() => noteField.current?.focus());
               }}
             >
-              {tr("补充要求或排除网址")} </button>
+              {aiDisabled ? tr("排除网址") : tr("补充要求或排除网址")} </button>
           </div>
         )}
         {editing && !(assist && expanded) && (
@@ -645,11 +659,11 @@ export function RuleDialog({ active, initial, ai, settings, tabs, workspaces, cl
       </div>
       <footer className="tg-footer">
         <button className="tg-link" disabled={busy} onClick={() => {
-          if (!assist && !hasKey) { setKeyPrompt(true); return; }
+          if (!assist && !hasKey && !aiDisabled) { setKeyPrompt(true); return; }
           clear();
           setAssist(!assist);
         }}>
-          {assist ? (existing ? tr("手动编辑") : tr("手动创建")) : tr("使用 AI 生成")}
+          {assist ? (existing ? tr("手动编辑") : tr("手动创建")) : aiDisabled ? tr("根据网址生成规则") : tr("使用 AI 生成")}
         </button>
         {editing && (
           <>

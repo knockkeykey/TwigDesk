@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { MOTION_EASE_SMOOTH, tabRemovalMotion, triggerArrivalFlash } from '../../shared/motion';
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
+import { motionEasing } from '../../shared/motionCurves';
+import { MotionCurveContext, tabRemovalMotion, triggerArrivalFlash } from '../../shared/motion';
 import type { TreeTabItem, WorkspaceTreeRow } from '../../shared/tree';
 
 type RowSnapshot = {
@@ -73,6 +74,7 @@ export function useTreeRemovalMotion(
   dragLayout = '',
   removalSpeed?: number
 ): void {
+  const curves = useContext(MotionCurveContext);
   const previous = useRef(new Map<string, RowSnapshot>());
   const prevTabIds = useRef(new Set<string>());
   const prevCollapsed = useRef(new Map<number, boolean>());
@@ -206,24 +208,25 @@ export function useTreeRemovalMotion(
     }
 
     if (dragChanged && canAnimate) {
+      const easing = motionEasing(curves, 'drag');
       // Only move the rows that are making room. A temporary lift is not a deletion.
       if (!reduceMotion) {
         for (const [, snapshot, dx, dy] of moved) {
           const animation = play(
             snapshot.element,
             [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-            { duration: 360, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+            { duration: 360, easing, fill: 'backwards' }
           );
           snapshot.motion = { animation, dx, dy };
         }
       }
       for (const [, snapshot] of added) {
         play(snapshot.element, [{ opacity: 0 }, { opacity: snapshot.opacity }],
-          { duration: 260, easing: MOTION_EASE_SMOOTH });
+          { duration: 260, easing });
       }
     } else if (removed.length && canAnimate) {
       // Sample speed only when a removal starts. Editing it must not restart a running transition.
-      const { timeScale, gapTiming, exit } = tabRemovalMotion(removalSpeed);
+      const { timeScale, gapTiming, exit } = tabRemovalMotion(removalSpeed, motionEasing(curves, 'close'));
       removed.forEach(([key, snapshot], index) => {
         const ghost = snapshot.element.cloneNode(true) as HTMLElement;
         ghost.removeAttribute('id');
@@ -276,7 +279,7 @@ export function useTreeRemovalMotion(
                 { opacity: 0.01, transform: 'translateY(-5px) scale(0.98)' },
                 { opacity: 1, transform: 'none' },
               ],
-              { duration: 320 * timeScale, delay: 90 * timeScale, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+              { duration: 320 * timeScale, delay: 90 * timeScale, easing: motionEasing(curves, 'insert'), fill: 'backwards' }
             );
           }
           if (!isFromExpand) {
@@ -296,6 +299,7 @@ export function useTreeRemovalMotion(
       } else {
         // Non-removal structural changes: insertion/restore, reorder/reparent.
         const totalChanged = added.length + moved.length;
+        const easing = motionEasing(curves, added.length ? 'insert' : 'reorder');
         if (reduceMotion) {
           // Reduced motion: skip spatial FLIP, keep arrival highlight on genuinely added/restored tabs.
           if (added.length <= BATCH_ROW_THRESHOLD) {
@@ -310,14 +314,14 @@ export function useTreeRemovalMotion(
           play(
             tree,
             [{ opacity: 0.72 }, { opacity: 1 }],
-            { duration: 300, easing: MOTION_EASE_SMOOTH }
+            { duration: 300, easing }
           );
         } else {
           for (const [, snapshot, dx, dy] of moved) {
             const animation = play(
               snapshot.element,
               [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
-              { duration: 420, easing: MOTION_EASE_SMOOTH, fill: 'backwards' }
+              { duration: 420, easing, fill: 'backwards' }
             );
             snapshot.motion = { animation, dx, dy };
           }
@@ -356,7 +360,7 @@ export function useTreeRemovalMotion(
                 },
                 { opacity: 1, transform: 'none' },
               ],
-              { duration: isFromExpand ? 320 : 360, easing: MOTION_EASE_SMOOTH }
+              { duration: isFromExpand ? 320 : 360, easing }
             );
             // Genuine new/moved-in/restored tab gets a soft single arrival flash (never on subtree expand).
             if (!isFromExpand) {
@@ -367,7 +371,7 @@ export function useTreeRemovalMotion(
             const hAnim = play(
               tree,
               [{ height: `${startHeight}px` }, { height: `${nextHeight}px` }],
-              { duration: 420, easing: MOTION_EASE_SMOOTH },
+              { duration: 420, easing },
               () => {
                 if (heightAnimRef.current === hAnim) heightAnimRef.current = null;
               }

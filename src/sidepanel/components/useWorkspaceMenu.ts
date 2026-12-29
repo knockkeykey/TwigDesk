@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePresence } from '../../shared/motion';
 
-export function useWorkspaceMenu(open: boolean, setOpen: (open: boolean) => void) {
+export function useWorkspaceMenu(open: boolean, setOpen: (open: boolean) => void, onEscape?: () => boolean) {
   const presence = usePresence(open, 120);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -36,6 +36,7 @@ export function useWorkspaceMenu(open: boolean, setOpen: (open: boolean) => void
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (onEscape?.()) return;
         setOpen(false);
         trigger.current?.focus({ preventScroll: true });
       }
@@ -48,7 +49,7 @@ export function useWorkspaceMenu(open: boolean, setOpen: (open: boolean) => void
       document.removeEventListener('focusin', dismiss);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, onEscape]);
 
   const run = (action: () => void) => {
     setOpen(false);

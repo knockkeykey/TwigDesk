@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   FolderClosed,
+  FolderOutput,
   Heading1,
   KeyRound,
   Link2,
@@ -119,11 +120,18 @@ export const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
     });
   };
 
-  const canTest = Boolean(resolved.baseUrl && resolved.model && (!resolved.requiresApiKey || apiKey.trim()));
+  useEffect(() => {
+    if (!resolved.enabled) {
+      if (setup.pending) setup.end();
+      onClearTestResult();
+    }
+  }, [resolved.enabled, setup.pending]);
+
+  const canTest = resolved.enabled && Boolean(resolved.baseUrl && resolved.model && (!resolved.requiresApiKey || apiKey.trim()));
 
   const toggleSetting = (key: keyof Pick<
     Settings,
-    'organizeUseAi' | 'aiOrganizeVirtualFolder' | 'cleanupUseAi' | 'aiAutoNameVirtualTab' | 'aiSemanticSearch'
+    'organizeUseAi' | 'organizeMoveToWorkspaces' | 'aiOrganizeVirtualFolder' | 'cleanupUseAi' | 'aiAutoNameVirtualTab' | 'aiSemanticSearch'
   >) => {
     onChangeSettings({ ...settings, [key]: !settings[key] });
   };
@@ -294,7 +302,7 @@ export const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
                 disabled={testing || !canTest}
                 onClick={onTestConnection}
               >
-                {testing ? tr("测试中…") : tr("测试连接")}
+                {!resolved.enabled ? tr("AI 总开关已关闭") : testing ? tr("测试中…") : tr("测试连接")}
               </button>
             </div>
           </div>
@@ -337,7 +345,10 @@ export const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
         <h2 className="opt-section-title-lg">
           <SlidersHorizontal size={16} aria-hidden="true" />
           {tr("AI 功能开关总览")} </h2>
-        <div className="opt-card">
+        {resolved.enabled && !resolved.ready && <div className="opt-section-hint">
+          {tr("整理和清扫当前使用本地规则。配置 AI 服务后，按已保存的开关执行。")}
+        </div>}
+        <fieldset className="opt-card ai-features-card" disabled={!resolved.enabled}>
           <div className="opt-row">
             <SettingRowLead
               icon={<Sparkles size={17} />}
@@ -352,6 +363,24 @@ export const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
               aria-checked={settings.organizeUseAi === true}
               className={`apple-switch ${settings.organizeUseAi ? 'on' : ''}`}
               onClick={() => toggleSetting('organizeUseAi')}
+            />
+          </div>
+
+          <div className="opt-row">
+            <SettingRowLead
+              icon={<FolderOutput size={17} />}
+              tint="blue"
+              title={tr("AI 整理移入已有或新建工作区")}
+              description={tr("开启后，AI 整理和「清扫并整理」会建议将页面移入已有或新建工作区，也可在侧边栏「整理设置」中随时切换。需开启 AI 整理后生效。")}
+            />
+            <button
+              type="button"
+              role="switch"
+              aria-label={tr("AI 整理移入已有或新建工作区")}
+              aria-checked={settings.organizeMoveToWorkspaces === true}
+              disabled={!settings.organizeUseAi}
+              className={`apple-switch ${settings.organizeMoveToWorkspaces ? 'on' : ''}`}
+              onClick={() => toggleSetting('organizeMoveToWorkspaces')}
             />
           </div>
 
@@ -447,7 +476,7 @@ export const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
               />
             </div>
           </div>
-        </div>
+        </fieldset>
       </section>
       </div>
 

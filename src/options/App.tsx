@@ -1,3 +1,4 @@
+import { WorkspaceBallSettings } from './WorkspaceBallSettings';
 import { LanguageSetting } from './LanguageSetting';
 import { language, tr } from '../shared/i18n';
 import { isOfficialStoreInstall, trackUiEvent } from '../shared/analytics';
@@ -10,12 +11,14 @@ import { focusAiKey } from '../shared/AiKeyDialog';
 import { SidePanelSettings } from './SidePanelSettings';
 import { QuestPanel, QuestReturn } from './QuestPanel';
 import { ToolbarSettings } from './ToolbarSettings';
+import { AiMasterSwitch } from './AiMasterSwitch';
 import { AiSettingsPanel, type AiSubTab } from './AiSettingsPanel';
 import { AiTitleSettings } from './AiTitleSettings';
 import { useAiTitles } from '../shared/useAiTitles';
 import { PercentSliderRow, TreeColorOptions } from './TreeColorSettings';
-import { ANIMATION_SPEED, animationSpeed } from '../shared/animationSpeed';
-import { TabRemovalPreview, TreePreview } from './MotionPreview';
+import { MotionSettings } from './MotionSettings';
+import { useIconHover } from '../shared/iconMotion';
+import { MotionCurveContext } from '../shared/motion';
 import {
   clampPercent,
   DEFAULT_ORIGIN_RAIL_OPACITY,
@@ -42,10 +45,7 @@ import {
   FileJson2,
   FilePlus2,
   FileText,
-  FoldVertical,
-  UnfoldVertical,
   FolderKanban,
-  Gauge,
   GitBranch,
   GitFork,
   GitPullRequest,
@@ -75,7 +75,7 @@ import {
   X,
 } from 'lucide-react';
 import { CategoryHero, SettingRowLead } from './SettingsParts';
-import { fetchAppState, sendMessage } from '../shared/runtime';
+import { fetchAppState, sendMessage, subscribeEvents } from '../shared/runtime';
 import { collectStashedImages, deleteImageBlobs, exportImageBackup, prepareImageBackup } from '../shared/imageStash';
 import { normalizeSnapshotBackup, type FullSnapshotBackup } from '../shared/snapshotBackup';
 import { SNAPSHOT_LIMIT, type SnapshotList } from '../shared/snapshots';
@@ -98,6 +98,7 @@ function categoryFromHash(hash: string): SettingsCategory | null {
   switch (hash.replace(/^#/, '')) {
     case 'toolbar':
     case 'appearance':
+    case 'motion':
     case 'tree-colors':
       return 'appearance';
     case 'general':
@@ -113,6 +114,7 @@ function categoryFromHash(hash: string): SettingsCategory | null {
     case 'smart-groups':
       return 'organize';
     case 'ai-titles':
+    case 'ai-master':
     case 'ai-features':
     case 'ai-usage':
     case 'ai-privacy':
@@ -263,8 +265,8 @@ export const App: React.FC = () => {
         if (cancelled) return;
         editor.current = new SettingsEditor(
           s.settings,
-          async (next, preserveAnalytics) => {
-            const result = await sendMessage<{ ok: boolean }>({ type: 'UPDATE_SETTINGS', settings: next, preserveAnalytics });
+          async (next, preserveAnalytics, preserveAiEnabled) => {
+            const result = await sendMessage<{ ok: boolean }>({ type: 'UPDATE_SETTINGS', settings: next, preserveAnalytics, aiMaster: preserveAiEnabled ? 'preserve' : 'only' });
             if (!result?.ok) throw new Error(tr("设置更新失败"));
           },
           (next) => {
@@ -289,6 +291,10 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => subscribeEvents(event => {
+    if (event.type === 'STATE_UPDATED') editor.current?.syncAiSettings(event.state.settings);
+  }), []);
+
   useEffect(() => {
     if (initialSettled) notifyOptionsPageReady();
   }, [initialSettled]);
@@ -302,19 +308,30 @@ export const App: React.FC = () => {
     const aiSub = aiSubTabFromHash(locationHash);
     if (aiSub) setActiveAiSubTab(aiSub);
     if (!id || id.startsWith('settings/')) return;
-    const frame = requestAnimationFrame(() => {
-      if (id === 'ai-organize') focusAiKey();
-      else document.getElementById(id)?.scrollIntoView({ block: 'start' });
-    });
+    // Setup opens in a background tab. Focus once it becomes visible, since
+    // Chrome can defer the first animation frame while switching tabs.
+    let frame: number | undefined;
+    if (id === 'ai-organize' && settings.aiEnabled === false) {
+      document.getElementById('ai-master')?.scrollIntoView({ block: 'center' });
+    } else if (id === 'ai-organize') {
+      focusAiKey();
+      if (document.hidden) document.addEventListener('visibilitychange', focusAiKey, { once: true });
+    } else {
+      frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
+    }
     setHighlightAiSection(id === 'ai-organize');
     const timer = setTimeout(() => setHighlightAiSection(false), 2200);
-    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+    return () => {
+      document.removeEventListener('visibilitychange', focusAiKey);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [Boolean(settings), locationHash, activeTab]);
 
   const handleTestDeepSeek = async () => {
-    if (!settings || !editor.current || deepseekTesting) return;
+    if (!settings || settings.aiEnabled === false || !editor.current || deepseekTesting) return;
     const entry = setup.pending;
-    const valid = () => setup.isCurrent(entry) && (entry
+    const valid = () => editor.current?.current.aiEnabled !== false && setup.isCurrent(entry) && (entry
       ? location.hash === '#ai-organize'
       : editor.current?.current.deepseekApiKey === settings.deepseekApiKey);
     setDeepseekTesting(true);
@@ -545,7 +562,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const enabledAiCount = settings
+  const enabledAiCount = settings && settings.aiEnabled !== false
     ? [
         settings.organizeUseAi,
         settings.aiOrganizeVirtualFolder,
@@ -556,6 +573,7 @@ export const App: React.FC = () => {
       ].filter(Boolean).length
     : 0;
 
+  const iconHover = useIconHover(settings);
   const categories: Array<{
     id: SettingsCategory;
     domId: string;
@@ -694,6 +712,7 @@ export const App: React.FC = () => {
         </div>
 
         <nav
+          {...iconHover}
           className="opt-sidebar-nav"
           role="tablist"
           aria-orientation="vertical"
@@ -718,7 +737,7 @@ export const App: React.FC = () => {
                     className={`opt-nav-item ${selected ? 'active' : ''}`}
                     onClick={() => selectCategory(id)}
                   >
-                    <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
+                    <Icon data-hover-icon={id} size={15} className="opt-nav-icon" aria-hidden="true" />
                     <span className="opt-nav-label">{label}</span>
                     {badge && <span className="opt-nav-badge">{badge}</span>}
                   </button>
@@ -741,7 +760,7 @@ export const App: React.FC = () => {
                 className={`opt-nav-item ${activeTab === 'quests' ? 'active' : ''}`}
                 onClick={selectQuests}
               >
-                <Sprout size={15} className="opt-nav-icon" aria-hidden="true" />
+                <Sprout data-hover-icon="quests" size={15} className="opt-nav-icon" aria-hidden="true" />
                 <span className="opt-nav-label">{tr("新手任务")}</span>
                 {questBadge && <span className="opt-nav-badge">{questBadge}</span>}
               </button>
@@ -762,7 +781,7 @@ export const App: React.FC = () => {
                       className={`opt-nav-item ${selected ? 'active' : ''}`}
                       onClick={() => selectFeedbackTab(id)}
                     >
-                      <Icon size={15} className="opt-nav-icon" aria-hidden="true" />
+                      <Icon data-hover-icon={id === '诊断日志' ? 'logs' : 'feedback'} size={15} className="opt-nav-icon" aria-hidden="true" />
                       <span className="opt-nav-label">{label}</span>
                       {badge && <span className="opt-nav-badge">{badge}</span>}
                     </button>
@@ -1021,6 +1040,7 @@ export const App: React.FC = () => {
                         />
                       </div>
 
+                      <WorkspaceBallSettings />
                       <div className="opt-row">
                         <SettingRowLead
                           icon={<FilePlus2 size={17} />}
@@ -1190,6 +1210,7 @@ export const App: React.FC = () => {
                   >
                     <nav className="opt-jump-links" aria-label={tr("外观与侧边栏快捷导航")}>
                       <a href="#appearance">{tr("主题与侧边栏")}<ArrowDown size={13} /></a>
+                      <a href="#motion">{tr("动画曲线")}<ArrowDown size={13} /></a>
                       <a href="#toolbar">{tr("顶部工具栏")}<ArrowDown size={13} /></a>
                       <a href="#tree-colors">{tr("标签树配色与间距")}<ArrowDown size={13} /></a>
                     </nav>
@@ -1300,42 +1321,6 @@ export const App: React.FC = () => {
                       </div>
 
                       <PercentSliderRow
-                        icon={<UnfoldVertical size={17} />}
-                        tint="blue"
-                        label={tr("树展开动画速度")}
-                        description={tr("拖动预览子标签展开的速度。100% 为原速。")}
-                        {...ANIMATION_SPEED}
-                        saveOnRelease
-                        preview={(speed, dragging) => <TreePreview opening speed={speed} dragging={dragging} />}
-                        value={animationSpeed(settings.treeExpandSpeed)}
-                        onChange={speed => changeSettings({ ...settings, treeExpandSpeed: speed })}
-                      />
-
-                      <PercentSliderRow
-                        icon={<FoldVertical size={17} />}
-                        tint="teal"
-                        label={tr("树收起动画速度")}
-                        description={tr("手动收起和自动收起都使用这个速度。")}
-                        {...ANIMATION_SPEED}
-                        saveOnRelease
-                        preview={(speed, dragging) => <TreePreview opening={false} speed={speed} dragging={dragging} />}
-                        value={animationSpeed(settings.treeCollapseSpeed)}
-                        onChange={speed => changeSettings({ ...settings, treeCollapseSpeed: speed })}
-                      />
-
-                      <PercentSliderRow
-                        icon={<Gauge size={17} />}
-                        tint="purple"
-                        label={tr("关闭标签页动画速度")}
-                        description={tr("拖动预览，向左减速，向右加速。100% 为原速。")}
-                        {...ANIMATION_SPEED}
-                        saveOnRelease
-                        preview={(speed, dragging) => <TabRemovalPreview speed={speed} dragging={dragging} />}
-                        value={animationSpeed(settings.tabRemovalSpeed)}
-                        onChange={speed => changeSettings({ ...settings, tabRemovalSpeed: speed })}
-                      />
-
-                      <PercentSliderRow
                         icon={<Route size={17} />}
                         tint="blue"
                         label={tr("右侧访问轨迹")}
@@ -1365,9 +1350,13 @@ export const App: React.FC = () => {
                     </div>
                   </section>
 
-                  <ToolbarSettings value={settings.toolbarOrder} searchWidth={settings.toolbarSearchWidth}
-                    searchIndex={settings.toolbarSearchIndex} searchHidden={settings.toolbarSearchHidden}
-                    onChange={patch => changeSettings({ ...settings, ...patch })} />
+                  <MotionSettings settings={settings} onChange={changeSettings} />
+
+                  <MotionCurveContext.Provider value={settings.motionCurves}>
+                    <ToolbarSettings value={settings.toolbarOrder} searchWidth={settings.toolbarSearchWidth}
+                      searchIndex={settings.toolbarSearchIndex} searchHidden={settings.toolbarSearchHidden}
+                      onChange={patch => changeSettings({ ...settings, ...patch })} />
+                  </MotionCurveContext.Provider>
 
                   <TreeColorOptions value={settings.treeColors}
                     onChange={treeColors => changeSettings({ ...settings, treeColors })} />
@@ -1440,7 +1429,11 @@ export const App: React.FC = () => {
                           tint="indigo"
                           title={tr("AI 语义整理与清扫")}
                           description={
-                            settings.organizeUseAi || settings.cleanupUseAi
+                            settings.aiEnabled === false
+                              ? tr("AI 总开关已关闭")
+                              : !isAiConfigured(settings)
+                              ? tr("整理和清扫当前使用本地规则。配置 AI 服务后，按已保存的开关执行。")
+                              : settings.organizeUseAi || settings.cleanupUseAi
                               ? tr("当前已开启：{0}。可在 AI 管理中调整开关或模型。", [settings.organizeUseAi && tr("AI 语义整理"), settings.cleanupUseAi && tr("AI 语义清扫")].filter(Boolean).join('、'))
                               : tr("默认使用本地规则。如需按任务语义跨站归类或由 AI 识别临时中转页，可在 AI 管理中开启。")
                           }
@@ -1489,7 +1482,7 @@ export const App: React.FC = () => {
 
                 {/* AI Management Center */}
                 <div className="opt-cat-panel" hidden={activeCategory !== 'ai'}>
-                  {locationHash === '#quest-deepseek' && (
+                  {locationHash === '#quest-deepseek' && settings.aiEnabled !== false && (
                     <QuestReturn id="deepseek" hasKey={isAiConfigured(settings)} />
                   )}
                   <CategoryHero
@@ -1498,6 +1491,11 @@ export const App: React.FC = () => {
                     title={tr("AI 管理")}
                     description={tr("统一配置 AI 模型服务、集中开关全部 AI 能力（含标题精简）、管理全局隐私边界与用量统计。")}
                   />
+                  <AiMasterSwitch enabled={settings.aiEnabled !== false} ready={isAiConfigured(settings)}
+                    toggle={() => {
+                      setDeepseekTestResult(null);
+                      changeSettings({ ...settings, aiEnabled: settings.aiEnabled === false });
+                    }} />
                   <div className="opt-subtabs ai-subtabs" role="tablist" aria-label={tr("AI 管理分类")}>
                     <button
                       type="button"
@@ -1531,7 +1529,7 @@ export const App: React.FC = () => {
                     >
                       <Wand2 size={14} aria-hidden="true" />
                       <span>{tr("AI 标题精简")}</span>
-                      {aiTitlesEnabled && <span className="opt-subtab-badge">{tr("已开")}</span>}
+                      {settings.aiEnabled !== false && aiTitlesEnabled && <span className="opt-subtab-badge">{tr("已开")}</span>}
                     </button>
                   </div>
                   <AiSettingsPanel
@@ -1555,6 +1553,7 @@ export const App: React.FC = () => {
                   />
                   <div className="opt-subtab-panel" hidden={activeAiSubTab !== 'titles'}>
                     <AiTitleSettings
+                      aiDisabled={settings.aiEnabled === false}
                       provider={provider}
                       hasKey={isAiConfigured(settings)}
                       globalExcludedSites={settings.aiExcludedSites ?? ''}

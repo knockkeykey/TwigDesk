@@ -81,6 +81,11 @@ test('all 6 AI overview switches default to true and preserve explicit false', (
   for (const key of AI_OVERVIEW_SWITCH_KEYS) {
     assert.equal(disabled[key], false, `${key} should preserve false`);
   }
+
+  assert.equal(defaults.organizeMoveToWorkspaces, false, 'organizeMoveToWorkspaces should default to false');
+  assert.equal(migrated.organizeMoveToWorkspaces, false, 'organizeMoveToWorkspaces should default to false when absent');
+  assert.equal(migrateSettings({ organizeMoveToWorkspaces: true }).organizeMoveToWorkspaces, true, 'organizeMoveToWorkspaces should preserve true');
+  assert.equal(migrateSettings({ organizeMoveToWorkspaces: false }).organizeMoveToWorkspaces, false, 'organizeMoveToWorkspaces should preserve false');
 });
 
 test('tab removal speed retains the original pace on upgrade and clamps imported percentages', () => {

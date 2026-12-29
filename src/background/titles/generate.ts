@@ -146,6 +146,7 @@ export async function requestTitles(
   const ai = typeof keyOrConfig === 'string'
     ? resolveAiConfig({ aiProvider: 'deepseek', deepseekApiKey: keyOrConfig })
     : keyOrConfig;
+  if (!ai.enabled) throw new RequestFailure(tr("AI 总开关已关闭"));
   const start = Date.now();
   const controller = new AbortController();
   const abort = () => controller.abort();

@@ -1,5 +1,5 @@
 import { tr } from '../shared/i18n';
-import { parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
+import { aiDisabledMessage, parseJsonObject, requestAiChat, resolveAiConfig } from '../shared/aiClient';
 import { allowedPage } from '../shared/aiPlan';
 import { sanitizeUrlForAi } from '../shared/deepseekOrganize';
 import { getEffectiveTag } from '../shared/tagEngine';
@@ -217,7 +217,9 @@ export async function runAiSemanticSearch(
   if (trimmed.length < 1) {
     return { ok: false, error: tr("请先输入想找回的内容描述") };
   }
-  const ai = resolveAiConfig(state.settings);
+  const settings = state.settings;
+  const ai = resolveAiConfig(settings);
+  if (!ai.enabled) return { ok: false, error: aiDisabledMessage() };
   if (!ai.ready) {
     return { ok: false, needsApiKey: true, error: tr("请先配置 AI 服务") };
   }
@@ -225,6 +227,7 @@ export async function runAiSemanticSearch(
     return { ok: false, needsConsent: aiMode(state.settings) };
   }
 
+  if (state.settings !== settings) return { ok: false, error: tr("设置已变化，请重新预览") };
   const candidates = buildSemanticCandidates(
     state,
     snapshots,

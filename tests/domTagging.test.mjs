@@ -19,7 +19,7 @@ const [{ outputFiles: background }, { outputFiles: content }] = await Promise.al
     bundle: true, write: false, platform: 'node', format: 'iife',
   }),
   build({ entryPoints: [fileURLToPath(new URL('../src/content/index.ts', import.meta.url))],
-    bundle: true, write: false, format: 'iife' }),
+    loader: { '.css': 'text' }, bundle: true, write: false, format: 'iife' }),
 ]);
 
 function setupBackground() {

@@ -1,7 +1,7 @@
 import { FEEDBACK_GATEWAY, postWithFallback } from './feedbackTransport';
 import { isEventUuid, allowedProperty, knownEvent, STORE_EXTENSION_ID, isStoreVersion } from '../../feedback-worker/analyticsSchema.mjs';
 import { aiProviderFor, recommendedAiProvider } from './aiProvider';
-import { isAiConfigured } from './aiClient';
+import { resolveAiConfig } from './aiClient';
 import { isMockRuntimeActive } from './runtime';
 import type { AppState, RuntimeMessage, Settings } from './types';
 
@@ -325,7 +325,7 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
           theme: state.settings.theme,
           dedup_enabled: Boolean(state.settings.dedupEnabled),
           smart_group_enabled: Boolean(state.settings.smartGroupEnabled),
-          ai_configured: isAiConfigured(state.settings),
+          ai_configured: resolveAiConfig(state.settings).configured,
           ai_provider: aiProviderFor(state.settings),
         },
         now,
@@ -485,7 +485,7 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
 // text fields or slider movements (the editor also saves on each keystroke).
 export function changedPreferences(before: Settings, after: Settings): AnalyticsProps {
   const fields = {
-    organizeUseAi: 'organize_ai', cleanupUseAi: 'cleanup_ai', aiSemanticSearch: 'semantic_search',
+    organizeUseAi: 'organize_ai', organizeMoveToWorkspaces: 'organize_move_workspaces', cleanupUseAi: 'cleanup_ai', aiSemanticSearch: 'semantic_search',
     aiAutoNameVirtualTab: 'virtual_name', aiOrganizeVirtualFolder: 'virtual_folder',
     dedupEnabled: 'dedup', smartGroupEnabled: 'smart_group', panelAutoMultiColumn: 'columns',
     recentVisitRipples: 'visit_trail', originRailEnabled: 'origin_rail', limitExpandedWorkspaces: 'limit_expanded',

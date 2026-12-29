@@ -152,6 +152,7 @@ export interface Workspace {
 }
 
 export interface TabNode {
+  reviewReason?: 'blank' | 'resource' | 'uncertain' | 'ambiguous' | 'insufficient' | 'manual';
   virtual?: true;
   tabId: number;
   windowId: number;
@@ -249,6 +250,7 @@ export interface AiSuggestion {
   reason: string;
 }
 export interface AiOrganizeSection {
+  review?: boolean;
   anchor?: string;
   destination?: string;
   parents?: Record<number, number>;
@@ -314,6 +316,8 @@ export interface Settings {
   originRailEnabled?: boolean;
   originRailOpacity?: number; // 0..100, default 33
   visitTrailOpacity?: number; // 0..100, default 33
+  iconHoverEnabled?: boolean;
+  motionCurves?: import('./motionCurves').MotionCurves;
   treeExpandSpeed?: number;
   treeCollapseSpeed?: number;
   tabRemovalSpeed?: number; // Percent of the original animation speed
@@ -340,6 +344,7 @@ export interface Settings {
   todoReminderEnabled: boolean;
   todoReminderLeadMinutes: number; // default 15
   cleanupStaleDays: number; // default 7 (3 | 7 | 14 | 30)
+  aiEnabled?: boolean; // Master permission, independent of provider credentials and feature preferences.
   aiProvider?: AiProviderPreset;
   aiProviderAuto?: boolean; // Follow the interface language until configured.
   aiBaseUrl?: string; // optional override / custom OpenAI-compatible base URL
@@ -349,6 +354,7 @@ export interface Settings {
   aiReading?: 'standard' | 'deep';
   aiExcludedSites?: string; // unified excluded domains across all AI features
   organizeUseAi?: boolean; // default true: whether workspace organize uses AI semantic grouping
+  organizeMoveToWorkspaces?: boolean; // default false: whether AI organize can move tabs into existing or new workspaces
   aiReadPageHeading?: boolean; // default true: read non-discarded root tab h1/meta description (<=80 chars)
   aiAutoNameVirtualTab?: boolean; // default true: automatically name new wrapped virtual parent tabs with AI
   aiOrganizeVirtualFolder?: boolean; // default true: allow AI organize to pack sections into folded virtual parent tabs
@@ -512,12 +518,12 @@ export type RuntimeMessage = (
       };
     }
   | { type: 'DELETE_TODO'; workspaceId: string; todoId: string }
-  | { type: 'ADD_STASH_IMAGES'; workspaceId: string; images: StashedImage[] }
+  | { type: 'ADD_STASH_IMAGES'; workspaceId: string; images: StashedImage[]; drop?: { windowId: number; create?: string } }
   | { type: 'DELETE_STASH_IMAGE'; workspaceId: string; imageId: string }
-  | { type: 'ACTIVATE_TAB'; tabId: number; reveal?: boolean }
+  | { type: 'ACTIVATE_TAB'; tabId: number; reveal?: boolean; expectedWindowId?: number }
   | { type: 'SET_TABS_MUTED'; tabIds: number[]; muted: boolean }
   | { type: 'RETURN_TO_RECENT_TAB'; windowId: number; tabId?: number }
-  | { type: 'CREATE_WORKSPACE_TAB'; workspaceId: string | null; windowId?: number }
+  | { type: 'CREATE_WORKSPACE_TAB'; workspaceId: string | null; windowId?: number; collect?: { url: string; create?: string } }
   | { type: 'CREATE_SIBLING_TAB'; sourceTabId: number }
   | ({ type: 'CREATE_VIRTUAL_TAB' } & import('./virtualTabs').VirtualCreation)
   | { type: 'REPLACE_WITH_NEW_TAB'; tabId: number }
@@ -538,6 +544,8 @@ export type RuntimeMessage = (
     }
   | {
       type: 'MOVE_TAB';
+      quickMove?: { from: string | null; single: boolean; create?: string };
+      reviewPlacement?: { dividerId?: string };
       tabId: number;
       targetWorkspaceId: string | null;
       targetParentTabId: number | null;
@@ -557,12 +565,12 @@ export type RuntimeMessage = (
   | { type: 'QUICK_ORGANIZE_WORKSPACE'; workspaceId: string; mode?: WorkspaceOrganizeMode }
   | ({ type: 'PREVIEW_WORKSPACE_CLEANUP' } & CleanupTarget)
   | ({ type: 'EXECUTE_WORKSPACE_CLEANUP'; tabIds: number[]; expectedUrls?: Record<number, string>; aiActions?: Record<number, 'close'> } & CleanupTarget)
-  | ({ type: 'PREVIEW_COMBINED'; requestId: string; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep';
+  | ({ type: 'PREVIEW_COMBINED'; rebuild?: 'organize' | 'combined'; requestId: string; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep';
        refresh?: boolean; batchCount?: number; local?: boolean; fallbackId?: string } & CleanupTarget)
   | { type: 'CANCEL_COMBINED'; requestId: string }
   | ({ type: 'APPLY_COMBINED'; planId: string; tabIds: number[]; sections: AiOrganizeSection[] } & CleanupTarget)
   | { type: 'CLEAR_AI_CONTEXT' }
-  | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
+  | ({ type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP'; requestId?: string; moveToWorkspaces?: boolean; consent?: 'standard' | 'deep' } & CleanupTarget)
   | { type: 'APPLY_AI_UNGROUPED'; windowId: number; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature: string }
   | { type: 'APPLY_AI_ORGANIZE_WORKSPACE'; workspaceId: string; moveToWorkspaces?: boolean; sections: AiOrganizeSection[]; signature?: string }
   | { type: 'TEST_DEEPSEEK_CONNECTION'; apiKey: string }
@@ -572,8 +580,8 @@ export type RuntimeMessage = (
   | { type: 'AI_NAME_VIRTUAL_TAB'; tabId: number; auto?: boolean }
   | { type: 'AI_SEMANTIC_SEARCH'; query: string; includeSnapshots?: boolean; consent?: 'standard' | 'deep' }
   | { type: 'OPEN_SNAPSHOT_URL'; url: string; windowId?: number }
-  | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number; returnedTabId?: number }
-  | { type: 'UPDATE_SETTINGS'; settings: Settings; preserveAnalytics?: boolean }
+  | { type: 'LOCATE_ACTIVE_TAB'; windowId?: number; returnedTabId?: number; panelOpen?: boolean }
+  | { type: 'UPDATE_SETTINGS'; settings: Settings; preserveAnalytics?: boolean; aiMaster?: 'only' | 'preserve' }
   | { type: 'IMPORT_STATE'; payload: unknown }
   | { type: 'EXPORT_STATE' }
   | { type: 'EXPORT_SNAPSHOT_BACKUP' }

@@ -11,6 +11,7 @@ interface AiSemanticSearchProps {
   query: string;
   enabled: boolean;
   hasAi: boolean;
+  aiDisabled: boolean;
   hasLocalResults: boolean;
   onSelectTab: (match: AiSemanticMatch) => void;
   onSelectTodo: (match: AiSemanticMatch) => void;
@@ -40,6 +41,7 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
   query,
   enabled,
   hasAi,
+  aiDisabled,
   hasLocalResults,
   onSelectTab,
   onSelectTodo,
@@ -54,13 +56,13 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
   useEffect(() => {
     reqId.current++;
     setResult({ status: 'idle' });
-  }, [trimmed]);
+  }, [trimmed, aiDisabled]);
 
   if (!enabled || trimmed.length < 2) return null;
 
   const runSearch = async (consent?: 'standard' | 'deep') => {
     if (!hasAi) {
-      trackUiEvent('ai_setup', { feature: 'semanticSearch', action: 'shown' });
+      if (!aiDisabled) trackUiEvent('ai_setup', { feature: 'semanticSearch', action: 'shown' });
       setResult({ status: 'needsKey' });
       return;
     }
@@ -140,12 +142,12 @@ export const AiSemanticSearch: React.FC<AiSemanticSearchProps> = ({
 
       {result.status === 'needsKey' && (
         <div className="ai-recall-notice">
-          <span>{tr("尚未配置 AI 服务（支持 DeepSeek、OpenAI 兼容接口或本地 Ollama）。")}</span>
+          <span>{aiDisabled ? tr("AI 总开关已关闭") : tr("尚未配置 AI 服务（支持 DeepSeek、OpenAI 兼容接口或本地 Ollama）。")}</span>
           <button type="button" className="ai-recall-link" onClick={() => {
             trackUiEvent('ai_setup', { feature: 'semanticSearch', action: 'configure' });
             onOpenAiSettings();
           }}>
-            {tr("去配置")} </button>
+            {aiDisabled ? tr("AI 管理") : tr("去配置")} </button>
         </div>
       )}
 

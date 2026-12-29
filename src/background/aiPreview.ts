@@ -4,7 +4,7 @@ import { ungroupedLayout } from '../shared/ungroupedDividers';
 import type { traceAction } from './operationLog';
 import { aiMode, authorize, pageContexts, redact } from './aiContext';
 import { type AiLayout, aiRoots, allowedPage, destinations, layoutSignature, parseCleanup, parseSections } from '../shared/aiPlan';
-import { resolveAiConfig } from '../shared/aiClient';
+import { AiRequestTimeout, resolveAiConfig } from '../shared/aiClient';
 import { buildSanitizedAiPayload, requestAiPlan } from '../shared/deepseekOrganize';
 import { planWorkspaceCleanup } from '../shared/workspaceCleanup';
 import type { AiSuggestion, AppState, RuntimeMessage, TabNode } from '../shared/types';
@@ -37,7 +37,11 @@ export const planPrompts = { base, grouping, cleanup };
 
 type Preview = Extract<RuntimeMessage, { type: 'PREVIEW_AI_ORGANIZE_WORKSPACE' | 'PREVIEW_AI_CLEANUP' }>;
 
-export async function previewAi(state: AppState, msg: Preview, trace: ReturnType<typeof traceAction>) {
+export function timeoutDetail(error: AiRequestTimeout) {
+  return error.phase === 'headers' ? '等待响应头超时' : '读取响应正文超时';
+}
+
+export async function previewAi(state: AppState, msg: Preview, trace: ReturnType<typeof traceAction>, signal?: AbortSignal) {
   trace.phase = '校验';
   const settings = state.settings;
   const aiConfig = resolveAiConfig(settings);
@@ -89,7 +93,7 @@ export async function previewAi(state: AppState, msg: Preview, trace: ReturnType
   if (!await authorize(settings, msg.consent)) return { ok: false, needsConsent: aiMode(settings) };
   trace.step('读取页面', trace.detail);
   const { items, payload, original, reads, targetIds } = await buildPlanInput(
-    state, sources, targets, card, layout, available, cleaning ? hints : new Map(), trace);
+    state, sources, targets, card, layout, available, cleaning ? hints : new Map(), trace, signal);
   if (state.settings !== settings || tabs.some(t => state.tabs[t.tabId]?.url !== t.url || state.tabs[t.tabId]?.workspaceId !== msg.workspaceId)) throw new Error(tr("设置已变化，请重新预览"));
   const allowVirtualFolder = !cleaning && settings.aiOrganizeVirtualFolder === true;
   const virtualHint = allowVirtualFolder
@@ -104,7 +108,13 @@ export async function previewAi(state: AppState, msg: Preview, trace: ReturnType
     ' · 摘要 ' + items.filter(t => t.summary).length + ' · 缓存命中 ' + reads.hits +
     ' · 读取超时 ' + reads.timeouts + ' · 读取失败 ' + reads.failures);
   const start = Date.now();
-  const raw = await requestAiPlan(aiConfig, prompt, sanitized, fetch, cleaning ? 'cleanup' : 'organize');
+  let raw;
+  try {
+    raw = await requestAiPlan(aiConfig, prompt, sanitized, fetch, cleaning ? 'cleanup' : 'organize', signal);
+  } catch (error) {
+    if (error instanceof AiRequestTimeout) trace.detail += ' · ' + timeoutDetail(error);
+    throw error;
+  }
   trace.phase = '解析响应';
   trace.detail += ' · 请求 ' + (Date.now() - start) + 'ms';
   let data;
@@ -136,7 +146,7 @@ export async function buildPlanInput(
   state: AppState, sources: ReturnType<typeof aiRoots>, targets: AppState['workspaces'],
   card: AppState['workspaces'][number] | undefined, layout: AiLayout | undefined,
   available: (t: TabNode) => boolean | undefined,
-  hints: Map<number, { reason: string }>, trace: ReturnType<typeof traceAction>, signal?: AbortSignal,
+  hints: Map<number, { reason: string }>, trace: ReturnType<typeof traceAction>, signal?: AbortSignal, rebuild = false,
 ) {
   const settings = state.settings;
   const reads = { hits: 0, timeouts: 0, failures: 0 };
@@ -150,9 +160,12 @@ export async function buildPlanInput(
   const targetIds = new Map(targets.map((t, index) => [t.id, 'W' + (index + 1)]));
   const items = buildSanitizedAiPayload(sources).map((item, index) => {
     const context = contexts.get(item.tabId);
+    const parent = state.tabs[sources[index].node.parentTabId ?? -1];
     const opener = state.tabs[sources[index].node.createdFrom?.tabId ?? -1];
     return {
       ...item, ...context, tabId: index + 1,
+      oldParent: rebuild && parent ? aliases.get(parent.tabId) : undefined,
+      oldFolder: rebuild && parent?.virtual ? parent.title.slice(0, 48) : undefined,
       from: context?.from ? aliases.get(context.from) : undefined,
       fromWorkspace: opener?.workspaceId && available(opener) && allowedPage(opener.url, settings)
         ? targetIds.get(opener.workspaceId) : undefined,

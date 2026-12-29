@@ -48,7 +48,7 @@ function prune(stats: Stats, today: number) {
 }
 
 export function trackActivity(tab: TabNode, settings: Settings, seconds: number, visit: boolean) {
-  if ((!settings.organizeUseAi && !settings.cleanupUseAi) || !allowedPage(tab.url, settings)) return;
+  if (settings.aiEnabled === false || (!settings.organizeUseAi && !settings.cleanupUseAi) || !allowedPage(tab.url, settings)) return;
   const url = tab.url;
   void enqueue(async () => {
     if (!await authorize(settings)) return;

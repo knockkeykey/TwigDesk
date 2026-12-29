@@ -43,12 +43,13 @@ function formatRowMeta(category: CleanupCandidateCategory, url: string, reason: 
 }
 
 interface CleanupOptions {
+  localHint?: React.ReactNode;
   target: CleanupTarget | undefined;
   name: string;
   onShowToast: (message: string) => void;
 }
 
-export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOptions) {
+export function useWorkspaceCleanup({ target, name, onShowToast, localHint }: CleanupOptions) {
   const [plan, setPlan] = useState<WorkspaceCleanupPlan | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -91,6 +92,7 @@ export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOption
     preview,
     dialog: plan && (
       <WorkspaceCleanupDialog
+        localHint={localHint}
         workspaceName={name}
         plan={plan}
         busy={busy}
@@ -102,6 +104,7 @@ export function useWorkspaceCleanup({ target, name, onShowToast }: CleanupOption
 }
 
 interface WorkspaceCleanupDialogProps {
+  localHint?: React.ReactNode;
   workspaceName: string;
   plan: WorkspaceCleanupPlan;
   busy: boolean;
@@ -110,6 +113,7 @@ interface WorkspaceCleanupDialogProps {
 }
 
 export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
+  localHint,
   workspaceName,
   plan,
   busy,
@@ -223,6 +227,7 @@ export const WorkspaceCleanupDialog: React.FC<WorkspaceCleanupDialogProps> = ({
       </div>
 
       <div className="smart-dialog-body ws-cleanup-body">
+        {localHint}
         {grouped.length === 0 ? (
           <div className="ws-dialog-empty">
             <EmptyIllustration variant="success" size={116} />

@@ -1,14 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { motionEasing, type MotionCurves } from './motionCurves';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { animationSpeed } from './animationSpeed';
+
+export const MotionCurveContext = createContext<MotionCurves | undefined>(undefined);
 
 export const MOTION_EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 // Structural motion needs a visible acceleration and deceleration phase.
 // Keep this curve symmetric so a collapse does not jump to its endpoint.
-export const MOTION_EASE_SMOOTH = 'cubic-bezier(0.65, 0, 0.35, 1)';
+export const MOTION_EASE_SMOOTH = motionEasing(undefined, 'close');
 export const MOTION_EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
-export const MOTION_EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+export const MOTION_EASE_DRAWER = motionEasing(undefined, 'treeExpand');
 export const MOTION_EASE_STANDARD = 'cubic-bezier(0.2, 0, 0, 1)';
 export const MOTION_EASE_DISMISS = MOTION_EASE_OUT;
+
+export const WORKSPACE_DURATION = 500;
+export const WORKSPACE_SHIFT = 6;
+
+export function animateWorkspaceContent(
+  element: HTMLElement, open: boolean, duration: number, easing: string,
+  startOpacity = open ? 0 : 1, startShift = open ? -WORKSPACE_SHIFT : 0,
+) {
+  return element.animate([
+    { opacity: startOpacity, transform: `translateY(${startShift}px)` },
+    { offset: open ? 0.65 : 0.8, opacity: open ? 1 : 0 },
+    { opacity: open ? 1 : 0, transform: `translateY(${open ? 0 : -WORKSPACE_SHIFT}px)` },
+  ], { duration, easing, fill: 'both' });
+}
 
 export function treeMotionDuration(speed?: number): number {
   return 260 * 100 / animationSpeed(speed);
@@ -21,8 +38,9 @@ export function animateTreeChildren(
   startHeight: number,
   endHeight: number,
   startOpacity = opening ? 0 : 1,
+  easing = MOTION_EASE_DRAWER,
 ) {
-  const timing: KeyframeAnimationOptions = { duration, easing: MOTION_EASE_DRAWER, fill: 'both' };
+  const timing: KeyframeAnimationOptions = { duration, easing, fill: 'both' };
   const heightAnimation = element.animate(
     [{ height: `${startHeight}px` }, { height: `${endHeight}px` }], timing
   );
@@ -35,11 +53,11 @@ export function animateTreeChildren(
 }
 
 /** Keep the settings preview and real tree on the same exit and gap timeline. */
-export function tabRemovalMotion(speed?: number) {
+export function tabRemovalMotion(speed?: number, easing = MOTION_EASE_SMOOTH) {
   const reduced = prefersReducedMotion();
   const timeScale = 100 / animationSpeed(speed);
   const gapTiming: KeyframeAnimationOptions = {
-    duration: 420 * timeScale, delay: 110 * timeScale, easing: MOTION_EASE_SMOOTH, fill: 'backwards',
+    duration: 420 * timeScale, delay: 110 * timeScale, easing, fill: 'backwards',
   };
   function exit(element: HTMLElement, opacity: string, index = 0) {
     return element.animate([
@@ -48,7 +66,7 @@ export function tabRemovalMotion(speed?: number) {
     ], {
       duration: reduced ? 90 : 360 * timeScale,
       delay: reduced ? 0 : Math.min(index * 18, 72) * timeScale,
-      easing: reduced ? 'ease-out' : MOTION_EASE_SMOOTH,
+      easing: reduced ? 'ease-out' : easing,
       fill: 'forwards',
     });
   }
@@ -149,7 +167,8 @@ export interface FlipListOptions {
   /** Skip per-item FLIP when too many items move at once. */
   maxAnimatedItems?: number;
   duration?: number;
-  easing?: string;
+  curves?: MotionCurves;
+  dragging?: boolean;
   itemSelector?: string;
   keyAttr?: string;
   /** Animate removed items out as inert ghosts before surviving items close the gap. */
@@ -173,7 +192,7 @@ export function useFlipList(
     enabled = true,
     maxAnimatedItems = 12,
     duration = 360,
-    easing = MOTION_EASE_SMOOTH,
+    dragging = false,
     itemSelector = '[data-flip-key]',
     keyAttr = 'flipKey',
     exitAnimation = false,
@@ -181,6 +200,8 @@ export function useFlipList(
     resetOnResize = false,
   } = options;
 
+  const inheritedCurves = useContext(MotionCurveContext);
+  const curves = options.curves ?? inheritedCurves;
   const prevRef = useRef(new Map<string, FlipSnapshot>());
   const runningGhostsRef = useRef(new Map<Animation, () => void>());
   const hasMountedRef = useRef(false);
@@ -314,6 +335,7 @@ export function useFlipList(
     }
 
     if (shouldFlip && moves.length > 0 && moves.length <= maxAnimatedItems) {
+      const easing = motionEasing(curves, dragging ? 'drag' : added.length ? 'insert' : 'reorder');
       const moveDelay = removed.length > 0 ? 80 : 0;
       for (const move of moves) {
         const animation = move.el.animate(
@@ -346,7 +368,7 @@ export function useFlipList(
         el.animate(enterFrames, {
           duration: reduceMotion ? 120 : 320,
           delay: stagger,
-          easing: reduceMotion ? 'ease-out' : MOTION_EASE_SMOOTH,
+          easing: reduceMotion ? 'ease-out' : motionEasing(curves, 'insert'),
           fill: 'backwards',
         });
         triggerArrivalFlash(el);
@@ -355,7 +377,7 @@ export function useFlipList(
 
     prevRef.current = nextSnaps;
     hasMountedRef.current = true;
-  }, [signature, enabled, maxAnimatedItems, duration, easing, itemSelector, keyAttr, exitAnimation, enterAnimation]);
+  }, [signature, enabled, maxAnimatedItems, duration, dragging, itemSelector, keyAttr, exitAnimation, enterAnimation]);
 
   // A card can expand without changing the list order. Sample its actual
   // position before lifting, including any unfinished movement.
@@ -392,6 +414,28 @@ export function useFlipList(
     observer.observe(container);
     return () => observer.disconnect();
   }, [containerRef, resetOnResize]);
+
+  // Expanding a card or editing its tree shifts later cards without changing
+  // the list signature. Keep exit snapshots in layout coordinates so ongoing
+  // transforms aren't counted a second time when the next move starts.
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!exitAnimation || !container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const bounds = container.getBoundingClientRect();
+      for (const snap of prevRef.current.values()) {
+        const { el } = snap;
+        const rect = el.getBoundingClientRect();
+        const moving = el.offsetParent === container && getComputedStyle(el).transform !== 'none';
+        snap.x = moving ? el.offsetLeft : rect.left - bounds.left + container.scrollLeft;
+        snap.y = moving ? el.offsetTop : rect.top - bounds.top + container.scrollTop;
+        snap.width = moving ? el.offsetWidth : rect.width;
+        snap.height = moving ? el.offsetHeight : rect.height;
+      }
+    });
+    for (const { el } of prevRef.current.values()) observer.observe(el, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [containerRef, signature, exitAnimation]);
 
   useEffect(() => {
     return () => {

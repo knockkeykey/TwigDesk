@@ -45,6 +45,7 @@ const groups = (): [string, (keyof Sources)[]][] => [
 export function AiTitleSettings({
   provider,
   hasKey,
+  aiDisabled,
   globalExcludedSites = '',
   flush,
   titlesState,
@@ -52,6 +53,7 @@ export function AiTitleSettings({
 }: {
   provider: AiProviderPreset;
   hasKey: boolean;
+  aiDisabled: boolean;
   globalExcludedSites?: string;
   flush: () => Promise<void>;
   titlesState?: ReturnType<typeof useAiTitles>;
@@ -67,6 +69,9 @@ export function AiTitleSettings({
   const [prompt, setPrompt] = useState<'enable' | 'batch' | 'resume'>();
   const [review, setReview] = useState(false);
   const [confirmBatch, setConfirmBatch] = useState(false);
+  React.useEffect(() => {
+    if (aiDisabled) { setPrompt(undefined); setConfirmBatch(false); setReview(false); }
+  }, [aiDisabled]);
   const batch = () => {
     if (window.confirm(tr("处理所有窗口中约 ") + view?.pending + tr(" 个待精简网页？可能产生 API 费用。"))) void run({ kind: 'batch' });
   };
@@ -105,8 +110,9 @@ export function AiTitleSettings({
     <h2 className="opt-section-title-lg">
       <Wand2 size={16} aria-hidden="true" />
       {tr("AI 标题精简")} </h2>
-    {prompt && <AiKeyDialog provider={provider} feature={'标题精简'} configure={configure} close={() => setPrompt(undefined)} />}
-    <div className="opt-card">
+    {aiDisabled && <div className="opt-section-hint">{tr("AI 总开关已关闭")} · <a href="#ai-master">{tr("AI 管理")}</a></div>}
+    {!aiDisabled && prompt && <AiKeyDialog provider={provider} feature={'标题精简'} configure={configure} close={() => setPrompt(undefined)} />}
+    <fieldset className="opt-card ai-features-card" disabled={aiDisabled}>
       {consent ? <div className="title-consent">
         <label><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} /> {tr("启用 AI 标题精简")}</label>
         <p className="opt-row-desc">{tr("开启后，AI 会根据下方勾选的线索帮网页起短标题（每页最多 {0} 字），使用你的 API Key 按量计费。", c.budget)}</p>
@@ -137,8 +143,8 @@ export function AiTitleSettings({
         icon={<ListChecks size={17} />} tint="teal"
         detail={tr("好几个页面标题一样时，自动补上关键区别，不再分不清。")}
         change={() => void save({ distinguish: !c.distinguish })} />
-    </div>
-    {(error || view.error) && <div role="alert" className="deepseek-test-status is-err">{error || view.error}
+    </fieldset>
+    {!aiDisabled && (error || view.error) && <div role="alert" className="deepseek-test-status is-err">{error || view.error}
       {!hasKey && c.enabled ? <button className="btn-secondary" onClick={configure}>{tr("去配置")}</button>
         : <button className="btn-secondary" onClick={() => void run({ kind: 'resume' })}>{tr("重试")}</button>}</div>}
     <h3 className="opt-section-title">
@@ -161,10 +167,10 @@ export function AiTitleSettings({
             {!!p.failed && tr(" · 上次跳过 ") + p.failed}</div></div>
         <div className="title-controls">
           {busy && <>
-            <button className="btn-secondary" onClick={() => p.paused && !hasKey ? setPrompt('resume') : void run({ kind: p.paused ? 'resume' : 'pause' })}>{p.paused ? tr("继续") : tr("暂停")}</button>
+            <button className="btn-secondary" disabled={aiDisabled} onClick={() => p.paused && !hasKey ? setPrompt('resume') : void run({ kind: p.paused ? 'resume' : 'pause' })}>{p.paused ? tr("继续") : tr("暂停")}</button>
             <button className="btn-secondary" onClick={() => void run({ kind: 'cancel' })}>{tr("取消")}</button>
           </>}
-          <button className="btn-secondary" disabled={!c.enabled || !pending}
+          <button className="btn-secondary" disabled={aiDisabled || !c.enabled || !pending}
             onClick={() => {
               if (!hasKey) setPrompt('batch');
               else batch();

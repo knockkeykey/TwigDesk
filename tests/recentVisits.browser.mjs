@@ -24,10 +24,11 @@ try {
     { width: value, height: 620, deviceScaleFactor: 2, mobile: false });
   const visible = selector => until(() => panel.run(sel => !!document.querySelector(sel), selector), selector);
   const marker = (id, rank) => `[data-visit-id="${id}"][data-rank="${rank}"]`;
-  const expectRanks = async (first, second) => {
-    await visible(marker(first, 1));
-    await visible(marker(second, 2));
-    assert.equal(await panel.run(() => document.querySelectorAll('.tab-visit-ripple').length), 0);
+  const expectRanks = async (first, second, view = panel) => {
+    for (const selector of [marker(first, 1), marker(second, 2)]) {
+      await until(() => view.run(sel => !!document.querySelector(sel), selector), selector);
+    }
+    assert.equal(await view.run(() => document.querySelectorAll('.tab-visit-ripple').length), 0);
   };
   const checkTrail = async (dark = false) => {
     await visible('.visit-link[data-rank="2"]');
@@ -181,7 +182,7 @@ try {
   await width(260);
   await until(() => panel.run(sel => {
     const node = document.querySelector(sel)?.getBoundingClientRect();
-    const header = document.querySelector('.ws-header').getBoundingClientRect();
+    const header = document.querySelector('.ws-card .ws-header').getBoundingClientRect();
     return node && Math.abs(node.y + node.height / 2 - header.y - header.height / 2) < 1 &&
       Math.abs(node.x + node.width / 2 - header.right) < 2;
   }, merged), 'collapsed history merges at the workspace header');
@@ -207,18 +208,26 @@ try {
   await clickElement(panel, '.sp-search-clear');
   await expectRanks(c, a);
   const other = await panel.run(() => chrome.windows.create({ url: 'about:blank', focused: false }));
-  await clickElement(panel, '.sp-window-pill:nth-child(2)');
+  // Each window now owns its own panel. Open a real second dock and verify
+  // that neither its active page nor its visit history leaks into the first.
+  const secondOpen = await panel.cdp('Runtime.evaluate', {
+    expression: `chrome.sidePanel.open({windowId:${other.id}})`, userGesture: true, awaitPromise: true,
+  });
+  assert.equal(secondOpen.exceptionDetails, undefined);
+  const otherTarget = await until(async () => (await browser.targets()).find(t =>
+    t.targetId !== panel.targetId && t.url.endsWith('/sidepanel.html')), 'second window panel');
+  const otherPanel = await browser.attach(otherTarget.targetId);
   const otherIds = [];
   for (const name of ['one', 'two', 'three']) {
     const { id } = await panel.run((windowId, url) => chrome.tabs.create({ windowId, url, active: true }),
       other.id, fixture.url(name));
-    await visible(`#tab-row-${id}.is-window-active`);
+    await until(() => otherPanel.run(id => !!document.querySelector('#tab-row-' + id + '.is-active'), id), 'active tab in second window');
+    assert.equal(await panel.run(id => !!document.getElementById('tab-row-' + id), id), false);
     otherIds.push(id);
   }
-  await expectRanks(otherIds[1], otherIds[0]);
-  await clickElement(panel, '.ungrouped-title');
-  await visible('.visit-point[data-rank="0"][aria-label*="上上次访问"]');
-  await clickElement(panel, '.sp-window-pill:first-child');
+  await expectRanks(otherIds[1], otherIds[0], otherPanel);
+  await clickElement(otherPanel, '.ungrouped-title');
+  await until(() => otherPanel.run(() => !!document.querySelector('.visit-point[data-rank="0"][aria-label*="上上次访问"]')), 'merged visits in second window');
   await expectRanks(c, a);
   await panel.run(id => chrome.windows.remove(id), other.id);
   const options = await browser.page('options.html#appearance');

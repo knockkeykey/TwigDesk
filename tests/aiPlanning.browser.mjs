@@ -40,6 +40,13 @@ try {
       const input = JSON.parse(body.messages[1].content);
       seen.push(input);
       const answer = globalThis.answer;
+      if (globalThis.waitForCancel) await new Promise((_,reject) => {
+        globalThis.activePlan = true;
+        init.signal.addEventListener('abort', () => {
+          globalThis.cancelledPlan = true;
+          reject(init.signal.reason);
+        });
+      });
       if (globalThis.hold) await new Promise(resolve => { globalThis.releasePlan = resolve; });
       if (globalThis.statusCode === -2) throw new DOMException('private-server-detail', 'AbortError');
       if (globalThis.statusCode === -3) return new Response('private-server-detail');
@@ -121,21 +128,35 @@ try {
   const missing = await send('PREVIEW_AI_ORGANIZE_WORKSPACE', { workspaceId: ws });
   assert.ok(!missing.ok && missing.needsApiKey);
   const looseMenu = '[aria-label="智能整理未分组标签"]';
+  const organizeMore = menu + ' [aria-label="整理更多设置"]';
+  const cleanupMore = menu + ' [aria-label="清扫更多设置"]';
   const organizeSwitch = menu + ' [aria-label="是否使用 AI"]';
+  const moveSwitch = menu + ' [aria-label="移入已有或新建工作区"]';
   const cleanupSwitch = menu + ' [aria-label="清扫是否使用 AI"]';
+  const openOrganizeSettings = async (triggerSel) => {
+    if (triggerSel) await openMenu(triggerSel);
+    await click(organizeMore);
+    await present(organizeSwitch);
+  };
+  const openCleanupSettings = async (triggerSel) => {
+    if (triggerSel) await openMenu(triggerSel);
+    await click(cleanupMore);
+    await present(cleanupSwitch);
+  };
   const guide = '.ai-key-dialog[open]';
   const keyUrl = 'https://platform.deepseek.com/api_keys';
   const closeTab = targetId => browser.cdp('Target.closeTarget', { targetId });
   const tabCount = () => options.run(async () => (await chrome.tabs.query({})).length);
   const countBefore = await tabCount();
-  await openMenu(looseMenu);
+  await openOrganizeSettings(looseMenu);
+  assert.equal(await panel.run(sel => document.querySelector(sel)?.disabled, moveSwitch), true, 'moveToWorkspaces disabled when AI is off');
   await click(organizeSwitch);
   await present(guide);
   await inspect('key');
   assert.equal(await tabCount(), countBefore);
   assert.equal((await state()).settings.organizeUseAi, false);
   await click(guide + ' .ai-key-actions button:first-child');
-  await openMenu('[aria-label="整理工作区"]');
+  await openCleanupSettings('[aria-label="整理工作区"]');
   await click(cleanupSwitch);
   await present(guide);
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 280, height: 500, deviceScaleFactor: 1, mobile: false });
@@ -146,20 +167,24 @@ try {
     return d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight;
   }));
   await click('.ai-key-local');
-  await present(menu);
+  await present(cleanupSwitch);
   assert.equal((await state()).settings.cleanupUseAi, false);
+  await click(menu + ' .ws-organize-back');
+  await present(menu + ' .ws-organize-row:nth-child(2) .popover-item');
   await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
   await present('.ws-cleanup-dialog[open]');
+  assert.equal(await panel.run(() => !!document.querySelector('.local-plan-hint')), false, 'no prompt after opting out');
   await click('.ws-cleanup-dialog [aria-label="关闭"]');
   await panel.cdp('Emulation.setEmulatedMedia', { features: [] });
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: false });
   await settings({ deepseekApiKey: '  ', organizeUseAi: true });
-  await openMenu(looseMenu);
-  await click(menu + ' .popover-item');
+  await openOrganizeSettings(looseMenu);
+  assert.equal(await panel.run(sel => document.querySelector(sel).ariaChecked, organizeSwitch), 'false');
+  await click(organizeSwitch);
   await present(guide);
   await click('.ai-key-local');
-  await until(async () => !(await state()).settings.organizeUseAi, 'cleared key returns to local mode');
-  await present(menu);
+  await until(async () => !(await state()).settings.organizeUseAi, 'explicit opt-out saved');
+  await present(organizeSwitch);
   await click(organizeSwitch);
   await present(guide);
   assert.equal(await panel.run(() => document.querySelector('.deepseek-key-link').href), keyUrl);
@@ -184,6 +209,7 @@ try {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }, key);
     assert.ok(!(await state()).settings.deepseekApiKey.trim());
+    await config.cdp('Page.bringToFront');
     await clickElement(config, '.ai-key-controls .btn-secondary');
   };
   const returned = async () => {
@@ -200,7 +226,7 @@ try {
   await returned();
   assert.equal((await calls()).length, 0);
   console.log('PASS missing key guide, local cleanup, blank key, external link and settings focus without model requests');
-  await openMenu(looseMenu);
+  await openOrganizeSettings(looseMenu);
   await click(organizeSwitch);
   const config = await configure();
   await testConnection(config, 'invalid');
@@ -208,16 +234,15 @@ try {
   assert.equal((await state()).settings.organizeUseAi, false);
   await testConnection(config);
   await returned();
-  await present(menu);
+  await present(organizeSwitch);
   await until(async () => (await state()).settings.organizeUseAi, 'verified switch');
   assert.equal((await state()).settings.cleanupUseAi, false);
   assert.equal((await calls()).length, 0);
-  await settings({ deepseekApiKey: '' });
-  await click(menu + ' .popover-item');
-  await testConnection(await configure());
-  await returned();
+  await click(menu + ' .ws-organize-back');
+  await present(menu + ' .ws-organize-row .popover-item');
+  await click(menu + ' .ws-organize-row .popover-item');
   await present('.ai-consent');
-  console.log('PASS failed test stays put, successful test enables only the requested switch and restores the menu, organize resumes at consent');
+  console.log('PASS failed test stays put, successful test enables only the requested switch and restores the menu, organize asks for consent');
   const inPlace = { sections: [
     { title: '独立调研', tabIds: [3] },
     { title: '需求分析', tabIds: [1,2], parents: { 2: 1 } },
@@ -230,10 +255,9 @@ try {
   await inspect('consent');
   assert.equal((await calls()).length, 0);
   await click('.ai-plan-dialog .smart-dialog-button');
-  const scope = '.ai-scope-switch';
   await present('.ai-nested');
   await inspect('loose-default');
-  assert.equal(await panel.run(() => document.querySelector('.ai-scope-switch').ariaChecked), 'false');
+  assert.equal(await panel.run(() => !!document.querySelector('.ai-scope-switch')), false);
   assert.equal(await panel.run(() => document.querySelectorAll('.ai-target').length), 0);
   const first = (await calls())[0];
   assert.deepEqual(first.destinations, []);
@@ -267,36 +291,37 @@ try {
   await ok('UNDO');
   console.log('PASS default in-place AI, no destinations or native changes, order, dividers, tree, undo and redo');
 
+  await worker.run(() => { globalThis.waitForCancel = true; });
+  await openMenu(looseMenu);
+  await click(menu + ' .ws-organize-row .popover-item');
+  await until(() => worker.run(() => globalThis.activePlan), 'solo request started');
+  await click('.ai-organize-dialog .ws-dialog-btn-ghost');
+  await until(() => worker.run(() => globalThis.cancelledPlan), 'solo request aborted');
+  await worker.run(() => { globalThis.waitForCancel = false; globalThis.statusCode = -2; });
+  await openMenu(looseMenu);
+  await click(menu + ' .ws-organize-row .popover-item');
+  await present('.ai-organize-dialog [role="alert"] [data-scene="failure"]');
+  assert.ok(await panel.run(() => document.querySelector('.ai-organize-dialog [role="alert"]').textContent.includes('超时')));
+  await inspect('organize-timeout');
+  await worker.run(() => { globalThis.statusCode = 0; });
+  await click('.ai-organize-dialog .ws-dialog-btn-secondary');
+  await present('.ai-section-card');
+  await click('.ai-organize-dialog .ws-dialog-btn-ghost');
   const localPreview = await ok('PREVIEW_AI_ORGANIZE_WORKSPACE', loose);
   assert.equal((await send('APPLY_AI_UNGROUPED', { windowId, signature: localPreview.signature,
     sections: localPreview.sections, moveToWorkspaces: true })).ok, false);
-  await openMenu('[aria-label="智能整理未分组标签"]');
-  await click(menu + ' .popover-item');
-  await present('.ai-nested');
+  // Enable moveToWorkspaces from the Organize settings sub-panel and verify cross-workspace preview & apply.
+  await openOrganizeSettings('[aria-label="智能整理未分组标签"]');
+  assert.equal(await panel.run(sel => document.querySelector(sel)?.disabled, moveSwitch), false);
+  assert.equal(await panel.run(sel => document.querySelector(sel)?.ariaChecked, moveSwitch), 'false');
+  await click(moveSwitch);
+  await until(async () => (await state()).settings.organizeMoveToWorkspaces === true, 'moveToWorkspaces enabled in menu');
+  await click(menu + ' .ws-organize-back');
   await mock(across);
-  await worker.run(() => { globalThis.hold = true; });
-  await click(scope);
-  await until(() => worker.run(() => !!globalThis.releasePlan), 'pending cross-workspace preview');
-  await worker.run(() => { globalThis.hold = false; });
-  await mock(inPlace);
-  await click(scope);
-  await present('.ai-nested');
-  await worker.run(() => { globalThis.releasePlan(); delete globalThis.releasePlan; });
-  await new Promise(resolve => setTimeout(resolve, 150));
-  assert.equal(await panel.run(() => document.querySelectorAll('.ai-target').length), 0);
-  assert.equal(await panel.run(() => document.querySelector('.ai-section-title-input').value), '独立调研');
-  await mock(across);
-  await click(scope);
+  await click(menu + ' .ws-organize-row .popover-item');
   await present('.ai-target');
   await inspect('loose');
   assert.equal((await calls()).at(-1).destinations.find(w => w.id === 'W1').name, 'Current');
-  await mock(inPlace);
-  await click(scope);
-  await present('.ai-nested');
-  assert.equal(await panel.run(() => document.querySelectorAll('.ai-target').length), 0);
-  await mock(across);
-  await click(scope);
-  await present('.ai-target');
   assert.equal(await panel.run(() => document.querySelectorAll('.ai-section-card').length), 2);
   assert.equal((await state()).tabs[x].workspaceId, null);
   await click('.ai-organize-dialog .smart-dialog-button');
@@ -311,12 +336,17 @@ try {
   assert.equal((await state()).tabs[x].workspaceId, null);
   assert.equal((await state()).tabs[child].parentTabId, x);
   console.log('PASS consent, payload, exclusions, existing/new destinations, subtree and undo');
+  // Turn off moveToWorkspaces in Organize settings and confirm in-place preview resumes.
+  await openOrganizeSettings('[aria-label="智能整理未分组标签"]');
+  assert.equal(await panel.run(sel => document.querySelector(sel)?.ariaChecked, moveSwitch), 'true');
+  await click(moveSwitch);
+  await until(async () => (await state()).settings.organizeMoveToWorkspaces === false, 'moveToWorkspaces turned off');
+  await click(menu + ' .ws-organize-back');
   // After undo the options tab can separate Related from Research. Nest the two adjacent roots.
   await mock({ sections: [{ title: '独立调研', tabIds: [2, 3], parents: { 3: 2 } }] });
-  await openMenu('[aria-label="智能整理未分组标签"]');
-  await click(menu + ' .popover-item');
+  await click(menu + ' .ws-organize-row .popover-item');
   await present('.ai-nested');
-  assert.equal(await panel.run(() => document.querySelector('.ai-scope-switch').ariaChecked), 'false');
+  assert.equal(await panel.run(() => document.querySelectorAll('.ai-target').length), 0);
   await click('.ai-organize-dialog .ws-dialog-btn-ghost');
   await options.run(id => chrome.tabs.update(id, { active: true }), x);
   const page = await browser.attach((await browser.targets()).find(t => t.url === pageUrl('Related')).targetId);
@@ -344,7 +374,7 @@ try {
   await click(menu + ' .popover-item');
   await present('.ai-nested');
   await inspect('workspace');
-  assert.equal(await panel.run(() => document.querySelector('.ai-scope-switch').ariaChecked), 'false');
+  assert.equal(await panel.run(() => !!document.querySelector('.ai-scope-switch')), false);
   assert.ok((await calls()).at(-1).tabs.every(t => !t.summary));
   await click('.ai-organize-dialog .smart-dialog-button');
   await until(async () => (await state()).tabs[b].parentTabId === a, 'new parent');
@@ -357,13 +387,30 @@ try {
     { tabId: 1, action: 'archive', reason: 'Useful material' }, { tabId: 1, action: 'later', reason: 'Read later' },
     { tabId: 2, action: 'close', reason: '已完成搜索' }, { tabId: 3, action: 'close', reason: '临时中转页' },
   ] });
-  await openMenu('[aria-label="智能整理未分组标签"]');
-  await click(menu + ' [aria-label="清扫是否使用 AI"]');
+  await openCleanupSettings('[aria-label="智能整理未分组标签"]');
+  await click(cleanupSwitch);
   await until(async () => (await state()).settings.cleanupUseAi, 'cleanup toggle');
+  await click(menu + ' .ws-organize-back');
   await settings({ deepseekApiKey: '' });
+  await until(() => panel.run(() => !document.querySelector('.ws-organize-badge')), 'local menu after clearing key');
   await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
-  await testConnection(await configure());
+  await present('.ws-cleanup-dialog .local-plan-hint button');
+  assert.equal(await panel.run(() => !!document.querySelector('.ai-key-dialog')), false);
+  const beforeLocal = (await calls()).length;
+  await click('.ws-cleanup-dialog .local-plan-hint button');
+  const setupTab = await until(async () => (await browser.targets()).find(t =>
+    t.url.endsWith('/options.html#ai-organize') && t.targetId !== options.targetId), 'setup from local preview');
+  const setupPage = await browser.attach(setupTab.targetId);
+  await until(() => setupPage.run(() => document.activeElement?.id === 'deepseek-key' &&
+    !!document.querySelector('.ai-setup-return')), 'configuration from hint');
+  await testConnection(setupPage);
   await returned();
+  assert.equal((await calls()).length, beforeLocal, 'configuration must not replay the action');
+  assert.ok((await state()).settings.cleanupUseAi);
+  await present('.ws-cleanup-dialog[open]');
+  await click('.ws-cleanup-dialog [aria-label="关闭"]');
+  await openMenu(looseMenu);
+  await click(menu + ' .ws-organize-row:nth-child(2) .popover-item');
   await present('.ai-choice');
   await inspect('cleanup');
   assert.deepEqual((await calls()).at(-1).tabs.map(t => t.title), ['Reference','Research','Unknown']);
@@ -401,6 +448,7 @@ try {
   assert.match(alert, /浏览器.*固定.*未关闭/);
   assert.doesNotMatch(alert, /private123|plan\.test|应用失败/);
   assert.equal(await panel.run(() => document.querySelector('.ai-plan-dialog .smart-dialog-button').textContent), '重新预览');
+  await present('.ai-plan-dialog [data-scene="failure"]');
   await inspect('cleanup-blocked');
   const unchanged = await state();
   assert.ok(unchanged.tabs[y] && unchanged.tabs[z]);
@@ -560,6 +608,7 @@ try {
   assert.match(stale.detail, /页面或布局变化/);
   assert.ok(has('AI 清扫预览', '模型请求', /网络请求失败/).failed);
   assert.ok(has('AI 清扫预览', '模型请求', /请求超时/).failed);
+  assert.match(has('AI 整理预览', '模型请求', /请求超时/).detail, /等待响应头超时/);
   assert.ok(has('AI 清扫预览', '解析响应', /AI 响应为空/).failed);
   assert.ok(has('AI 清扫预览', '解析响应', /AI 响应格式无效/).failed);
   assert.ok(has('AI 清扫预览', '解析响应', /清扫建议结构无效/).failed);

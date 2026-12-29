@@ -10,7 +10,7 @@ const executable = process.argv[2] || process.env.CHROME_BIN;
 let browser;
 
 try {
-  browser = await launchExtension(executable, profile, ['--window-size=1280,920']);
+  browser = await launchExtension(executable, profile, ['--window-size=1280,920', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']);
   const panel = await browser.page('sidepanel.html');
   await panel.cdp('Emulation.setDeviceMetricsOverride', {
     width: 360,
@@ -145,13 +145,20 @@ try {
   console.log('PASS tall tree expand + simultaneous auto-collapse animate smoothly without opacity blink');
 
   const options = await browser.page('options.html#appearance');
+  await until(() => options.run(() => !!document.querySelector('.motion-tools select')), 'motion controls ready');
   const speeds = async () => (await send('GET_STATE')).state.settings;
+  const chooseAction = opening => options.run(open => {
+    const select = document.querySelector('.motion-tools select');
+    select.value = open ? 'treeExpand' : 'treeCollapse';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, opening);
   const adjust = async (opening, key, value) => {
     const label = opening ? '树展开动画速度' : '树收起动画速度';
     const field = opening ? 'treeExpandSpeed' : 'treeCollapseSpeed';
     const slider = `input[aria-label="${label}"]`;
     const sample = `.tree-sample[data-opening="${opening}"] .sample-children`;
     await options.cdp('Page.bringToFront');
+    await chooseAction(opening);
     await until(() => options.run(sel => !!document.querySelector(sel)?.offsetWidth, slider), label);
     await options.run(sel => document.querySelector(sel).focus(), slider);
     for (const type of ['keyDown', 'keyUp']) {
@@ -175,9 +182,13 @@ try {
   await adjust(true, 'End', 300);
   await adjust(false, 'Home', 25);
   await options.cdp('Page.reload');
-  await until(() => options.run(() => ['树展开动画速度', '树收起动画速度', '关闭标签页动画速度']
-    .map(label => document.querySelector(`input[aria-label="${label}"]`)?.value).join() === '300,25,100'
-  ).catch(() => false), 'independent persisted motion speeds');
+  await until(() => options.run(() => document.querySelector('input[aria-label="关闭标签页动画速度"]')?.value === '100')
+    .catch(() => false), 'persisted close speed');
+  for (const opening of [true, false]) {
+    await chooseAction(opening);
+    await until(() => options.run(value => document.querySelector('#motion input[type=range]')?.value === value,
+      opening ? '300' : '25'), 'independent persisted motion speeds');
+  }
   await panel.cdp('Page.bringToFront');
   console.log('PASS independent speeds, preview directions, replay and settings reload');
 
@@ -302,6 +313,7 @@ try {
   console.log('PASS reduced motion settles cleanly without spatial height animation');
   await options.cdp('Page.bringToFront');
   for (const direction of ['展开', '收起']) {
+    await chooseAction(direction === '展开');
     await clickElement(options, `[aria-label="恢复树${direction}动画速度默认值"]`);
   }
   await until(async () => {

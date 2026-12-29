@@ -4,8 +4,7 @@ import { TabFavicon } from '../../shared/TabFavicon';
 import type { TabNode } from '../../shared/types';
 import { TabPopover } from './TabPopover';
 
-const LONG_PRESS_MS = 400;
-const HOLD_COMPLETE_MS = 260;
+import { LONG_PRESS_MS, HOLD_COMPLETE_MS } from '../../shared/tabJumpTiming';
 const RING_PATH =
   'M 12.5 1.25 H 18.75 A 5 5 0 0 1 23.75 6.25 V 19.75 A 5 5 0 0 1 18.75 24.75 H 6.25 A 5 5 0 0 1 1.25 19.75 V 6.25 A 5 5 0 0 1 6.25 1.25 Z';
 

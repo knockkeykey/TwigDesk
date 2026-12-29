@@ -1,13 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MOTION_EASE_SMOOTH, prefersReducedMotion } from '../../shared/motion';
+import { motionEasing } from '../../shared/motionCurves';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { animateWorkspaceContent, MotionCurveContext, prefersReducedMotion, WORKSPACE_DURATION, WORKSPACE_SHIFT } from '../../shared/motion';
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing';
 
-const OPEN_DURATION = 500;
-const CLOSE_DURATION = 500;
 const MIN_REVERSAL_DURATION = 260;
 const REDUCED_FADE_DURATION = 180;
-const CONTENT_SHIFT_PX = 6;
 
 export const workspaceInset = 8;
 
@@ -46,6 +44,7 @@ function currentTranslateY(style: CSSStyleDeclaration): number {
 }
 
 export function WorkspacePanel({ open, children }: { open: boolean; children: ReactNode }) {
+  const curves = useContext(MotionCurveContext);
   const panel = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const motion = useRef<ActiveMotion | null>(null);
@@ -107,7 +106,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
     }
 
     const active = motion.current;
-    const baseDuration = open ? OPEN_DURATION : CLOSE_DURATION;
+    const baseDuration = WORKSPACE_DURATION;
     let startHeight: number;
     let endHeight: number;
     let fullHeight: number;
@@ -115,7 +114,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
     let startShift: number;
 
     if (active) {
-      // Reverse smoothly from the exact current geometry with the same symmetric curve.
+      // Reverse smoothly from the exact current geometry using the new direction’s curve.
       const innerStyle = getComputedStyle(innerEl);
       startHeight = element.getBoundingClientRect().height;
       startOpacity = Number.parseFloat(innerStyle.opacity);
@@ -131,7 +130,7 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
       startHeight = open ? 0 : fullHeight;
       endHeight = open ? fullHeight : 0;
       startOpacity = open ? 0 : 1;
-      startShift = open ? -CONTENT_SHIFT_PX : 0;
+      startShift = open ? -WORKSPACE_SHIFT : 0;
     }
 
     if (Math.abs(endHeight - startHeight) < 0.5) return settle();
@@ -144,26 +143,12 @@ export function WorkspacePanel({ open, children }: { open: boolean; children: Re
       : baseDuration;
 
     // Height clips on the shell while inner transform/opacity stay GPU-composited.
+    const easing = motionEasing(curves, open ? 'workspaceExpand' : 'workspaceCollapse');
     const animation = element.animate(
       [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-      { duration, easing: MOTION_EASE_SMOOTH, fill: 'both' }
+      { duration, easing, fill: 'both' }
     );
-    const contentFrames: Keyframe[] = open
-      ? [
-          { opacity: startOpacity, transform: `translateY(${startShift}px)` },
-          { offset: 0.65, opacity: 1 },
-          { opacity: 1, transform: 'translateY(0px)' },
-        ]
-      : [
-          { opacity: startOpacity, transform: `translateY(${startShift}px)` },
-          { offset: 0.8, opacity: 0 },
-          { opacity: 0, transform: `translateY(${-CONTENT_SHIFT_PX}px)` },
-        ];
-    const contentAnimation = innerEl.animate(contentFrames, {
-      duration,
-      easing: MOTION_EASE_SMOOTH,
-      fill: 'both',
-    });
+    const contentAnimation = animateWorkspaceContent(innerEl, open, duration, easing, startOpacity, startShift);
 
     const record: ActiveMotion = { animation, contentAnimation, fullHeight };
     motion.current = record;
