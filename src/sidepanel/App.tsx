@@ -4,6 +4,7 @@ import { defaultWindow, defaultWorkspace } from '../shared/defaultWorkspace';
 import { trackUiEvent } from '../shared/analytics';
 import { usePanelSetup } from '../shared/aiSetup';
 import { completeQuest, type ToolbarQuest } from '../shared/quests';
+import { PositionGuide } from './components/PositionGuide';
 import { QuestGuide } from './components/QuestGuide';
 import { QuestShortcut } from './components/QuestShortcut';
 import { AiPlanning } from './components/AiPlanning';
@@ -1479,6 +1480,9 @@ export const App: React.FC<SidePanelAppProps> = ({
         </div>
 
       </header>
+
+      {currentWindowId !== null && state && !embedded && !demoMode && !staticState && !isMockRuntimeActive() &&
+        <PositionGuide key={currentWindowId} windowId={currentWindowId} />}
 
       <div
         className="sp-body-row"

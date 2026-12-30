@@ -74,7 +74,7 @@ try {
       return Response.json({ ok: true, accepted: body.batch.length });
     };
   });
-  await until(async () => (await browser.targets()).some(t => t.url.endsWith('options.html#quests')), 'install tab');
+  await until(async () => (await browser.targets()).some(t => t.url.endsWith('/welcome.html')), 'install tab');
   const page = await browser.page('options.html#quests');
   const send = (type, fields = {}) => page.run(msg => chrome.runtime.sendMessage(msg), { type, ...fields });
   const state = async () => (await send('GET_STATE')).state;

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchExtension, settledRect, until } from './helpers/chromeExtension.mjs';
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const extensionRecovery = process.argv.includes('--extension-recovery');
@@ -289,19 +289,16 @@ try {
   await ok('UNDO');
   assert.equal((await live()).length, openedTabs.length);
   assert.equal((await send('MOVE_TAB', { tabId: root, targetWorkspaceId: workspaceId, targetParentTabId: a })).ok, false);
-  await delay(350);
-  const initial = await run(sel => document.querySelector(sel).getBoundingClientRect().left, row(inner));
+  const initial = (await settledRect(panel, row(inner))).left;
   await right(row(inner));
   await until(() => run(() => !!document.querySelector('.tab-popover [role=menuitem]')), 'tab menu');
   assert.deepEqual(await run(() => [...document.querySelectorAll('.tab-popover [role=menuitem]')]
     .map(el => el.textContent).filter(text => text.includes('虚拟') && !text.includes('重命名'))), [insertParent]);
   const parent = await insert([inner]);
   assert.equal((await state()).tabs[parent].parentTabId, root);
-  await until(() => run((sel, left) => document.querySelector(sel)?.getBoundingClientRect().left === left,
-    row(parent), initial), 'inserted parent settles at the original indentation');
+  assert.equal((await settledRect(panel, row(parent))).left, initial, 'inserted parent settles at the original indentation');
   await ok('UNDO');
-  await until(() => run((sel, left) => document.querySelector(sel)?.getBoundingClientRect().left === left,
-    row(inner), initial), 'undo restores layout');
+  assert.equal((await settledRect(panel, row(inner))).left, initial, 'undo restores layout');
   assert.equal((await state()).tabs[inner].parentTabId, root);
   await right(row(a));
   const wrapper = await insert([a]);

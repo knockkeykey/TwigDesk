@@ -28,6 +28,7 @@ export const suites = [
   ['顶部工具栏自定义', 'test:browser:toolbar'],
   ['窄侧栏可读性', 'test:browser:readability'],
   ['最近访问轨迹', 'test:browser:visits'],
+  ['首装欢迎页、动画与侧边栏位置', 'test:browser:welcome'],
   ['新手任务与摘星（离线）', 'test:browser:quests'],
   ['反馈与诊断（离线）', 'test:browser:feedback'],
   ['历史缺陷与停靠侧栏', 'test:browser:history'],

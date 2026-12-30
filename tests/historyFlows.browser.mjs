@@ -228,7 +228,7 @@ test('R02 折叠和搜索状态下工作区加号展开树并保留分隔线', a
   assert.deepEqual(rows(again, id), [again.native.find(tab => tab.active).id, ...expected, lastId]);
 });
 
-test('R03 未分组和工作区菜单提供三个操作和两个 AI 开关，查看说明不改变分组', async t => {
+test('R03 未分组和工作区菜单提供三个操作和三个整理开关，查看说明不改变分组', async t => {
   const { create, workspace, check, click, command, run } = await setup(t);
   const original = await workspace('Existing');
   const anchor = await create('anchor', original);
@@ -254,7 +254,9 @@ test('R03 未分组和工作区菜单提供三个操作和两个 AI 开关，查
       return Math.abs(row.width - combined.width) < 1;
     }, menu), 'combined entry button fills full menu row width');
     await click(menu + ' [aria-label="整理更多设置"]');
-    await until(() => run(sel => document.querySelectorAll(sel + ' [role="switch"]').length === 2, menu), 'organize subpanel switches');
+    await until(() => run(sel => !!document.querySelector(sel + ' [role="switch"]'), menu), 'organize subpanel');
+    assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' [role="switch"]')].map(el => el.ariaLabel), menu),
+      ['是否使用 AI', '移入已有或新建工作区', '允许 AI 拆开并重组现有树']);
     await click(trigger);
     await until(() => run(() => !document.querySelector('.ws-organize-menu')), 'close organize menu');
     await click(trigger);
@@ -710,7 +712,7 @@ test('R12 未分组更多菜单在窄侧栏可用，改名、换色、分隔线�
   };
   await panel.cdp('Emulation.setDeviceMetricsOverride', { width: 220, height: 760, deviceScaleFactor: 1, mobile: false });
   await open();
-  assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')].map(x => x.textContent), menu),
+  assert.deepEqual(await run(sel => [...document.querySelectorAll(sel + ' .popover-item')].map(x => x.textContent.trim()), menu),
     ['重命名', '新建虚拟标签页', '添加分隔线', '待办', 'AI 精简全部标题']);
   await key('Escape', 27);
   await until(() => run(sel => !document.querySelector(sel), menu), 'menu dismissed');
@@ -1678,11 +1680,18 @@ test('R30 默认工作区跨窗口名称和颜色互不覆盖，整组移动合�
   });
   await click('.sp-search-input');
   await panel.cdp('Input.insertText', { text: name });
-  const selector = '#ungrouped-card-' + other.id;
-  await until(() => run(sel => document.querySelector(sel)?.dataset.wsColor === 'green', selector), 'other window card');
-  await click(selector + ' [aria-label="更多操作"]');
-  assert.equal(await run(sel => !!document.querySelector(sel + ' .ws-more-menu .danger'), selector), false);
-  await click(selector + ' .ws-more-menu .popover-item:has(.lucide-arrow-right-left)');
+  // Search is scoped to the current window. Verify that scope independently
+  // from the background command that merges two default workspaces.
+  await until(() => run(q => document.querySelector('.sp-search-input').value === q &&
+    document.body.innerText.includes('未找到「' + q + '」'), name), 'no results outside the current window');
+  assert.equal(await run(id => !!document.getElementById('ungrouped-card-' + id), other.id), false);
+  await panel.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(() => run(() => document.querySelector('#ungrouped-card')?.dataset.wsColor === 'red'), 'home card restored');
+  await click('#ungrouped-card .ungrouped-actions > [title="更多操作"]');
+  await until(() => run(() => !!document.querySelector('#ungrouped-card .ws-more-menu')), 'home menu');
+  assert.equal(await run(() => !!document.querySelector('#ungrouped-card .ws-more-menu .danger')), false);
+  await click('#ungrouped-card .ungrouped-actions > [title="更多操作"]');
+  await command('MOVE_WORKSPACE_TO_WINDOW', { workspaceId: source, targetWindowId: home });
   const verify = (data, merged) => {
     const dest = data.stored.defaultWorkspaces.find(ws => ws.id === target);
     assert.deepEqual(dest?.todos.map(td => td.title), merged ? ['Home', name] : ['Home']);

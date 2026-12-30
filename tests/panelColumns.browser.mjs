@@ -103,7 +103,13 @@ try {
     panelReview.resetState(state);
   });
 
-  await until(() => run(() => document.querySelectorAll('.ws-card, .ungrouped-card').length === 12), '12 cards');
+  // The outgoing cards disappear before the staggered entry transforms finish.
+  // Counting rounded x positions during that overlap creates phantom columns.
+  await until(() => run(() => {
+    const cards = [...document.querySelectorAll('.ws-card, .ungrouped-card')];
+    return cards.length === 12 && cards.every(card => card.getAnimations().every(animation =>
+      animation.effect?.getTiming().iterations === Infinity || (!animation.pending && animation.playState !== 'running')));
+  }), '12 cards with entry animations complete');
 
   // 1. Verify column counts across widths
   for (const [width, expectedCols] of [[420, 1], [640, 2], [920, 3], [1180, 4]]) {

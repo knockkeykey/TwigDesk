@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchExtension, settledRect, until } from './helpers/chromeExtension.mjs';
 import { dailyPages } from './helpers/dailyPages.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'twigdesk-audio-'));
@@ -61,6 +61,10 @@ try {
   };
   const first = await play('first');
   await back();
+  // The options tab can be active before the dock becomes visible. Its
+  // visibilitychange would otherwise re-open the group during the collapse.
+  await until(() => panel.run(() => !document.hidden && !!document.querySelector('#ungrouped-card .tab-row.is-active')),
+    'active row in visible dock');
   await visible(button + '[data-presence="open"]');
   const outside = { x: 5, y: 500 };
   await hold();
@@ -70,7 +74,11 @@ try {
   assert.equal((await info(first.id)).active, false);
   assert.equal((await info(first.id)).mutedInfo.muted, false);
   assert.equal(await panel.run(() => !!document.querySelector('.sp-toast')), false);
-  await panel.run(windowId => chrome.runtime.sendMessage({ type: 'SET_UNGROUPED_COLLAPSED', windowId, collapsed: true }), first.windowId);
+  await settledRect(panel, '#tab-row-' + first.id);
+  const collapsed = await panel.run(windowId => chrome.runtime.sendMessage({
+    type: 'SET_UNGROUPED_COLLAPSED', windowId, collapsed: true,
+  }), first.windowId);
+  assert.ok(collapsed.ok, collapsed.error);
   await until(() => panel.run(id => !document.querySelector('#tab-row-' + id), first.id), 'collapsed source');
   for (const muted of [false, true]) {
     if (muted) {
@@ -117,7 +125,7 @@ try {
   await visible(button + '[aria-pressed="true"]');
   await hold();
   await visible(item(second.id));
-  await delay(200);
+  await settledRect(panel, item(second.id));
   const target = await point(item(second.id));
   await mouse('mouseMoved', target);
   await visible(item(second.id) + ' .sp-recent-release-cue');

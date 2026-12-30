@@ -118,7 +118,7 @@ try {
   assert.deepEqual(await panel.run(() => [...document.querySelectorAll('.tab-popover [role=menuitem]')]
     .map(el => el.getAttribute('aria-keyshortcuts') ?? el.textContent)), [
       'S', 'C', '在上方插入虚拟父标签页', '替换为虚拟标签页',
-      'D', 'L', 'T', 'E', 'G', 'P', 'X', 'Shift+X',
+      'D', 'L', 'T', 'E', 'G', 'X', 'Shift+X',
     ]);
   await press('g');
   await until(() => exists(picker), 'tree color picker');

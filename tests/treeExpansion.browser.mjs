@@ -11,7 +11,7 @@ let browser;
 
 try {
   browser = await launchExtension(executable, profile, ['--window-size=1280,920', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']);
-  const panel = await browser.page('sidepanel.html');
+  const panel = await browser.page('sidepanel.html', { keepVisible: true });
   await panel.cdp('Emulation.setDeviceMetricsOverride', {
     width: 360,
     height: 540,
@@ -144,7 +144,7 @@ try {
   );
   console.log('PASS tall tree expand + simultaneous auto-collapse animate smoothly without opacity blink');
 
-  const options = await browser.page('options.html#appearance');
+  const options = await browser.page('options.html#appearance', { keepVisible: true });
   await until(() => options.run(() => !!document.querySelector('.motion-tools select')), 'motion controls ready');
   const speeds = async () => (await send('GET_STATE')).state.settings;
   const chooseAction = opening => options.run(open => {

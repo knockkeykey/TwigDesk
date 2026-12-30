@@ -27,6 +27,13 @@ test('all locales have the same messages and preserve the source placeholders', 
   }
 });
 
+test('welcome page labels use translated messages', async () => {
+  const html = await readFile('welcome.html', 'utf8');
+  for (const [, key] of html.matchAll(/data-text="([^"]+)"/g)) {
+    assert.ok(Object.hasOwn(english, key), key);
+  }
+});
+
 test('every literal UI message has a translation and supplies its arguments', async () => {
   for (const file of await readdir('src', { recursive: true })) {
     if (!/\.tsx?$/.test(file)) continue;

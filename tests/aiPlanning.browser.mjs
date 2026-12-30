@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { clickElement, launchMockStoreExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchMockStoreExtension, settledRect, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-plan-'));
 const server = createServer((req,res) => {
@@ -98,18 +98,14 @@ try {
   const click = sel => clickElement(panel, sel);
   const openMenu = async selector => {
     await panel.cdp('Page.bringToFront');
-    let last, stable = 0;
-    await until(async () => {
-      const pos = await panel.run(sel => {
-        const el = document.querySelector(sel);
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        return [rect.x, rect.y, rect.width, rect.height].join(',');
-      }, selector);
-      stable = pos && last === pos ? stable + 1 : 0;
-      last = pos;
-      return stable >= 5;
-    }, 'stable menu trigger');
+    // A hidden panel can report a constant position while its frames are paused.
+    // Returning to it locates the active tab and scrolls the list on the next frame.
+    await until(() => panel.run(() => !document.hidden && !!document.querySelector('.tab-row.is-active') &&
+      !document.querySelector(':is(.workspace-panel, .tree-children):is([data-state=opening], [data-state=closing])')),
+      'visible panel with active row');
+    await settledRect(panel, '.tab-row.is-active');
+    await panel.run(sel => document.querySelector(sel).scrollIntoView({ block: 'center', behavior: 'instant' }), selector);
+    await settledRect(panel, selector);
     await click(selector);
     await present(menu);
   };

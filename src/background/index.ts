@@ -13,7 +13,7 @@ import {
   bucketCount,
   createAnalyticsController,
 } from '../shared/analytics';
-import { completeQuest, earnedQuest, questPage } from '../shared/quests';
+import { completeQuest, earnedQuest } from '../shared/quests';
 import { createVirtualTab, newVirtualId, replaceTreeSlot, replaceWithVirtualTab } from '../shared/virtualTabs';
 import { TITLE_CHANNEL, TITLE_REFRESH } from '../shared/tabTitles';
 import { TitleService } from './titles/service';
@@ -2990,19 +2990,19 @@ async function injectContentScriptIntoOpenTabs(): Promise<void> {
   );
 }
 
-async function openFirstInstallQuests() {
+async function openFirstInstallWelcome() {
   // An unpacked extension can receive "install" again on a later browser launch.
   const key = 'twigdesk_welcome_opened';
   if ((await chrome.storage.local.get(key))[key]) return false;
-  await chrome.tabs.create({ url: chrome.runtime.getURL(questPage), active: true });
+  await chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html'), active: true });
   await chrome.storage.local.set({ [key]: true });
   return true;
 }
 
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   logEvent(reason === 'install' ? '安装扩展' : '更新扩展', chrome.runtime.getManifest().version);
-  const welcome = reason === 'install' && openFirstInstallQuests()
-    .catch(error => { logEvent('打开新手任务', '', true, { source: '后台', reason: failureCode(error) }); return false; });
+  const welcome = reason === 'install' && openFirstInstallWelcome()
+    .catch(error => { logEvent('打开欢迎页', '', true, { source: '后台', reason: failureCode(error) }); return false; });
   ensureInitialized()
     .then(async () => {
       if (await welcome) {

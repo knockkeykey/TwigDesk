@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'vite';
-import { launchExtension, until } from './helpers/chromeExtension.mjs';
+import { launchExtension, settledRect, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'tabspace-sticky-'));
 const vite = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
@@ -15,7 +15,8 @@ try {
   browser = await launchExtension(process.argv[2] || process.env.CHROME_BIN, profile);
   const url = vite.resolvedUrls.local[0] + 'tests/fixtures/panelOrder.html';
   const { targetId } = await browser.cdp('Target.createTarget', { url });
-  const { run, cdp } = await browser.attach(targetId);
+  const page = await browser.attach(targetId);
+  const { run, cdp } = page;
   const resize = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 560, deviceScaleFactor: 1, mobile: false });
   await resize(351);
   await until(() => run(() => !!document.querySelector('#tab-row-3')).catch(() => false), 'panel');
@@ -84,7 +85,7 @@ try {
   await scroll(a, 450);
   for (const width of [351, 220, 260, 420]) {
     await resize(width);
-    await settle();
+    await settledRect(page, a + ' .ws-header');
     const m = await measure(a);
     await capture('pinned-' + width);
     assert.ok(Math.abs(m.top) < 1 && m.hit && !m.overflow && m.name >= 60 && m.count > 0 && m.shadow !== 'none', JSON.stringify(m));

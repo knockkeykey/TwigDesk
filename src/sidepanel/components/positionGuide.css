@@ -1,0 +1,110 @@
+.position-guide {
+  flex: none;
+  max-height: 50vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.position-guide > div {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  border-radius: 14px;
+  padding: 15px 15px 13px;
+  margin: 10px 10px 0;
+  box-shadow: 0 1px 4px #43352307;
+}
+.position-guide :is(header, footer, button) {
+  display: flex;
+  align-items: center;
+}
+.position-guide header {
+  justify-content: space-between;
+  gap: 6px;
+}
+.position-guide h2 {
+  font-size: 15px;
+  font-weight: 650;
+  margin: 0;
+  line-height: 1.45;
+}
+.position-guide p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--panel-muted);
+  margin: 10px 0 13px;
+}
+.position-guide small {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+}
+.position-guide button {
+  font-size: 13px;
+  cursor: pointer;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 7px;
+  border-radius: 8px;
+  gap: 4px;
+  justify-content: center;
+}
+.position-guide button:hover {
+  background: #98856d18;
+}
+.position-guide button:focus-visible {
+  outline: 2px solid #ee740b;
+  outline-offset: 2px;
+}
+.position-guide header button {
+  margin-right: -5px;
+}
+.position-guide .guide-open {
+  background: #cc5405;
+  color: white;
+  padding: 8px 11px;
+  font-weight: 550;
+}
+.position-guide .guide-open:hover {
+  background: #b94701;
+}
+.position-guide .guide-done:only-child {
+  background: #f1a63a21;
+  padding-inline: 15px;
+}
+.position-guide footer {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.position-guide code {
+  user-select: all;
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.guide-diagram {
+  background: linear-gradient(110deg, #fff5e8, #fffaf3);
+  border-radius: 10px;
+  height: 77px;
+  margin-top: 10px;
+  display: grid;
+  place-items: center;
+}
+.guide-diagram svg {
+  width: 198px;
+  max-width: 97%;
+  overflow: visible;
+}
+[data-theme='dark'] .guide-diagram {
+  background: #f1a74e1c;
+}
+@media (max-height: 530px), (max-width: 254px) {
+  .guide-diagram {
+    display: none;
+  }
+  .position-guide > div {
+    padding: 10px;
+  }
+  .position-guide h2 {
+    font-size: 14px;
+  }
+}

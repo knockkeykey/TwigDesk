@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dailyPages } from './helpers/dailyPages.mjs';
-import { clickElement, launchExtension, until } from './helpers/chromeExtension.mjs';
+import { clickElement, launchExtension, settledRect, until } from './helpers/chromeExtension.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'twigdesk-icons-'));
 const move = (page, x = 2, y = 2) => page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -56,7 +56,9 @@ async function verifyMenus(panel, pages) {
     !document.querySelector('.tree-children[data-state=opening]'), child), 'child visible');
   const check = async (id, more = false) => {
     await clickElement(panel, row(id) + (more ? ' [aria-label="更多操作"]' : ' .tab-title'), { button: more ? 'left' : 'right' });
-    await until(() => panel.run(s => !!document.querySelector(s), item), 'open menu');
+    // Above the anchor, the menu scales from its bottom edge. Its first
+    // item's center can move outside the initial hit target during entry.
+    await settledRect(panel, item);
     const entries = await panel.run(s => [...document.querySelectorAll(s)].map((el, i) => {
       el.dataset.motionTest = i;
       return [el.innerText, el.querySelector(':scope > svg')?.dataset.hoverIcon];

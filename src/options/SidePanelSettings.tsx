@@ -2,9 +2,8 @@ import { tr } from '../shared/i18n';
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, Copy, ExternalLink, PanelLeft } from 'lucide-react';
 import { SettingRowLead } from './SettingsParts';
+import { appearanceUrl, currentSide, openAppearance } from '../shared/panelPlacement';
 
-// EGO Lite also resolves this address, even when it identifies as Google Chrome.
-const appearanceUrl = 'chrome://settings/appearance';
 const chromePositionHint = () => <>
   {tr("在「外观 → 侧边栏位置」中，将")}<strong>{tr("「Chrome 面板」")}</strong>{tr("设为")}<strong>{tr("「向左」")}</strong>{tr("。")}
   <br />{tr("Google 搜索和 Gemini 保持原样。")}</>;
@@ -52,9 +51,7 @@ export function SidePanelSettings({ compact = false, showQuestTip = false }: { c
   useEffect(() => {
     void isEgoLite().then(setEgo);
     if (compact) return;
-    // getLayout is newer than the project's Chrome type definitions.
-    const panel = globalThis.chrome?.sidePanel as { getLayout?: () => Promise<{ side: Side }> } | undefined;
-    const refresh = () => panel?.getLayout?.().then(layout => setSide(layout.side)).catch(() => setSide(undefined));
+    const refresh = () => { void currentSide().then(setSide); };
     refresh();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
@@ -81,9 +78,7 @@ export function SidePanelSettings({ compact = false, showQuestTip = false }: { c
   async function openSettings(copiedSide?: Side) {
     if (!copiedSide) setStatus(undefined);
     try {
-      const [existing] = await chrome.tabs.query({ currentWindow: true, url: appearanceUrl });
-      if (existing?.id != null) await chrome.tabs.update(existing.id, { active: true });
-      else await chrome.tabs.create({ url: appearanceUrl });
+      await openAppearance();
     } catch {
       setStatus({ kind: 'openFailed', copiedSide });
     }

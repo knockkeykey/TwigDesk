@@ -1,6 +1,6 @@
 {
   "name": "twigdesk",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": true,
   "type": "module",
   "scripts": {
@@ -32,6 +32,7 @@
     "test:browser:favicon": "node tests/tabFavicon.browser.mjs",
     "test:browser:readability": "node tests/treeReadability.browser.mjs",
     "test:browser:visits": "node tests/recentVisits.browser.mjs",
+    "test:browser:welcome": "node tests/welcome.browser.mjs",
     "test:browser:quests": "node tests/quests.browser.mjs",
     "test:browser:feedback": "node tests/feedback.browser.mjs",
     "test:browser:history": "node tests/historyFlows.browser.mjs",

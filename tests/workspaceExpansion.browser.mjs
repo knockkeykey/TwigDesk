@@ -16,8 +16,8 @@ const resetTree = '[aria-label="恢复同时展开的树上限默认值"]';
 let browser;
 try {
   browser = await launchExtension(executable, profile, ['--window-size=1280,920', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']);
-  let options = await browser.page('options.html');
-  let panel = await browser.page('sidepanel.html');
+  let options = await browser.page('options.html', { keepVisible: true });
+  let panel = await browser.page('sidepanel.html', { keepVisible: true });
   const send = async (type, data = {}) => {
     const result = await panel.run(msg => chrome.runtime.sendMessage(msg), { type, ...data });
     assert.ok(result.ok, result.error || type);
@@ -100,12 +100,18 @@ try {
   await expectOpen('AC');
   await browser.close();
   browser = await launchExtension(executable, profile);
-  options = await browser.page('options.html');
-  panel = await browser.page('sidepanel.html');
+  options = await browser.page('options.html', { keepVisible: true });
   await until(() => options.run(sel => document.querySelector(sel)?.value === '2', field), 'saved limit');
-  await expectOpen('AC');
+  // Read the restored order before mounting the panel triggers locate-on-open.
+  const restored = await options.run(async () => (await chrome.runtime.sendMessage({ type: 'GET_STATE' })).state);
+  assert.deepEqual(restored.expandedWorkspaceIds, [ids.C, ids.A]);
+  assert.deepEqual(restored.workspaces.filter(w => !w.collapsed).map(w => w.name).sort(), ['A', 'C']);
+  panel = await browser.page('sidepanel.html', { keepVisible: true });
+  // Both extension pages are ungrouped. Revealing the active one evicts C,
+  // then expanding D evicts A, the next oldest card.
+  await expectOpen('A', true);
   await expand('D');
-  await expectOpen('AD');
+  await expectOpen('D', true);
   await setLimit(1);
   await expectOpen('D');
   await expand('C');

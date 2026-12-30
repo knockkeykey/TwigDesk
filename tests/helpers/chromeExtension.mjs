@@ -21,7 +21,8 @@ export async function until(check, description, timeout = 10_000) {
 export async function launchMockStoreExtension(executable, profile, extraArgs = []) {
   if (process.argv.includes('--live')) throw new Error('A simulated installation must stay offline');
   const extension = join(profile, 'test-store-extension');
-  await cp(defaultExtension, extension, { recursive: true });
+  // A linked dist (or linked entry file) must never redirect fixture writes to the build.
+  await cp(defaultExtension, extension, { recursive: true, dereference: true });
   await writeFile(join(extension, 'store-fixture.js'), `
     chrome.management.getSelf = async () => ({
       installType: 'normal', id: 'pcbpobadajhbekkjhmbblaeeoceigjke',
@@ -46,6 +47,11 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
     extraArgs = extraArgs.filter(arg => arg !== rules);
     extraArgs.push('--proxy-bypass-list=' + hosts.join(';'),
       (rules ? rules + ', ' : '--host-resolver-rules=') + hosts.map(host => 'MAP ' + host + ' ~NOTFOUND').join(', '));
+  }
+  // Headless Chrome on macOS may mark even the focused page hidden behind
+  // another window. Occlusion pauses frame callbacks and mouse dispatch.
+  if (headless && !extraArgs.includes('--disable-backgrounding-occluded-windows')) {
+    extraArgs = [...extraArgs, '--disable-backgrounding-occluded-windows'];
   }
   const portPath = join(profile, 'DevToolsActivePort');
   await rm(portPath, { force: true });
@@ -158,13 +164,16 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
     const origin = worker.url.slice(0, worker.url.lastIndexOf('/'));
     return {
       cdp, close, attach, targets, worker, pid: child.pid,
-      async page(path) {
+      async page(path, { keepVisible = false } = {}) {
         const url = `${origin}/${path}`;
         const existing = (await targets()).find(target => target.type === 'page' && target.url === url);
         const { targetId } = existing ?? await cdp('Target.createTarget', { url });
         const page = await attach(targetId);
         await until(() => page.run(() => Boolean(globalThis.chrome?.storage) &&
           document.readyState === 'complete').catch(() => false), path);
+        // Only for animation fixtures spanning several extension tabs.
+        // Real docked panels and focus/visibility tests retain native events.
+        if (keepVisible) await page.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
         return page;
       },
     };
@@ -172,6 +181,26 @@ export async function launchExtension(executable, profile, extraArgs = [], { hea
     await close({ graceful: false });
     throw error;
   }
+}
+
+// Layout animations on the measured element or its ancestors can produce
+// fractional offsets during FLIP. Sample only after two stable frames.
+export async function settledRect(page, selector) {
+  return until(() => page.run(async sel => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const moving = () => document.getAnimations().some(a =>
+      a.effect?.target?.contains(el) && a.effect.getTiming().iterations !== Infinity &&
+      (a.pending || a.playState === 'running'));
+    await frame();
+    if (moving()) return null;
+    const before = el.getBoundingClientRect();
+    await frame();
+    const after = el.getBoundingClientRect();
+    return el.isConnected && !moving() && before.left === after.left && before.top === after.top &&
+      before.width === after.width && before.height === after.height ? after.toJSON() : null;
+  }, selector), 'stable layout of ' + selector);
 }
 
 export async function clickElement(page, selector, { button = 'left', modifiers = 0 } = {}) {
@@ -185,9 +214,20 @@ export async function clickElement(page, selector, { button = 'left', modifiers 
     const center = { x: x + width / 2, y: y + height / 2 };
     return width && height && (!hitTest || element.contains(document.elementFromPoint(center.x, center.y))) ? center : null;
   }, selector, hitTest);
-  const hover = await until(() => locate(false), `visible ${selector}`);
+  let hover = await until(() => locate(false), `visible ${selector}`);
   await page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });
-  const point = await until(() => locate(true), `clickable ${selector}`);
+  const point = await until(async () => {
+    const hit = await locate(true);
+    if (hit) return hit;
+    // Locating the active tab can shift a row out from under the pointer.
+    // Follow its new position, but dispatch the actual click only once.
+    const next = await locate(false);
+    if (next && (next.x !== hover.x || next.y !== hover.y)) {
+      hover = next;
+      await page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });
+    }
+    return null;
+  }, `clickable ${selector}`);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     try {
       await page.cdp('Input.dispatchMouseEvent', { type, ...point, button,
@@ -197,8 +237,14 @@ export async function clickElement(page, selector, { button = 'left', modifiers 
 }
 
 export async function reloadExtension(browser) {
-  const previous = (await browser.targets()).find(t => t.url === browser.worker.url);
   const { targetId } = await browser.cdp('Target.createTarget', { url: 'chrome://extensions/' });
+  // Ego can expose the same extension in two independent browser contexts.
+  // A worker in the other context is not evidence that this reload finished.
+  const targets = await browser.targets();
+  const { browserContextId } = targets.find(t => t.targetId === targetId);
+  const matches = t => t.type === 'service_worker' && t.url === browser.worker.url &&
+    t.browserContextId === browserContextId;
+  const previous = new Set(targets.filter(matches).map(t => t.targetId));
   const manager = await browser.attach(targetId);
   await until(() => manager.run(id => {
     const root = document.querySelector('extensions-manager')?.shadowRoot;
@@ -212,5 +258,5 @@ export async function reloadExtension(browser) {
     return true;
   }, new URL(browser.worker.url).host), 'extension reload button');
   await until(async () => (await browser.targets()).find(t =>
-    t.url === browser.worker.url && t.targetId !== previous.targetId), 'new worker after reload');
+    matches(t) && !previous.has(t.targetId)), 'new worker in the reloaded browser context');
 }

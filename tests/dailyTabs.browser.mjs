@@ -295,6 +295,22 @@ try {
       });
     }
   });
+  await scenario('D08', 'switch between identical URLs by sidebar row without merging them', 'sidebar pointer', async () => {
+    for (const id of [duplicate, popup]) {
+      await panel.cdp('Page.bringToFront');
+      await click(panel, `#tab-row-${id} .tab-title`);
+      await check('activate only the selected copy', data => {
+        for (const tabId of [popup, duplicate]) {
+          const node = data.model.tabs[tabId];
+          assert.equal(node.url, fixture.url('popup'));
+          assert.equal(node.parentTabId, root);
+          assert.equal(node.workspaceId, source.id);
+          assert.equal(node.active, tabId === id);
+          assert.equal(data.rows.find(row => row.id === tabId)?.closeDisabled, false);
+        }
+      });
+    }
+  });
   await scenario('D09', 'sidebar closes a background tab without closing its companion', 'sidebar pointer', async () => {
     await panel.cdp('Page.bringToFront');
     await click(panel, `#tab-row-${duplicate} [aria-label="关闭标签"]`);
@@ -523,12 +539,21 @@ try {
     const settings = (await state()).settings;
     const rule = { id: 'daily-spa-rule', name: 'Daily SPA rule', tone: 'soft', enabled: true, urlPattern: '/daily/spa' };
     await ok('UPDATE_SETTINGS', { settings: { ...settings, tagRules: [rule, ...settings.tagRules] } });
-    await click(await pageFor(tabId), '#spa');
+    // Keep one input session on this tab across pushState and same-tab navigation.
+    // Reattaching by its changing URL can race the foreground renderer.
+    const page = await pageFor(tabId);
+    await page.cdp('Page.bringToFront');
+    const clickRoute = async selector => {
+      await until(() => page.run(() => !document.hidden && document.hasFocus() &&
+        document.readyState === 'complete'), 'foreground SPA fixture for ' + selector);
+      await clickElement(page, selector);
+    };
+    await clickRoute('#spa');
     await check('rule enters on SPA route', data => assert.equal(data.model.tabs[tabId].autoTag?.ruleId, rule.id));
-    await click(await pageFor(tabId), '#same');
+    await clickRoute('#same');
     await check('rule clears on navigation away', data => assert.equal(data.model.tabs[tabId].autoTag, null));
     await ok('UPDATE_SETTINGS', { settings: { ...settings, tagRules: [{ ...rule, enabled: false }, ...settings.tagRules] } });
-    await click(await pageFor(tabId), '#spa');
+    await clickRoute('#spa');
     await check('disabled rule does not tag', data => assert.equal(data.model.tabs[tabId].autoTag, null));
     await ok('UPDATE_SETTINGS', { settings });
   });
@@ -584,7 +609,7 @@ try {
       // profile and require a fresh context and session, with the same native tabs.
       await native(() => chrome.storage.session.set({ discardReloadProbe: true }));
       await reloadExtension(browser);
-      panel = await browser.page('sidepanel.html');
+      panel = await browser.page('sidepanel.html#discard-reloaded');
       await state();
       const session = await native(() => chrome.storage.session.get(['discardReloadProbe', 'tabspace_layout_session']));
       assert.equal(session.discardReloadProbe, undefined);

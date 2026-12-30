@@ -8,7 +8,7 @@
 
 | 要回答的问题 | 计算方式 | 容易误读的地方 |
 | --- | --- | --- |
-| 新用户有没有用起来 | 以首次记录 `extension_installed` 的安装为一组，看 24 小时内首次建工作区、成树或完成整理的比例，再看第 7 天的 `daily_active` | 成树用 `quest_completed(tree)`，已有父子关系也可能触发。首装自动打开任务页不算活跃 |
+| 新用户有没有用起来 | 以首次记录 `extension_installed` 的安装为一组，看 24 小时内首次建工作区、成树或完成整理的比例，再看第 7 天的 `daily_active` | 成树用 `quest_completed(tree)`，已有父子关系也可能触发。首装自动打开欢迎页不算活跃 |
 | 每个活跃安装建了几个工作区 | 手动成功次数 `workspace_created` ＋ AI 整理的 `ai_organize_applied.created_count` 之和，除以同期去重活跃安装数 | 手动建区按 `via=blank/from_tab` 拆分。AI 分组可能沿用已有工作区。只统计成功操作，导入、恢复副本、原生分组同步和中途失败不计 |
 | 用户更常用什么功能 | 按周看成功使用某功能的去重安装数占活跃安装数的比例、每个使用安装的成功次数，以及下一周复用率 | 只比较同一时间范围、版本和渠道。排除自动命名、后台恢复等自动行为。使用频率不能直接代表满意度 |
 | AI 配置卡在哪里 | 同安装按时间顺序看 `ai_setup(shown → configure)` → `ai_connection_tested` → `ai_setup_saved` → `ai_setup(resumed)` | 配置链接、暂不使用、本地模式、原目标失效单独分析。语义找回当前只跳转设置。续接到确认页也算 resumed，模型成功另看 |

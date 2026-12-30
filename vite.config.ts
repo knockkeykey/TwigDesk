@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         sidepanel: resolve(__dirname, 'sidepanel.html'),
+        welcome: resolve(__dirname, 'welcome.html'),
         options: resolve(__dirname, 'options.html'),
         demo: resolve(__dirname, 'demo.html'),
         background: resolve(__dirname, 'src/background/index.ts'),

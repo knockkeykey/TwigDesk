@@ -32,7 +32,7 @@ test('built MV3 manifest, versions and extension entry assets match the candidat
   assert.equal(manifest.version, version);
   assert.equal((await json('package-lock.json')).packages[''].version, version);
   const entries = [manifest.background.service_worker, ...manifest.content_scripts.flatMap(c => c.js),
-    ...Object.values(manifest.icons), manifest.side_panel.default_path, manifest.options_page];
+    ...Object.values(manifest.icons), manifest.side_panel.default_path, manifest.options_page, 'welcome.html'];
   for (const file of entries.filter(file => file.endsWith('.html'))) {
     const html = await readFile('dist/' + file, 'utf8');
     assert.match(html, /<script[^>]+src="\/assets\/.+\.js"/);

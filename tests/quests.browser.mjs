@@ -13,9 +13,11 @@ const questUrl = new URL('options.html#quests', browser.worker.url).href;
 const questTabs = async () => (await browser.targets()).filter(t => t.type === 'page' && t.url === questUrl);
 const fixture = await dailyPages();
 try {
-  // Attach only. Creating a page here would conceal a missing install event.
-  const installed = await until(async () => (await questTabs())[0], 'automatic first-install quest tab');
-  const page = await browser.attach(installed.targetId);
+  const welcome = await until(async () => (await browser.targets()).find(t => t.url.endsWith('/welcome.html')), 'welcome');
+  assert.equal((await questTabs()).length, 0);
+  const page = await browser.attach(welcome.targetId);
+  await page.cdp('Page.navigate', { url: questUrl });
+  await until(() => page.run(url => location.href === url && !!document.querySelector('.quests'), questUrl).catch(() => false), 'manual quests');
   const wait = (target, selector) => until(() => target.run(s => !!document.querySelector(s), selector), selector);
   const click = selector => clickElement(page, selector);
   const start = id => click(`[data-quest="${id}"] .quest-action`);
@@ -32,7 +34,7 @@ try {
   await wait(page, '#opt-tab-quests[aria-selected=true]');
   assert.equal((await questTabs()).length, 1);
   assert.ok(await page.run(async () => (await chrome.tabs.getCurrent()).active));
-  console.log('Verified one active quest page on first installation');
+  console.log('Verified manually opened quests start at zero');
   await click('#opt-tab-general');
   await wait(page, '#opt-tab-general[aria-selected=true]');
   await page.run(() => document.querySelector('#opt-tab-general').focus());

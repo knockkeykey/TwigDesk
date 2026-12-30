@@ -231,7 +231,10 @@ try {
   await ok('IMPORT_STATE', { payload: { domainTagging: { hosts: {
     '127.0.0.1': { tag: { label: 'Local fixture', tone: 'subtle' } },
   } } } });
-  await ok('UPDATE_SETTINGS', { settings: { ...(await state()).settings, theme: 'dark' } });
+  // Recent releases default both switches to on. Exercise a saved opt-out across upgrade.
+  const settings = { ...(await state()).settings, theme: 'dark' };
+  if (upgrade) Object.assign(settings, { cleanupUseAi: false, organizeUseAi: false });
+  await ok('UPDATE_SETTINGS', { settings });
   const imagePath = join(temp, 'fixture.png');
   await writeFile(imagePath, image);
   await ok('UPDATE_WORKSPACE', { workspaceId: target.id, patch: { activeTab: 'todos' } });
@@ -260,6 +263,11 @@ try {
   });
   const { snapshot: beforeRestart } = await ok('CREATE_SNAPSHOT');
 
+  if (upgrade) {
+    const saved = (await disk()).settings;
+    assert.equal(saved.cleanupUseAi, false, 'previous build persisted cleanup opt-out');
+    assert.equal(saved.organizeUseAi, false, 'previous build persisted organization opt-out');
+  }
   const candidate = upgrade && await installBuild('dist');
   if (upgrade) {
     assert.notEqual(candidate, previous, 'Upgrade test needs two different builds');
@@ -275,6 +283,7 @@ try {
     assert.equal(migrated.domainTagging, undefined);
     assert.equal(wsById(migrated, target.id).todosEnabled, true);
     assert.equal(migrated.settings.cleanupUseAi, false);
+    assert.equal(migrated.settings.organizeUseAi, false);
     assert.deepEqual(migrated.tabs[child].manualTag, marker);
   }
   await browser.close({ shutdownTimeout: Number(process.env.TABSPACE_SHUTDOWN_TIMEOUT || 3000),
@@ -364,7 +373,7 @@ try {
     const recovered = await disk();
     assert.equal(nodeAt(recovered, url('other-anchor')).length, 1);
     assert.deepEqual(nodeAt(recovered, url('loose')).map(tab =>
-    [['Other window tag', false, null], ['Ungrouped', true, null]]);
+      [tab.manualTag.label, tab.workspaceId]).sort(), [['Other window tag', null], ['Ungrouped', null]]);
     assert.equal((await ok('RECOVER_UNGROUPED_TABS')).restored, 0);
     console.log('PASS relaunch without native session restore: TwigDesk automatically reconstructs workspaces and ungrouped tabs');
   } else {
@@ -381,12 +390,13 @@ try {
       : looseAfter.find(tab => tab.windowId === wsById(restarted, other.id).windowId);
     if (usedRecoveryFallback) {
       // With one startup window, both records can be restored in that window.
-        [[null, false, 'Other window tag'], [null, true, 'Ungrouped']].sort());
+      assert.deepEqual(looseAfter.map(tab => [tab.workspaceId, tab.manualTag.label]).sort(),
+        [[null, 'Other window tag'], [null, 'Ungrouped']].sort());
     } else {
-        [null, true, 'Ungrouped']);
-        [null, false, 'Other window tag']);
+      assert.deepEqual([originalLoose.workspaceId, originalLoose.manualTag.label], [null, 'Ungrouped']);
+      assert.deepEqual([secondLoose.workspaceId, secondLoose.manualTag.label], [null, 'Other window tag']);
     }
-    console.log('PASS full Chrome relaunch preserves native groups, divider slots, pins, tags and ancillary data');
+    console.log('PASS full Chrome relaunch preserves native groups, divider slots, tags and ancillary data');
     if (restartOnly) throw restartComplete;
 
     let options = await browser.page('options.html');

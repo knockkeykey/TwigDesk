@@ -1,0 +1,70 @@
+{
+  "geometry": {
+    "viewBox": 512,
+    "svgFiles": {
+      "arrow": "svg/cursor-arrow.svg",
+      "grab": "svg/cursor-grab.svg",
+      "blueArrow": "svg/cursor-arrow-shouzhuo-blue.svg"
+    },
+    "hotspots": {"arrow": [122, 70], "grab": [256, 300]},
+    "sizeRelativeToCompHeight": {"wideRatio": 0.0921, "macroEffectiveRatio": 0.1495}
+  },
+  "themes": {
+    "shouzhuo": {"label": "Cursor", "accentColor": "#2f81f7", "outerColor": "#ffffff", "tagTextColor": "#ffffff"},
+    "claude": {"label": "Claude", "accentColor": "#d97757", "outerColor": "#ffffff", "tagTextColor": "#ffffff"},
+    "github": {"label": "GitHub", "accentColor": "#2f81f7", "outerColor": "#ffffff", "tagTextColor": "#ffffff"},
+    "deepseek": {"label": "DeepSeek", "accentColor": "#4d6bfe", "outerColor": "#ffffff", "tagTextColor": "#ffffff"}
+  },
+  "followTag": {
+    "lockRotationDeg": 0,
+    "zOrder": "belowCursor",
+    "ratios": {
+      "offsetFromHotspotToTopLeftX": 0.52,
+      "offsetFromHotspotToTopLeftY_YDown": 0.54,
+      "offsetFromHotspotToTopLeftY_YUp": -0.54
+    },
+    "inertiaLag": {
+      "model": "secondOrderSpring",
+      "stiffness": 280,
+      "damping": 26,
+      "lookbackSec": 0.6,
+      "substepHz": 120
+    }
+  },
+  "motion": {
+    "defaultMotion": "classic",
+    "rule": "有画幅时画内起步用 strike，画外起步用 approach。省略画幅默认 approach。加速退场选 exit。",
+    "arcPath": {"type": "quadraticBezier", "defaultArcBias": 0.16, "recommendedRange": [0.12, 0.2]},
+    "curves": {
+      "approach": {"cubicBezier": [0.18, 0.88, 0.28, 1.0], "baseDurSec": 0.48},
+      "strike": {"cubicBezier": [0.45, 0.0, 0.22, 1.0], "baseDurSec": 0.56},
+      "click": {"durSec": 0.13333333333333333, "minScale": 0.82},
+      "exit": {"cubicBezier": [0.42, 0.0, 1.0, 0.6], "baseDurSec": 0.36}
+    },
+    "drag": {"function": "dragSwing", "legDurationSec": 1.52, "cubicBezier": [0.58, 0, 0.22, 1]},
+    "flight": {
+      "paths": ["arc", "s"],
+      "centroid": [246.75, 255.97],
+      "longDistanceToDiagonal": 0.4,
+      "durationSec": {"enter": 0.85, "exit": 0.65, "move": 1.2, "s": 1.85},
+      "minScale": 0.8
+    },
+    "figureEight": {"baseDurSec": 2.5, "sizeToSpan": 0.11, "minScale": 0.8},
+    "adaptiveTilt": {
+      "speedExponent": 0.85,
+      "tiers": {
+        "subtle": {"defaultMaxDeg": 22},
+        "approach": {"defaultMaxDeg": 28},
+        "strike": {"defaultMaxDeg": 48},
+        "exit": {"defaultMaxDeg": 52}
+      }
+    },
+    "route": {
+      "framesAt30": {"approach": 19, "strike": 22, "exit": 14, "via": 36},
+      "turnSec": 0.3,
+      "maxTiltDeg": 18,
+      "carry": [0, 0],
+      "minScale": 1
+    }
+  }
+}
